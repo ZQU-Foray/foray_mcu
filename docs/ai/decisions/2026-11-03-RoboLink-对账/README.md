@@ -63,7 +63,7 @@
 **差异 1 处**：
 
 - 协议 §7.1 允许载荷末尾追加字段，旧接收方按 Payload Length 截断读取；
-- PC 端的 `payload_size_matches()` 要求长度正好等于协议长度，所以拒收向量 `pc_control_extended`（56 B 的控制快照）；
+- PC 端的 `payload_size_matches()` 要求长度正好等于协议长度，所以拒收向量 `pc_control_extended`（56 B 的控制快照；该向量在 2026-11-26 按 Decision-20261126-02 改名为 `pc_control_acceleration`）；
 - MCU 端按协议接受。
 
 现在两端都只发协议长度的载荷，不影响联调。以后哪一端先追加字段，另一端就会整帧丢弃，需要算法组按 §7.1 改。
