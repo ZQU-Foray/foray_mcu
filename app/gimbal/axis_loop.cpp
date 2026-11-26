@@ -94,7 +94,7 @@ AxisLoop::Output AxisLoop::update(const Measurement &measurement, const Referenc
     Output output{};
     if (!initialized_ || !std::isfinite(measurement.angle) || !std::isfinite(measurement.rate) ||
         !std::isfinite(measurement.joint_velocity) || !std::isfinite(reference.angle) ||
-        !std::isfinite(reference.rate) || !std::isfinite(dt))
+        !std::isfinite(reference.rate) || !std::isfinite(reference.acceleration) || !std::isfinite(dt))
     {
         torque_ = 0.0F; // 非有限输入不往下传，控制律的内部状态不动（PID 失败时自己回退）
         return output;

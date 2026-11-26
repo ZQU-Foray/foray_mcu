@@ -57,7 +57,7 @@ void test_integral_limit()
     for (std::size_t cycle = 0U; cycle < 1000U; ++cycle)
     {
         const gimbal::AxisLoop::Output output = loop.update(
-            gimbal::AxisLoop::Measurement{plant.angle, plant.rate, 0.0F}, gimbal::AxisLoop::Reference{0.3F, 0.0F}, DT);
+            gimbal::AxisLoop::Measurement{plant.angle, plant.rate, 0.0F}, gimbal::AxisLoop::Reference{0.3F, 0.0F, 0.0F}, DT);
         const float limited = std::fmax(std::fmin(output.torque, LIMIT), -LIMIT);
         loop.apply(limited);
         plant.advance(limited, DT);
@@ -72,12 +72,29 @@ void test_rate_target_diagnostic()
     gimbal::AxisLoop loop = make_controller();
     const gimbal::AxisLoop::Measurement measurement{0.0F, 0.0F, 0.0F};
     // 角度误差 0.1 rad、角度环 kp = 30：给定 3 rad/s，前馈再加 1 rad/s
-    const gimbal::AxisLoop::Output output = loop.update(measurement, {0.1F, 1.0F}, DT);
+    const gimbal::AxisLoop::Output output = loop.update(measurement, {0.1F, 1.0F, 0.0F}, DT);
     assert(near(output.diagnostics.rate_target, 4.0F, 1.0e-3F));
     // 超过角度环的输出上限（6 rad/s）时钳住
     loop.reset();
-    const gimbal::AxisLoop::Output clamped = loop.update(measurement, {0.5F, 1.0F}, DT);
+    const gimbal::AxisLoop::Output clamped = loop.update(measurement, {0.5F, 1.0F, 0.0F}, DT);
     assert(near(clamped.diagnostics.rate_target, 6.0F, 1.0e-3F));
+}
+
+// PID 特有：角加速度是给 LQR + ESO 的前馈，PID 忽略它；非有限值仍按约定输出 0
+void test_acceleration_ignored()
+{
+    gimbal::AxisLoop loop = make_controller();
+    const gimbal::AxisLoop::Measurement measurement{0.1F, 0.2F, 0.0F};
+    const gimbal::AxisLoop::Output plain = loop.update(measurement, {0.3F, 0.5F, 0.0F}, DT);
+
+    loop.reset();
+    const gimbal::AxisLoop::Output with_acceleration = loop.update(measurement, {0.3F, 0.5F, 50.0F}, DT);
+    assert(near(plain.torque, with_acceleration.torque, 1.0e-6F));
+
+    loop.reset();
+    const gimbal::AxisLoop::Output bad =
+        loop.update(measurement, {0.3F, 0.5F, std::numeric_limits<float>::quiet_NaN()}, DT);
+    assert(bad.torque == 0.0F);
 }
 
 // PID 特有：retune() 不清积分；无效参数返回 false 且行为不变；没 init() 时返回 false
@@ -91,7 +108,7 @@ void test_retune()
     }
     // 零误差调用一次：积分不再变化，记下来
     gimbal::AxisLoop::Output output = loop.update(gimbal::AxisLoop::Measurement{plant.angle, plant.rate, 0.0F},
-                                                  gimbal::AxisLoop::Reference{plant.angle, plant.rate},
+                                                  gimbal::AxisLoop::Reference{plant.angle, plant.rate, 0.0F},
                                                   DT);
     const float compensation = output.diagnostics.compensation_newton_meter;
     assert(std::fabs(compensation) > 0.1F);
@@ -101,7 +118,7 @@ void test_retune()
     rate.kp = 0.8F;
     assert(loop.retune(gimbal::AxisLoop::Parameters{angle_gains(), rate}));
     output = loop.update(gimbal::AxisLoop::Measurement{plant.angle, plant.rate, 0.0F},
-                         gimbal::AxisLoop::Reference{plant.angle, plant.rate},
+                         gimbal::AxisLoop::Reference{plant.angle, plant.rate, 0.0F},
                          DT);
     assert(near(output.diagnostics.compensation_newton_meter, compensation, 1.0e-6F));
 
@@ -113,7 +130,7 @@ void test_retune()
     for (std::size_t cycle = 0U; cycle < 100U; ++cycle)
     {
         const gimbal::AxisLoop::Measurement measurement{plant.angle, plant.rate, 0.0F};
-        const gimbal::AxisLoop::Reference target{0.2F, 0.0F};
+        const gimbal::AxisLoop::Reference target{0.2F, 0.0F, 0.0F};
         const gimbal::AxisLoop::Output actual = loop.update(measurement, target, DT);
         const gimbal::AxisLoop::Output expected = reference.update(measurement, target, DT);
         assert(near(actual.torque, expected.torque, 1.0e-6F));
@@ -132,6 +149,7 @@ int main()
     test_gains();
     test_integral_limit();
     test_rate_target_diagnostic();
+    test_acceleration_ignored();
     test_retune();
     return 0;
 }

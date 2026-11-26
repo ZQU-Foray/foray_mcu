@@ -132,6 +132,8 @@ bool Gimbal::init(const Config &config) noexcept
     pitch_target_rad_ = 0.0F;
     yaw_rate_feedforward_ = 0.0F;
     pitch_rate_feedforward_ = 0.0F;
+    yaw_accel_feedforward_ = 0.0F;
+    pitch_accel_feedforward_ = 0.0F;
     applied_yaw_target_rad_ = 0.0F;
     applied_pitch_target_rad_ = 0.0F;
     enable_failure_count_ = 0U;
@@ -211,6 +213,8 @@ void Gimbal::step(hal::os::Microseconds now) noexcept
             pitch_target_rad_ = pitch_rad_;
             yaw_rate_feedforward_ = 0.0F;
             pitch_rate_feedforward_ = 0.0F;
+            yaw_accel_feedforward_ = 0.0F;
+            pitch_accel_feedforward_ = 0.0F;
             mode_ = Mode::HOLD;
         }
         else if (hal::os::has_elapsed(enable_start_us_, config_.parameters.enable_timeout_us, now))
@@ -280,7 +284,7 @@ void Gimbal::step(hal::os::Microseconds now) noexcept
     applied_yaw_target_rad_ = yaw_target;
     applied_pitch_target_rad_ = pitch_target;
 
-    // 目标被限位钳住的轴不要再加角速度前馈：角度追不上目标，前馈会把轴顶过目标，
+    // 目标被限位钳住的轴不要再加前馈：角度追不上目标，前馈会把轴顶过目标，
     // 可能顶到机械限位。被钳的只是这一拍的前馈，PC 的给定值留着，目标回到限位内就恢复。
     const bool yaw_clamped = config_.parameters.yaw.limited &&
                              (yaw_joint_target <= yaw_joint_minimum || yaw_joint_target >= yaw_joint_maximum);
@@ -299,6 +303,8 @@ void Gimbal::step(hal::os::Microseconds now) noexcept
     }
     const float yaw_feedforward = yaw_clamped ? 0.0F : yaw_rate_feedforward_;
     const float pitch_feedforward = pitch_clamped ? 0.0F : pitch_rate_feedforward_;
+    const float yaw_accel_feedforward = yaw_clamped ? 0.0F : yaw_accel_feedforward_;
+    const float pitch_accel_feedforward = pitch_clamped ? 0.0F : pitch_accel_feedforward_;
 
     // 两轴各算一拍，pitch 加 τg·cos(pitch) 的重力前馈，最后钳到总限幅
     AxisLoop::Measurement yaw_measurement{};
@@ -308,6 +314,7 @@ void Gimbal::step(hal::os::Microseconds now) noexcept
     AxisLoop::Reference yaw_reference{};
     yaw_reference.angle = yaw_target;
     yaw_reference.rate = yaw_feedforward;
+    yaw_reference.acceleration = yaw_accel_feedforward;
     const AxisLoop::Output yaw_output = yaw_loop_.update(yaw_measurement, yaw_reference, dt_seconds_);
 
     AxisLoop::Measurement pitch_measurement{};
@@ -317,6 +324,7 @@ void Gimbal::step(hal::os::Microseconds now) noexcept
     AxisLoop::Reference pitch_reference{};
     pitch_reference.angle = pitch_target;
     pitch_reference.rate = pitch_feedforward;
+    pitch_reference.acceleration = pitch_accel_feedforward;
     const AxisLoop::Output pitch_output = pitch_loop_.update(pitch_measurement, pitch_reference, dt_seconds_);
     const float gravity = config_.parameters.pitch_gravity_newton_meter * std::cos(pitch_rad_);
     const float limit = config_.parameters.torque_limit_newton_meter;
@@ -333,6 +341,8 @@ void Gimbal::step(hal::os::Microseconds now) noexcept
     report_.yaw_torque_newton_meter = yaw_torque;
     report_.pitch_torque_newton_meter = pitch_torque;
     report_.pitch_gravity_newton_meter = gravity;
+    report_.yaw_accel_feedforward = yaw_accel_feedforward;
+    report_.pitch_accel_feedforward = pitch_accel_feedforward;
     report_.yaw_diagnostics = yaw_output.diagnostics;
     report_.pitch_diagnostics = pitch_output.diagnostics;
     update_report(now);
@@ -467,6 +477,8 @@ void Gimbal::apply_target(const topics::command::GimbalMode &command_mode) noexc
         mode_ = Mode::HOLD; // 目标不变
         yaw_rate_feedforward_ = 0.0F;
         pitch_rate_feedforward_ = 0.0F;
+        yaw_accel_feedforward_ = 0.0F;
+        pitch_accel_feedforward_ = 0.0F;
         break;
 
     case topics::command::GimbalMode::RATE:
@@ -476,6 +488,9 @@ void Gimbal::apply_target(const topics::command::GimbalMode &command_mode) noexc
         const float pitch_maximum = config_.parameters.pitch.maximum_target_rate;
         yaw_rate_feedforward_ = math::limit(command_message_.yaw_rate, -yaw_maximum, yaw_maximum);
         pitch_rate_feedforward_ = math::limit(command_message_.pitch_rate, -pitch_maximum, pitch_maximum);
+        // 手动是速度指令，云台自己积分出轨迹，不是上位机规划的，没有角加速度前馈
+        yaw_accel_feedforward_ = 0.0F;
+        pitch_accel_feedforward_ = 0.0F;
         yaw_target_rad_ += yaw_rate_feedforward_ * dt_seconds_;
         if (!config_.parameters.yaw.limited)
         {
@@ -498,12 +513,14 @@ void Gimbal::apply_target(const topics::command::GimbalMode &command_mode) noexc
         {
             yaw_target_rad_ = command_message_.yaw_rad;
             yaw_rate_feedforward_ = command_message_.yaw_rate;
+            yaw_accel_feedforward_ = command_message_.yaw_accel;
         }
         else
         {
             const float direction = yaw_step > 0.0F ? 1.0F : -1.0F;
             yaw_target_rad_ += direction * yaw_maximum * dt_seconds_;
             yaw_rate_feedforward_ = direction * yaw_maximum;
+            yaw_accel_feedforward_ = 0.0F; // 平滑途中是云台自己生成的轨迹
         }
         const float pitch_maximum = config_.parameters.pitch.maximum_target_rate;
         const float pitch_step = command_message_.pitch_rad - pitch_target_rad_;
@@ -511,12 +528,14 @@ void Gimbal::apply_target(const topics::command::GimbalMode &command_mode) noexc
         {
             pitch_target_rad_ = command_message_.pitch_rad;
             pitch_rate_feedforward_ = command_message_.pitch_rate;
+            pitch_accel_feedforward_ = command_message_.pitch_accel;
         }
         else
         {
             const float direction = pitch_step > 0.0F ? 1.0F : -1.0F;
             pitch_target_rad_ += direction * pitch_maximum * dt_seconds_;
             pitch_rate_feedforward_ = direction * pitch_maximum;
+            pitch_accel_feedforward_ = 0.0F;
         }
         break;
     }
@@ -564,6 +583,8 @@ void Gimbal::disable(DisableReason reason) noexcept
     report_.pitch_gravity_newton_meter = 0.0F;
     report_.yaw_diagnostics = {};
     report_.pitch_diagnostics = {};
+    report_.yaw_accel_feedforward = 0.0F;
+    report_.pitch_accel_feedforward = 0.0F;
 }
 
 void Gimbal::update_report(hal::os::Microseconds now) noexcept

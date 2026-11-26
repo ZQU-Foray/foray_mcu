@@ -203,7 +203,9 @@ class Rig final
                          float yaw = 0.0F,
                          float pitch = 0.0F,
                          float yaw_rate = 0.0F,
-                         float pitch_rate = 0.0F)
+                         float pitch_rate = 0.0F,
+                         float yaw_accel = 0.0F,
+                         float pitch_accel = 0.0F)
     {
         topics::command::Gimbal message{};
         message.mode = mode;
@@ -211,6 +213,8 @@ class Rig final
         message.pitch_rad = pitch;
         message.yaw_rate = yaw_rate;
         message.pitch_rate = pitch_rate;
+        message.yaw_accel = yaw_accel;
+        message.pitch_accel = pitch_accel;
         message.timestamp_us = hal::os::now_us();
         command_.publish(message);
     }
@@ -1034,6 +1038,83 @@ int scenario_pitch_limit(Publishers &publishers)
     return 0;
 }
 
+// 角加速度前馈：正在按最大速度平滑时为 0，到位后跟指令一致；手动与 HOLD 为 0
+int scenario_acceleration_smoothing(Publishers &publishers)
+{
+    gimbal::Gimbal::Parameters parameters = PARAMETERS;
+    parameters.yaw.maximum_target_rate = 2.0F; // rad/s
+    parameters.pitch.maximum_target_rate = 2.0F;
+    Rig rig{publishers.attitude, publishers.stop, publishers.command, parameters};
+    assert(rig.init());
+    assert(rig.run_until_ready());
+    rig.release_gate();
+    assert(rig.run_until_holding());
+
+    // 目标 0.1，第一拍最多走 0.002 rad：正在平滑，角加速度必须为 0
+    rig.publish_attitude(0.0F, 0.0F, topics::imu::State::READY, true);
+    rig.publish_stop(false);
+    rig.publish_command(topics::command::GimbalMode::ABSOLUTE, 0.1F, 0.05F, 0.0F, 0.0F, 12.5F, -3.0F);
+    rig.tick();
+    assert(rig.gimbal().report().mode == gimbal::Gimbal::Mode::TRACK);
+    assert(rig.gimbal().report().yaw_accel_feedforward == 0.0F);
+    assert(rig.gimbal().report().pitch_accel_feedforward == 0.0F);
+
+    // 走 60 拍（0.1 / 0.002 = 50）到位：前馈与指令一致
+    for (std::size_t round = 0U; round < 60U; ++round)
+    {
+        rig.publish_attitude(0.0F, 0.0F, topics::imu::State::READY, true);
+        rig.publish_stop(false);
+        rig.publish_command(topics::command::GimbalMode::ABSOLUTE, 0.1F, 0.05F, 0.0F, 0.0F, 12.5F, -3.0F);
+        rig.tick();
+    }
+    assert(near(rig.gimbal().report().yaw_target_rad, 0.1F, 1.0e-4F));
+    assert(rig.gimbal().report().yaw_accel_feedforward == 12.5F);
+    assert(rig.gimbal().report().pitch_accel_feedforward == -3.0F);
+
+    // 手动（RATE）：命令里带着角加速度也不给前馈
+    rig.publish_attitude(0.0F, 0.0F, topics::imu::State::READY, true);
+    rig.publish_stop(false);
+    rig.publish_command(topics::command::GimbalMode::RATE, 0.0F, 0.0F, 1.0F, 0.0F, 12.5F, -3.0F);
+    rig.tick();
+    assert(rig.gimbal().report().mode == gimbal::Gimbal::Mode::MANUAL);
+    assert(rig.gimbal().report().yaw_accel_feedforward == 0.0F);
+    assert(rig.gimbal().report().pitch_accel_feedforward == 0.0F);
+
+    // HOLD
+    rig.publish_attitude(0.0F, 0.0F, topics::imu::State::READY, true);
+    rig.publish_stop(false);
+    rig.publish_command(topics::command::GimbalMode::HOLD, 0.0F, 0.0F, 0.0F, 0.0F, 12.5F, -3.0F);
+    rig.tick();
+    assert(rig.gimbal().report().mode == gimbal::Gimbal::Mode::HOLD);
+    assert(rig.gimbal().report().yaw_accel_feedforward == 0.0F);
+    assert(rig.gimbal().report().pitch_accel_feedforward == 0.0F);
+    return 0;
+}
+
+// 目标被限位钳住时角加速度前馈为 0（否则会把轴顶到机械限位）；没被钳的轴照给
+int scenario_acceleration_clamp(Publishers &publishers)
+{
+    Rig rig{publishers.attitude, publishers.stop, publishers.command};
+    assert(rig.init());
+    assert(rig.run_until_ready());
+    rig.release_gate();
+    assert(rig.run_until_holding());
+
+    // pitch 限位 +0.5，目标 0.6：一拍能走到（未平滑），再被钳到限位
+    for (std::size_t round = 0U; round < 5U; ++round)
+    {
+        rig.publish_attitude(0.0F, 0.0F, topics::imu::State::READY, true);
+        rig.publish_stop(false);
+        rig.publish_command(topics::command::GimbalMode::ABSOLUTE, 0.0F, 0.6F, 0.0F, 0.0F, 12.5F, -3.0F);
+        rig.tick();
+    }
+    assert(rig.gimbal().report().mode == gimbal::Gimbal::Mode::TRACK);
+    assert(near(rig.gimbal().report().pitch_target_rad, PARAMETERS.pitch.maximum_rad, 1.0e-3F));
+    assert(rig.gimbal().report().pitch_accel_feedforward == 0.0F); // 被钳
+    assert(rig.gimbal().report().yaw_accel_feedforward == 12.5F); // yaw 没被钳
+    return 0;
+}
+
 // 录制：request 开始录、每份新姿态一条、录到条数或容量就停、再请求从头录；没有新姿态的轮次不录
 int scenario_capture(Publishers &publishers)
 {
@@ -1340,6 +1421,14 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "pitch_limit") == 0)
     {
         return scenario_pitch_limit(publishers);
+    }
+    if (std::strcmp(scenario, "acceleration_smoothing") == 0)
+    {
+        return scenario_acceleration_smoothing(publishers);
+    }
+    if (std::strcmp(scenario, "acceleration_clamp") == 0)
+    {
+        return scenario_acceleration_clamp(publishers);
     }
     if (std::strcmp(scenario, "yaw_limit") == 0)
     {

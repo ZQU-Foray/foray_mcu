@@ -28,10 +28,11 @@ namespace gimbal
  * - 目标：世界系 yaw / pitch。HOLD 不变；RATE 每份新姿态 `目标 += 角速度 × dt`；ABSOLUTE 朝指令目标平滑，
  *   每拍最多走 `maximum_target_rate × dt`。无限位的轴把目标展开到测量值附近，误差不绕远路；有限位的轴先在
  *   关节角里（世界系目标减去底座倾斜）绕限位中点回绕、钳到机械限位，再换回世界系，所以不会先钳后绕穿过限位。
- *   被钳住时把钳完的目标写回（否则摇杆一直往限位外推会积分饱和），前馈同时清零。
+ *   被钳住时把钳完的目标写回（否则摇杆一直往限位外推会积分饱和），角速度与角加速度前馈同时清零。
  * - 出力：两轴各一个控制律（`AxisLoop`），pitch 加 τg·cos(pitch) 的重力前馈，最后钳到总限幅。
  *   每轮必须 `set_torque()`：超过驱动的指令超时时间电机就按 0 力矩发。
- *   这一轮没有新姿态时不重复积分，重发上一拍的力矩；目标被限位钳住的轴，这一拍不加角速度前馈。
+ *   这一轮没有新姿态时不重复积分，重发上一拍的力矩；目标被限位钳住、或正在按最大速度平滑的轴，
+ *   这一拍不加角速度与角加速度前馈。
  *
  * - 观测：每轮发布 `gimbal.state`（模式、实际用的目标、测量值、yaw 关节角），仲裁与以后的底盘用。
  * - 调试接口：每份新姿态往 `CaptureSample` 录一条（调试器写 `Capture::request` 开始录）；在线调参块 `Tuning`
@@ -129,6 +130,8 @@ class Gimbal final
         topics::command::GimbalMode command; // 这一轮收到的云台指令模式（超时按 HOLD）
         float yaw_target_rad; // 实际用的目标（有限位时钳在限位内，无限位时展开到测量值附近）
         float pitch_target_rad;
+        float yaw_accel_feedforward;   // 这一拍交给控制律的角加速度前馈；被钳或平滑途中为 0
+        float pitch_accel_feedforward; // 同上
         // 关节
         float yaw_joint_rad;
         float pitch_joint_rad;
@@ -253,6 +256,8 @@ class Gimbal final
     float pitch_target_rad_{0.0F};
     float yaw_rate_feedforward_{0.0F};
     float pitch_rate_feedforward_{0.0F};
+    float yaw_accel_feedforward_{0.0F};
+    float pitch_accel_feedforward_{0.0F};
     float applied_yaw_target_rad_{0.0F};
     float applied_pitch_target_rad_{0.0F};
     std::uint32_t enable_failure_count_{0U};

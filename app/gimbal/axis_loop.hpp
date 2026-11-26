@@ -13,7 +13,7 @@ namespace gimbal
  * 1. 纯计算、SI 单位、不读时间，`dt` 由调用方给；
  * 2. `measurement.angle` 是连续的（yaw 不在 ±π 处跳变），`reference.angle` 已经展开到它附近，
  *    控制律内部不用管回绕；
- * 3. `reference.rate` 是角速度前馈；
+ * 3. `reference.rate` 是角速度前馈，`reference.acceleration` 是角加速度前馈（不支持的控制律忽略它）；
  * 4. 每次 `update()` 之后、`set_torque()` 之前调用一次 `apply(总限幅之后的力矩 − 重力前馈)`：
  *    控制器可以据此做抗饱和、观测扰动；
  * 5. `reset()` 之后的第一次 `update()` 用当时的 `measurement` 初始化内部状态（观测器拿它做初值，
@@ -59,8 +59,9 @@ class AxisLoop final
 
     struct Reference
     {
-        float angle; // rad，已展开到 measurement.angle 附近
-        float rate;  // rad/s，前馈
+        float angle;        // rad，已展开到 measurement.angle 附近
+        float rate;         // rad/s，前馈
+        float acceleration; // rad/s²，前馈；不支持的控制律忽略
     };
 
     struct Output
