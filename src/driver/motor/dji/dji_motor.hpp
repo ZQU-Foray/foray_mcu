@@ -55,6 +55,11 @@ class DjiMotor final
         {
             return {protocol::DjiEsc::c620(), 20.0F, 0.3F, true};
         }
+        /** M3508 换 268:17 减速箱（转子直连，原 19.2 已换）：输出轴 Kt = 0.3 × (268/17) / 19.2。 */
+        [[nodiscard]] static constexpr Profile c620_268_17() noexcept
+        {
+            return {protocol::DjiEsc::c620(), 20.0F, 0.3F * 268.0F / (17.0F * 19.2F), true};
+        }
         [[nodiscard]] static constexpr Profile c610() noexcept
         {
             return {protocol::DjiEsc::c610(), 10.0F, 0.18F, false};
