@@ -2743,6 +2743,53 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
+## Decision-20261126-02（控制快照追加角加速度前馈，Proposed）
+
+- **Date**：2026-11-26
+- **Status**：**Proposed**（协议改动待 `foray_interfaces` 合入；本仓实现与宿主验证见下，PC 端待同步）
+- **影响范围**：`foray_interfaces` 的 `protocol/robolink.md`（§3.1、§4.7、§6）；本仓 `tool/robolink/make_golden.py`、`test/data/robolink/`、`src/middleware/robolink`、`topics::pc_link`、`topics::command`、`app/pc_link`、`app/command`、`app/gimbal`、`tool/robolink/link_probe.py`；不改生成区
+
+**Context**：
+
+- LQR + ESO 的仿真（[LQR 与 ESO 框架指引](notes/LQR与ESO框架指引.md) §3.8）：没有角加速度前馈时，跟踪运动目标的误差约为 `αr / k₁`；3 Hz、0.15 rad 的目标 `αr ≈ 53 rad/s²`，误差约 60 mrad（3°+）。前馈要由上位机规划器给（方案一），MCU 自己差分陀螺噪声大、且有延迟。
+- 协议 v0.2（`foray_interfaces` @`5973436`）§4.7 末尾已经写了"按 §7.1 在载荷末尾追加 `gimbal_yaw_accel` / `gimbal_pitch_accel`"，§7.1 规定旧接收方按 Payload Length 截断读取；缺的是正式字段表、载荷长度与高频通道的整帧上限。
+- 现状：`CONTROL_SNAPSHOT` 48 B，整帧正好 72 B（协议 §6 的高频通道上限）；`robolink` 解码只查 `length < 48`；本仓生成器已有一条 56 B 的 `pc_control_extended` 向量，但没有字段语义。
+
+**Decision**：
+
+1. **字段**：`CONTROL_SNAPSHOT` 末尾追加两个 f32——偏移 48..51 `gimbal_yaw_accel`、52..55 `gimbal_pitch_accel`，单位 rad/s²，世界系，正方向与角度、角速度一致（yaw 左转、pitch 低头为正）；`0` 表示不加前馈。
+2. **长度与缺失**：发送方总是发 56 B；接收方最小长度仍是 48 B，`length ≥ 56` 才读两个字段。49–55 B 的半个尾部视为"不存在"（两个都解成 0），不因此拒收。`flags.bit1` 置位时必须是有限值（与现有云台字段一致），否则拒收；`bit1=0` 时忽略并解成 0。
+3. **兼容**：不加新 MsgType，主版本仍 `0x02`。旧 PC（48 B）→ 新 MCU 按 0；新 PC（56 B）→ 旧 MCU 忽略尾部。不需要能力位：字段追加本身向后兼容。
+4. **帧长与带宽**：带角加速度的整帧 80 B（14 + 6 + 56 + 4），协议 §6 的高频通道上限 72 → 80 B；下行 1 kHz × 80 B = 80 KB/s，仍低于"每方向 ≤ 100 KB/s"，相对实测 690 KB/s 余量约 8.6 倍。
+5. **本仓分层**：生成器与标准帧 → 编解码（`ControlSnapshot` 两个字段 + `has_gimbal_acceleration`）→ `topics::pc_link::Control`（52 → 60 B）→ `topics::command::Gimbal`（24 → 32 B）→ `AxisLoop::Reference::acceleration`。命名跟协议用 `accel`，不另起 `acceleration`。
+6. **仲裁**：只有 ABSOLUTE（自瞄接管）透传角加速度；RATE、HOLD、指令超时为 0。**本版不改目标外推**，仍是一阶 `θ + ω·age`；二阶 `θ + ω·t + ½·α·t²` 单独评估。
+7. **云台**：目标被限位钳住、目标正在按最大速度平滑（本地生成轨迹）时，角加速度前馈清零，理由与角速度前馈相同（§3.8：这时的轨迹不是上位机规划的那条）。
+8. **控制律**：`AxisLoop::Reference` 加 `acceleration`；PID 版忽略它，LQR + ESO 版用它。非有限时按约定 6 输出 0。
+9. **约束登记**：`topics::pc_link::Control` 加完 60 B，离 `MAX_MESSAGE_SIZE` 64 只剩 4 B；以后再加字段要先拆 topic 或另议上限。
+
+**Reason**：
+
+- 前馈是仿真里唯一能把 3 Hz 跟踪误差从 54 mrad 降到 16 mrad 的手段，而协议已经为它留好了追加规则，改动风险最低。
+- 不做新 MsgType：字段语义没变，只是末尾追加；新类型反而让旧端整帧丢弃。
+- 不做 MCU 差分：陀螺噪声直接进力矩，且前馈要的是规划轨迹的二阶导，不是测量值。
+- 只加 yaw 省 4 B 但要再改一次协议；两个一起加、不需要的轴填 0 更省事。
+- 二阶外推会改变现有自瞄目标的行为，没有上板数据支持，先不夹进来。
+
+**Alternatives / Rejected**：
+
+- **只加 `gimbal_yaw_accel`**：协议已点名两个字段，且 pitch 的跟踪误差更大；省 4 B 不值一次协议修订。否决。
+- **新增 MsgType（如 0x22）**：旧端遇到未注册类型会丢整帧，兼容性更差。否决。
+- **用 `reserved` 原地扩展**：§4.7 只剩偏移 46 的 2 B，装不下两个 f32。否决。
+- **MCU 对陀螺差分出角加速度**：噪声与延迟都不可接受，且与"前馈是规划值"的语义不符。否决。
+- **本次一起改二阶外推**：见 Decision 第 6 条。暂缓。
+- **把角加速度放进 `GIMBAL_ATTITUDE`（上行）**：上位机需要的是自己规划的前馈，不是 MCU 测出来的加速度；上行加字段解决不了跟踪滞后。否决。
+
+**实现与验证**：
+
+待补（生成器、编解码、topic、仲裁、云台、工具各层完成后填这里）。
+
+---
+
 ## 待登记
 
 - 分支保护的具体设置（组织规范 §6.1、§10，负责人在 GitHub 上操作后补记）。
