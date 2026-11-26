@@ -18,8 +18,8 @@ namespace protocol
 /** 0x0001 比赛状态。 */
 struct RefereeGameStatus
 {
-    std::uint8_t game_type;          // bit0-3：比赛类型
-    std::uint8_t game_progress;      // bit4-7：当前阶段
+    std::uint8_t game_type;     // bit0-3：比赛类型
+    std::uint8_t game_progress; // bit4-7：当前阶段
     std::uint16_t stage_remain_time_s;
     std::uint64_t sync_timestamp_s; // UNIX 时间，接上 NTP 后有效
 };
@@ -211,8 +211,7 @@ bool referee_decode_position(const std::uint8_t *data, std::size_t length, Refer
 bool referee_decode_buff(const std::uint8_t *data, std::size_t length, RefereeBuff &out) noexcept;
 bool referee_decode_hurt(const std::uint8_t *data, std::size_t length, RefereeHurt &out) noexcept;
 bool referee_decode_shoot(const std::uint8_t *data, std::size_t length, RefereeShoot &out) noexcept;
-bool
-referee_decode_allowance(const std::uint8_t *data, std::size_t length, RefereeProjectileAllowance &out) noexcept;
+bool referee_decode_allowance(const std::uint8_t *data, std::size_t length, RefereeProjectileAllowance &out) noexcept;
 bool referee_decode_rfid(const std::uint8_t *data, std::size_t length, RefereeRfid &out) noexcept;
 bool referee_decode_dart_client(const std::uint8_t *data, std::size_t length, RefereeDartClient &out) noexcept;
 bool referee_decode_ground_robots(const std::uint8_t *data, std::size_t length, RefereeGroundRobots &out) noexcept;
