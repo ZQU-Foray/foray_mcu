@@ -1111,7 +1111,7 @@ int scenario_acceleration_clamp(Publishers &publishers)
     assert(rig.gimbal().report().mode == gimbal::Gimbal::Mode::TRACK);
     assert(near(rig.gimbal().report().pitch_target_rad, PARAMETERS.pitch.maximum_rad, 1.0e-3F));
     assert(rig.gimbal().report().pitch_accel_feedforward == 0.0F); // 被钳
-    assert(rig.gimbal().report().yaw_accel_feedforward == 12.5F); // yaw 没被钳
+    assert(rig.gimbal().report().yaw_accel_feedforward == 12.5F);  // yaw 没被钳
     return 0;
 }
 

@@ -56,8 +56,10 @@ void test_integral_limit()
     constexpr float LIMIT{0.1F};
     for (std::size_t cycle = 0U; cycle < 1000U; ++cycle)
     {
-        const gimbal::AxisLoop::Output output = loop.update(
-            gimbal::AxisLoop::Measurement{plant.angle, plant.rate, 0.0F}, gimbal::AxisLoop::Reference{0.3F, 0.0F, 0.0F}, DT);
+        const gimbal::AxisLoop::Output output =
+            loop.update(gimbal::AxisLoop::Measurement{plant.angle, plant.rate, 0.0F},
+                        gimbal::AxisLoop::Reference{0.3F, 0.0F, 0.0F},
+                        DT);
         const float limited = std::fmax(std::fmin(output.torque, LIMIT), -LIMIT);
         loop.apply(limited);
         plant.advance(limited, DT);

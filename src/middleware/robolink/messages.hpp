@@ -223,8 +223,8 @@ struct ControlSnapshot
     float feeder_rads{0.0F};            // rad/s，拨弹盘目标角速度
     std::uint16_t validity_hint_ms{0U}; // 0 = 无提示；不超过 50
     // §4.7 的可选尾部（偏移 48..55）：载荷不足 56 B 时为 0
-    float gimbal_yaw_accel{0.0F};   // rad/s²，世界系，向左为正
-    float gimbal_pitch_accel{0.0F}; // rad/s²，世界系，低头为正
+    float gimbal_yaw_accel{0.0F};        // rad/s²，世界系，向左为正
+    float gimbal_pitch_accel{0.0F};      // rad/s²，世界系，低头为正
     bool has_gimbal_acceleration{false}; // 收到的载荷带了尾部；编码总是写 56 B
 };
 
