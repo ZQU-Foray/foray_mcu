@@ -213,15 +213,20 @@ def status_diagnostics(
     )
 
 
-def control(seq, source, mode, flags, floats, validity_ms, reserved=0) -> bytes:
-    """§4.7 CONTROL_SNAPSHOT（48 B）：9 个 float 依次为 chassis_vx、vy、wz、gimbal_yaw、pitch、yaw_rate、
-    pitch_rate、friction_rads、feeder_rads。"""
+def control(seq, source, mode, flags, floats, validity_ms, reserved=0, accel=None) -> bytes:
+    """§4.7 CONTROL_SNAPSHOT（48 B；带角加速度时 56 B）：9 个 float 依次为 chassis_vx、vy、wz、gimbal_yaw、
+    pitch、yaw_rate、pitch_rate、friction_rads、feeder_rads；accel 是末尾追加的 (yaw, pitch) 角加速度，
+    单位 rad/s²、世界系（§4.7 的可选尾部）。"""
     assert len(floats) == 9
-    return (
+    payload = (
         struct.pack("<IBBH", seq, source, mode, flags)
         + b"".join(f32(v) for v in floats)
         + struct.pack("<HH", validity_ms, reserved)
     )
+    if accel is not None:
+        assert len(accel) == 2
+        payload += b"".join(f32(v) for v in accel)
+    return payload
 
 
 def attitude(sample_time_us, quaternion, gyro, imu_state, flags, reserved=0) -> bytes:
@@ -397,16 +402,31 @@ def vectors() -> list[tuple[str, str, bytes]]:
             frame(3, 123456789, [slot(CONTROL_SNAPSHOT, 2, CONTROL_PAYLOAD)]),
         )
     )
-    # §7.1：载荷末尾追加的字段（如角加速度前馈）旧接收方按长度截断读取
+    # §4.7 的可选尾部：角加速度前馈（48..51 yaw、52..55 pitch，rad/s²，世界系）。
+    # 旧接收方按 Payload Length 截断读取（§7.1）。
     v.append(
         (
-            "pc_control_extended",
+            "pc_control_acceleration",
             "ok",
             frame(
                 4,
                 123457789,
-                [slot(CONTROL_SNAPSHOT, 3, CONTROL_PAYLOAD + f32(1.0) + f32(-1.0))],
+                [
+                    slot(
+                        CONTROL_SNAPSHOT,
+                        3,
+                        control(3, 2, 2, 0x0002, CONTROL_FLOATS, 30, accel=(12.5, -3.0)),
+                    )
+                ],
             ),
+        )
+    )
+    # 半个尾部（只有 yaw，52 B）：按"不存在"处理，不拒收
+    v.append(
+        (
+            "pc_control_partial_acceleration",
+            "ok",
+            frame(11, 123458289, [slot(CONTROL_SNAPSHOT, 4, CONTROL_PAYLOAD + f32(1.0))]),
         )
     )
     v.append(
@@ -545,6 +565,7 @@ def self_check() -> None:
         "SYSTEM_STATUS": (len(status_core(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)), 28),
         "diagnostics": (len(status_diagnostics(0, 0, 0, 0, 0, 0, 0)), 24),
         "CONTROL_SNAPSHOT": (len(CONTROL_PAYLOAD), 48),
+        "CONTROL_SNAPSHOT 角加速度": (len(control(0, 0, 0, 0, CONTROL_FLOATS, 0, accel=(0.0, 0.0))), 56),
         "GIMBAL_ATTITUDE": (len(attitude(0, [0.0] * 4, [0.0] * 3, 0, 0)), 36),
     }
     for name, (actual, expected) in sizes.items():
