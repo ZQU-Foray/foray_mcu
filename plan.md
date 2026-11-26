@@ -192,7 +192,21 @@
 - [x] 第 2 步 仲裁能力（`feat/command-arbiter`）：`app/command`（绑定、功能、`safety.stop` 与 `command.gimbal`）、`topics/command.hpp`；`safety.stop` 从 remote 搬过来；组合根把 `command_step` 放进 gimbal 任务、排在云台之前；白名单加 `command`；宿主测试 `arbiter_*` 12 个场景（Decision-20261105-03）；上板核对急停与放开 2026-11-06 通过（同时发现并补上组合根漏掉的 `g_command.init()`，记录见 [docs/ai/decisions/2026-11-06-云台点亮上板/](docs/ai/decisions/2026-11-06-云台点亮上板/README.md)）
 - [x] 第 3 步 云台改订 `command.gimbal`（`feat/gimbal-command`）：手动 `RATE` 与目标转动速度上限、发布 `gimbal.state`、删掉 PC 目标的判断；仲裁加自瞄接管范围；宿主测试 `gimbal_*` 21 个场景（含手动 RATE、限位写回、目标速度上限、`gimbal.state`）与 `arbiter_engage_*` 3 个场景；`link_probe.py` 加 `--gimbal-yaw`/`--gimbal-pitch`/`--sweep`；上板核对手动瞄准与按住开火自瞄：2026-11-06 用海康相机加简单装甲板检测验证通过（`docs/ai/decisions/2026-11-06-视觉自瞄验证/`）
 - [x] 第 4 步 收尾（`docs/input`）：decision 的实现与验证、architecture 白名单与安全那一条、tree、topics README、test README、丢失功能 L5
-- 第二部分（图传与键鼠、裁判系统）等硬件到位：远程输入 `referee.operator_input`、来源切换规则、`command.chassis` / `command.shooter`
+- 第二部分（图传与键鼠、裁判系统）等硬件到位：远程输入 `referee.operator_input`、来源切换规则、`command.chassis` / `command.shooter`；**裁判系统的接入设计与分期单独登记，见下一节**
+
+#### 裁判系统接入（2027 协议 V1.0.0；2026-11-26，Decision-20261126-01）
+
+> 目标：把官方 2027 协议接进固件——常规链路先做（115200，只读 + 0x0301 画 HUD），图传链路后做（921600）；信息进 topic，供仲裁、以后的底盘/发射/自瞄与 HUD 使用。
+> 设计、协议摘录、功能清单、风险与待核对项见 [docs/ai/decisions/2026-11-26-裁判系统接入/](docs/ai/decisions/2026-11-26-裁判系统接入/README.md)。
+> 结论摘要：编解码放 `src/driver/protocol/referee`（纯字节、标准帧核对），收发放 `app/referee`；原始快照留在能力里，topic 只发 ≤64 B 的小消息（9 个）；先按 `board::UART_10` 接，**不动生成区**；裁判系统不进安全硬路径。
+
+- [ ] R1 帧层与标准帧（`feat/referee-frame`）：`crc8_maxim_calc`（现有 `crc8_calc` 是另一种，不能用）、`driver_protocol_referee` 的帧层、`tool/referee/make_golden.py`、`test/data/referee/golden_v1_0_0.txt`、宿主测试（截断、噪声、假同步、粘包、未知命令）。验收：ctest 全绿、`make_golden.py --check` 一致、故意改坏被抓到
+- [ ] R2 只收 + 快照 + topics（`feat/referee-receive`）：消息层接收部分、`app/referee`（只读）、`topics/referee.hpp`、台架 profile `referee_dm_mc02`。验收：上板 `report()` 每秒约 1 kB、40–50 帧、稳定后拒收 0；拔插 500 ms 内 link 掉、1 s 内恢复
+- [ ] R3 HUD 发送（`feat/referee-hud`）：`referee_ui`、发送调度（额度、最小间隔、单帧在途）、HUD 布局——**只画机器人自身状态**（云台模式/自瞄接管与误差、IMU 状态、安全门、关节温度、摩擦轮、功率估计），不重复选手端已有的血量/热量/弹量/倒计时。验收：选手端出现 7 个图形、0.2 s 内刷新、发送字节/秒在额度内
+- [ ] R4 地图点选 → 云台 + 门控（`feat/referee-map-command`）：0x0303 去重与 `referee.map_command`、0x0203 位置、仲裁的"指向"与"比赛阶段/判罚"门控。验收：选手端点地图，云台转过去（相对转角，不依赖场地正北）；非比赛阶段不接受开火、红牌/判负立即停火
+- [ ] R5 与底盘/发射/自瞄联动（依赖对应能力）：功率监督、热量监督、发射许可、命中反馈、弹量门控
+- [ ] R6 图传与兵种（依赖硬件）：921600 口与缓冲、0x0311/0x0310、`referee.operator_input`；哨兵 0x020D/0x0120；雷达 0x020E/0x0121/0x0A0x
+- 待核对（设计文档 §6）：板子上哪个接插件是 USART10/UART7/USART1、电平与共地、2027 键鼠的机器人侧格式（0x0304 未在本版文档出现）、UTF-16 端序、场地正北与 +Y 的关系、规则常数（每发热量/基地血量上限/缓冲上限）
 
 #### 控制律框架（LQR + ESO；Decision-20261106-01）
 

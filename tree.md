@@ -182,6 +182,7 @@ foray_mcu/
 | 框架使用指南 | `docs/ai/guide/框架使用指南.md` | 📄 F4（2026-11-01） |
 | 组织合规件 | `.foray-layer`、`CODEOWNERS`、`.github/workflows/ci.yml` | ✅ 已落地 |
 | 链路协议 RoboLink v0.2 | `src/middleware/robolink/`、标准帧 `test/data/robolink/`、生成器与 PC 端核对 `tool/robolink/` | 🚧 阶段 A：编解码完成（Decision-20261103-01）；会话、IMU 与链路能力进行中 |
+| 裁判系统接入（2027 协议） | `src/driver/protocol/referee/`、`app/referee/`、`app/topics/referee.hpp`、标准帧 `test/data/referee/`、生成器与回放 `tool/referee/` | 🟡 规划中（Decision-20261126-01，2026-11-26 设计登记；常规链路先行） |
 | 架构判据 | `docs/ai/architecture.md` | 📄 v2（2026-10-27，待审阅） |
 | 架构评审 | `docs/ai/reviews/`（v1.0；旧版在 `archive/`） | 📄 历史记录，与 v2 冲突处以 v2 为准 |
 | 迁移基线证据 | `docs/ai/decisions/2026-10-25-迁移基线与对照.md`、`docs/ai/decisions/baseline-a2cfd16/`、`docs/ai/assets/controller_code-固件恢复可行性评估.md` | ✅ P0 已复核 |
