@@ -22,7 +22,7 @@ namespace
 
 // 编译期检查：每条总线在 1 kHz 下的带宽（各一台电机，反馈 1 + 控制 1）。
 constexpr device::DjiMotor::Config LOAD_CONFIG_M3508{
-    {device::DjiMotor::Motor{nullptr, device::dji::M3508, 1U, device::JointMechanics{}}}, 1U};
+    {device::DjiMotor::Motor{nullptr, device::dji::M3508, params::M3508_ESC_ID, device::JointMechanics{}}}, 1U};
 constexpr device::DjiMotor::Config LOAD_CONFIG_GM6020{
     {device::DjiMotor::Motor{nullptr, device::dji::GM6020_CURRENT, 1U, device::JointMechanics{}}}, 1U};
 static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(LOAD_CONFIG_M3508, 1000U)) <= 80U,
