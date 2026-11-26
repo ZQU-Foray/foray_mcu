@@ -4,7 +4,7 @@
 
 ## 条件
 
-- 板上固件：`link_dm_mc02` Release。Flash 内容与本机 `build/arm-release-link-local` 当天的 `.bin` 逐字节相同。它不用 CAN1，所以可以经 SWD 往 CAN1 注入帧。
+- 板上固件：`infantry_gimbal_dm_mc02` Release。Flash 内容与本机 `build/arm-release-gimbal-local` 当天的 `.bin` 逐字节相同。它不用 CAN1，所以可以经 SWD 往 CAN1 注入帧。
 - 两台 DM-J4310 都在 CAN1：yaw 是 ESC 1 / MST 0x11，pitch 是 ESC 2 / MST 0x12。电机的 24 V 来自板上两路可开关输出，经 GPIOC_BSRR 打开。
 - 读数方法：
   - 电机位置：每轮给两台各发一帧失能（`FF×7 FD`），取回一帧反馈。
@@ -36,8 +36,8 @@
 
 ## 改动
 
-- `config/profiles/infantry_dm_mc02/params.hpp`：IMU 映射；yaw、pitch 的限位；方向与零点的注释。
-- `config/profiles/link_dm_mc02/params.hpp`：IMU 映射（板子装在云台上时，发给上位机的姿态也要用云台系）。
+- `config/profiles/infantry_gimbal_dm_mc02/params.hpp`：IMU 映射；yaw、pitch 的限位；方向与零点的注释。
+- `config/profiles/infantry_gimbal_dm_mc02/params.hpp`：IMU 映射（板子装在云台上时，发给上位机的姿态也要用云台系）。
 - `bringup_dm_mc02` 不改：它是板级自检，不假定板子怎么装。
 
 ## 测完后的板子状态

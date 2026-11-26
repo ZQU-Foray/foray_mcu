@@ -1,4 +1,4 @@
-// 组合根：motor_bench_dm_mc02（电机台架 × DM-MC02）。
+// 组合根：infantry_chassis_dm_mc02（步兵底盘节点 × DM-MC02；当前是电机台架 + 裁判系统）。
 // CAN1 的 M3508（C620）与 CAN2 的 GM6020（电流模式）各一条总线、一个驱动；1 kHz 收发，指令与增益由 EmberProbe 写。
 #include "actuator/power_outputs.hpp"
 #include "board.hpp"
@@ -12,6 +12,7 @@
 #include "hal/os/clock.hpp"
 #include "motor_bench/motor_bench.hpp"
 #include "params.hpp"
+#include "referee/referee.hpp"
 
 #include <array>
 #include <cstddef>
@@ -53,9 +54,10 @@ device::DjiMotor::Config gm6020_motor()
 device::DjiMotor g_dji_can_1{g_can_1, m3508_motor()};
 device::DjiMotor g_dji_can_2{g_can_2, gm6020_motor()};
 
-constexpr std::array POWER_RAILS{board::POWER_24V_0, board::POWER_24V_1};
+constexpr std::array POWER_RAILS{board::POWER_24V_0, board::POWER_24V_1, board::POWER_5V};
 actuator::PowerOutputs g_power_outputs;
 motor_bench::MotorBench g_bench;
+referee::Referee g_referee{board::UART_10};
 
 void can_receive(hal::os::Microseconds)
 {
@@ -68,6 +70,11 @@ void bench_step(hal::os::Microseconds now)
     g_bench.step(now);
 }
 
+void referee_step(hal::os::Microseconds now)
+{
+    g_referee.step(now);
+}
+
 void can_transmit(hal::os::Microseconds now)
 {
     g_can_1.transmit(now);
@@ -75,8 +82,10 @@ void can_transmit(hal::os::Microseconds now)
 }
 
 // 1 kHz：两条总线各收反馈 → 算一拍 → 各发控制帧。两条总线都只归这一个任务。
-constexpr std::array<common::TaskSpec, 1> TASKS{{
+constexpr std::array<common::TaskSpec, 2> TASKS{{
     {"motor_bench", 1024U, 27U, common::every_ms(1U), {can_receive, bench_step, can_transmit}},
+    // 裁判系统不参与控制，低优先级、2 ms 轮询；1 kB/s 对 115200 有足够余量。
+    {"referee", 512U, 23U, common::every_ms(2U), {referee_step}},
 }};
 
 common::TaskRunner<TASKS> g_runner;
@@ -89,7 +98,8 @@ bool boot_init(void)
            g_power_outputs.init(actuator::PowerOutputs::Config{
                POWER_RAILS.data(), POWER_RAILS.size(), hal::Gpio::Level::HIGH, params::POWER_OUTPUTS}) &&
            g_can_1.init() && g_can_2.init() && g_dji_can_1.init() && g_dji_can_2.init() &&
-           g_bench.init(motor_bench::MotorBench::Config{{&g_m3508, &g_gm6020}, params::BENCH}) && g_runner.init();
+           g_bench.init(motor_bench::MotorBench::Config{{&g_m3508, &g_gm6020}, params::BENCH}) &&
+           g_referee.init(params::REFEREE) && g_runner.init();
 }
 
 bool boot_init_rtos(void)

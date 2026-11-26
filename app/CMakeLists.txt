@@ -37,7 +37,7 @@ app_library(app_actuator
     actuator/power_outputs.hpp)
 target_link_libraries(app_actuator PUBLIC app_topics middleware_topic driver_motor hal_os)
 
-# app_motor_bench：电机台架（两轴力矩/转速/位置闭环），只给 motor_bench_dm_mc02 profile 用。
+# app_motor_bench：电机台架（两轴力矩/转速/位置闭环），只给 infantry_chassis_dm_mc02 profile 用。
 # 关节由组合根注入；台架不认识电机品牌，也不依赖 topic。
 app_library(app_motor_bench
     motor_bench/motor_bench.cpp

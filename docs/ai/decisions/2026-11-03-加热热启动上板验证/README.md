@@ -4,7 +4,7 @@
 
 ## 固件
 
-- `link_dm_mc02` Release，基于 `b25273d`（加热修正）；
+- `infantry_gimbal_dm_mc02` Release，基于 `b25273d`（加热修正）；
 - 叠加当时工作区里未提交的 VQF 静止零偏调参（Decision-20261103-03，另一边的工作，补丁存为 `worktree_on_b25273d.patch`）；
 - `.bin` 的 sha256 以 `10ccf3f0` 开头。
 

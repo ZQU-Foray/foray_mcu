@@ -5,7 +5,7 @@
 | 工具 | 用途 |
 |---|---|
 | `bringup_probe.py` | bringup 固件的上板检查：从 ELF 算出各能力统计的地址（gdb，不连目标），隔 1 s 读两次，打印增量与判定（Decision-20261101-03，清单见 `docs/ai/decisions/2026-11-01-F2-外设上板检查清单.md`）；需要 arm-none-eabi-gdb |
-| `gimbal_probe.py` | 云台固件（`infantry_dm_mc02`）的上板调参：读云台的模式、目标、力矩与补偿力矩，安全门与遥控的状态，达妙统计与 gimbal 任务的轮数/耗时（Decision-20261105-01）；与 `bringup_probe.py` 共用读内存的代码 |
+| `gimbal_probe.py` | 云台固件（`infantry_gimbal_dm_mc02`）的上板调参：读云台的模式、目标、力矩与补偿力矩，安全门与遥控的状态，达妙统计与 gimbal 任务的轮数/耗时（Decision-20261105-01）；与 `bringup_probe.py` 共用读内存的代码 |
 | `swd_poll.py` | 周期读取若干内存区域写成文本日志；可先等目标断电、上电后立即开始（记录冷启动过程）；结束后可整块转储内存 |
 | `imu_capture_decode.py` | 解码 `ImuDiagnostics` 的陀螺采集结构（Capture 版本 2），输出统计摘要、原始样本 CSV 与原始结构体 |
 | `heater_log_decode.py` | 解析 `swd_poll.py` 记录的 BMI088 加热器日志，输出逐行 CSV 与升温指标（到温时间、过冲、稳定时间、稳态波动） |
@@ -18,7 +18,7 @@ python3 tool/debug/bringup_probe.py --elf build/arm-debug/firmware_bringup_dm_mc
     --gdb /opt/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-gdb
 
 # 云台固件：调参时读云台、安全门、遥控与任务统计
-python3 tool/debug/gimbal_probe.py --elf build/arm-debug-infantry/firmware_infantry_dm_mc02.elf \
+python3 tool/debug/gimbal_probe.py --elf build/arm-debug-gimbal/firmware_infantry_gimbal_dm_mc02.elf \
     --gdb /opt/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-gdb --interval 0.5
 ```
 
@@ -70,7 +70,7 @@ python3 tool/debug/imu_capture_decode.py axi_after.bin --base 0x24000000 \
    一片约 100 条；4000 条约 40 片）；
 4. `tool/control/identify_axis.py build/capture/<段名> --axis pitch` 辨识。
 
-**电机台架**（`motor_bench_dm_mc02`，见[台架记录](../../docs/ai/decisions/2026-11-26-电机台架/README.md)）：
+**电机台架**（`infantry_chassis_dm_mc02`，见[台架记录](../../docs/ai/decisions/2026-11-26-电机台架/README.md)）：
 
 1. 写 `g_bench.command_.enable = 1`，`mode[0]/mode[1]`（0 力矩 / 1 转速 / 2 位置），
    `target[0]/target[1]`，最后 `g_bench.command_.sequence += 1`；
@@ -88,7 +88,7 @@ python3 tool/debug/imu_capture_decode.py axi_after.bin --base 0x24000000 \
   CAN 指令会断、加热 PWM 可能卡在高电平；
 - 一个探针同一时刻只能有一个 OpenOCD：用本目录的 `*_probe.py` 或 `tool/flash` 之前，先在 EmberProbe
   里停止采样；反过来也一样；
-- 名字有歧义时写成 `infantry_dm_mc02.cpp::g_gimbal.tuning_.sequence` 这种带文件名的形式；
+- 名字有歧义时写成 `infantry_gimbal_dm_mc02.cpp::g_gimbal.tuning_.sequence` 这种带文件名的形式；
 - ELF 必须与板上固件一致（用 EmberProbe 烧录一次，读写结果会标 `match`）；Release 从 2026-11-06 起
   带调试信息（`-Os -g3`），EmberProbe 能展开 `g_gimbal.report_`、`g_gimbal.tuning_`；
 - 一次读取最多 4096 字节、大数组按切片读（`LIVE_READ_BUDGET_EXCEEDED` 就是这个限制）；

@@ -1,8 +1,8 @@
 // 宿主下位机可执行目标（I26）：把 app/pc_link 与 platform/host_sim 组装成一个在宿主机上跑的上位机链路端点。
 //
-// 与 config/assembly/link_dm_mc02.cpp 的差别只在"板"：那边从 board.hpp 取 USB 句柄、由任务表按 topic 唤醒；
+// 与 config/assembly/infantry_gimbal_dm_mc02.cpp 的差别只在"板"：那边从 board.hpp 取 USB 句柄、由任务表按 topic 唤醒；
 // 这边用 virtual_cdc.py 建出的 PTY 从端，主循环按 1 ms 步进（对应 DM-MC02 上的 pc_link 任务节拍）。
-// 参数与 link_dm_mc02 一致（固件版本 0.1.0、心跳 20 ms、状态 200 Hz、诊断 1 s、判活 500 ms、每轮 8 帧）。
+// 参数与 infantry_gimbal_dm_mc02 一致（固件版本 0.1.0、心跳 20 ms、状态 200 Hz、诊断 1 s、判活 500 ms、每轮 8 帧）。
 // 只做记账：控制快照发布到 pc_link.control，不驱动任何执行器。
 //
 // 环境变量：DIESEL_SIM_USB_CDC（设备路径，缺省 /tmp/diesel_mcu）。

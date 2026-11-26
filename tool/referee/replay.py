@@ -2,7 +2,7 @@
 """把标准帧经串口灌进板子：没有裁判系统（电源管理模块）时也能验证接收链路。
 
 读 test/data/referee/golden_v1_0_0.txt（由 tool/referee/make_golden.py 生成），
-按 `--rate` 逐帧写到串口。板子上跑 referee_dm_mc02 profile 时，用 EmberProbe 看
+按 `--rate` 逐帧写到串口。板子上跑 infantry_chassis_dm_mc02 profile 时，用 EmberProbe 看
 `g_referee.report()` 的帧数、拒收与 `snapshot_`，或用 `--name` 只发几条来定位问题。
 
 用法：

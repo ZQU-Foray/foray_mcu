@@ -5,7 +5,7 @@
 ## 条件
 
 - **机构**：两台 DM-J4310，都在 CAN1。pitch 输出轴直连；**yaw 经同步带传动**，约 1:1。IMU 装在 pitch 上，轴映射 source {1, 0, 2}、sign {−1, 1, 1}。
-- **固件**：infantry_dm_mc02 Release `dcbe725`，用的是 `params.hpp` 里的 PID，总限幅 1 N·m，重力前馈 0。
+- **固件**：infantry_gimbal_dm_mc02 Release `dcbe725`，用的是 `params.hpp` 里的 PID，总限幅 1 N·m，重力前馈 0。
 - **激励**：
   - 扫描：`link_probe.py --sweep`，PC 以 1 kHz 发目标，自瞄接管。这个工具录制当天修过两处 bug（`d4be485`）。
   - 手动：右摇杆快推。

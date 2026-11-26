@@ -22,7 +22,7 @@
 | 网络 | 电脑网口 `eno1` 用 NetworkManager 建链路本地连接 `gige-cam`（169.254.34.144），相机 169.254.114.9 |
 | 驱动 | Aravis 0.8.36，源码编译进 micromamba 环境 `vision`（用户目录，不用 sudo）；OpenCV 5.0.0 |
 | 取图 | 100 fps；接收缓冲自动、丢包重传；**每次只取缓冲里最新的一帧**（处理约 86–93 fps，比出图慢，否则延迟越积越大） |
-| 固件 | infantry_dm_mc02 `180899b`（含仲裁外推 `bc90450`、重力前馈 −0.046 N·m），PID 是 `params.hpp` 里的点亮值 |
+| 固件 | infantry_gimbal_dm_mc02 `180899b`（含仲裁外推 `bc90450`、重力前馈 −0.046 N·m），PID 是 `params.hpp` 里的点亮值 |
 | PC 程序 | `armor.py`（检测）、`camera.py`（取图）、`aim.py`（换算与收发，复用 `tool/robolink/link_probe.py` 的 RoboLink 收发）。存在仓外的存档 `foray_mcu_archive/2026-11-06_vision_test/`，没有进仓库 |
 
 **检测（简单版）**：

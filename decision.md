@@ -2735,6 +2735,8 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - R2（`feat/referee-receive`）：`referee_messages`（20 条接收解码）、`app/referee`（只收，9 个 topic，派生量、去重、链路判活）、台架 profile `referee_dm_mc02`、`tool/referee/replay.py`、宿主测试 6 个场景；三个现有 profile 的 `.bin` 与改动前逐字节相同，`referee_dm_mc02` Debug 构建通过；4 处故意改坏全部被抓到。
 - **上板（2026-11-26，模拟裁判系统）**：烧 `referee_dm_mc02` Release（SHA-256 `31c65277…`），用烧录器自带串口（`/dev/ttyACM0` → USART10）跑 `tool/referee/replay.py`：39 条标准帧 ×10 遍共 12,000 B → `frames` 331、`received_bytes` 12,020、拒收 0、丢字节 30（正好是噪声）、0x0303/0x0206 去重各 9、1 Hz 时 `connected` 按 500 ms 超时翻转；坏帧只增加拒收计数。记录见 [docs/ai/decisions/2026-11-26-裁判系统R2上板验证/](docs/ai/decisions/2026-11-26-裁判系统R2上板验证/README.md)。接真实电源管理模块后再测实际帧率与丢包。
 
+> 2026-11-26 收敛：`referee_dm_mc02` 已并入底盘节点 `infantry_chassis_dm_mc02`（Decision-20261126-04）；本文的记录与尺寸是当时的 `referee_dm_mc02`。
+
 **待办**：
 
 - 设计文档 §7 的 Q1–Q8 中，Q1（常规链路先行）、Q2（先按 `board::UART_10`）、Q3（topic 拆分）、Q6（不进安全硬路径）已随 R1/R2 落实；其余（HUD 内容、发送归属、版本管理）随 R3 定（Q1 常规链路先行、Q2 先按 `board::UART_10`、Q3 topic 拆分、Q6 裁判系统不进安全硬路径）。
@@ -2801,27 +2803,27 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 - **Date**：2026-11-26
 - **Status**：**Proposed**（代码与宿主测试完成；上板验证待做）
-- **影响范围**：新增 `app/motor_bench`、`config/profiles/motor_bench_dm_mc02/`、`config/assembly/motor_bench_dm_mc02.cpp`、`test/host/unit/motor_bench/`、[台架记录](docs/ai/decisions/2026-11-26-电机台架/README.md)；`tool/ci/arch_check.py` 的 app 目录白名单加 `motor_bench`，电机边界检查清单加 `motor_bench.hpp`；不改 `platform`、不改现有 profile
+- **影响范围**：新增 `app/motor_bench`、`config/profiles/infantry_chassis_dm_mc02/`、`config/assembly/infantry_chassis_dm_mc02.cpp`、`test/host/unit/motor_bench/`、[台架记录](docs/ai/decisions/2026-11-26-电机台架/README.md)；`tool/ci/arch_check.py` 的 app 目录白名单加 `motor_bench`，电机边界检查清单加 `motor_bench.hpp`；不改 `platform`、不改现有 profile
 
 **Context**：
 
 - 负责人 2026-11-26 指示：先完成 M3508 与 GM6020 的电机控制，再划分云台/底盘业务。
 - `device::DjiMotor` 已支持 M3508（C620）与 GM6020 电流模式：型号档案、反馈、力矩换算、混接与 ID 冲突检查、宿主测试 `dji_motor` 都在；缺的是**应用层闭环**与**上板台架**。
-- 现有 `infantry_dm_mc02` 是云台/整车 profile，把台架塞进去会扰动它的任务表与电源；旧的 `component::AxisController` 是 deg/rpm、原子量、未接入新架构，不能直接复用。
+- 云台节点 `infantry_gimbal_dm_mc02` 的 CAN1 是两台达妙，把台架塞进去会让启动依赖云台电机在线；旧的 `component::AxisController` 是 deg/rpm、原子量、未接入新架构，不能直接复用。
 - 业务划分（云台/底盘两节点、板间 CAN）依赖电机的方向、零点、减速比和闭环参数；这些没定之前先搭业务壳会返工。
 
 **Decision**：
 
 1. **新增能力 `app/motor_bench`**：两轴，力矩 / 转速 / 位置三种模式；转速环与角度环用 `control::PID` 级联；参数、指令、报告都是 32 位量，EmberProbe 可写 `command_`/`tuning_`、读 `report_`。能力零 RTOS，只提供 `init()`/`step()`，关节由组合根注入，不认识品牌。
-2. **新增 profile `motor_bench_dm_mc02`**：`CAPABILITIES=actuator motor_bench`，`DRIVERS=motor_dji`；M3508（C620，ID 1）在 CAN1、GM6020（电流模式，ID 1）在 CAN2，各一个 `CanBus`/`DjiMotor`；1 kHz 任务（两条总线各收 → 算 → 各发），组合根逐总线 `static_assert` 检查负载。
+2. **新增底盘节点 profile `infantry_chassis_dm_mc02`**：`CAPABILITIES=actuator motor_bench`，`DRIVERS=motor_dji`；M3508（C620，ID 1）在 CAN1、GM6020（电流模式，ID 1）在 CAN2，各一个 `CanBus`/`DjiMotor`；1 kHz 任务（两条总线各收 → 算 → 各发），组合根逐总线 `static_assert` 检查负载。
 3. **安全**：上电默认不使能；总力矩 2 N·m（低于 GM6020 的 2.223 N·m）；关节指令超时 3 ms；台架有人值守，没有仲裁/安全门；非有限目标或非法模式整条指令拒绝并回不使能。
 4. **宿主测试 `motor_bench`**：力矩帧逐字节（M3508 1 N·m → 2730、GM6020 0.5 N·m → 3685）、转速/位置方向、无效指令、反馈无效、在线调参与拒绝、失能。
-5. **业务划分推迟**：台架不是兵种角色，现有 `infantry_dm_mc02` 不动；台架验证通过后再按“云台决策、底盘执行”造 `infantry_gimbal_*`/`infantry_chassis_*` 与板间链路。
+5. **业务划分推迟**：台架不是兵种角色，云台节点 `infantry_gimbal_dm_mc02` 不动；台架验证通过后再按“云台决策、底盘执行”造 `infantry_gimbal_*`/`infantry_chassis_*` 与板间链路。
 6. **工具与边界**：`arch_check` 的 app 目录白名单加 `motor_bench`；`motor_bench.hpp` 加进“通用电机头不得引用具体驱动”的边界清单；`params.hpp` 只 include 能力头（`motor_bench/motor_bench.hpp`、`actuator/power_outputs.hpp`），不直接 include 驱动头。
 
 **Reason**：
 
-- 驱动已经就绪，先验证硬件与闭环，避免把业务划分和电机调试混在一起；台架独立 profile，构建/烧录/回滚都不影响现有固件。
+- 驱动已经就绪，先验证硬件与闭环，避免把业务划分和电机调试混在一起；台架随底盘节点构建，不影响云台节点。
 - EmberProbe 直接写 32 位量与云台 `Tuning` 的方式一致，不需要新工具或新协议。
 - 先不做 `chassis`/`gimbal` 的业务壳，避免在方向、零点、减速比未定时返工。
 
@@ -2830,17 +2832,68 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - **复用旧的 `component::AxisController`**：deg/rpm、原子量、未接入新架构，单位与依赖都不合适。否决。
 - **把台架塞进 `bringup_dm_mc02`**：bringup 是框架验证，混入产品/台架会混淆用途。否决。
 - **先做 `app/chassis` 再用它验证 3508**：业务壳会绑住未定的方向、零点和减速比。否决。
-- **直接在 `infantry_dm_mc02` 里加台架**：扰动现有云台固件、任务表与电源。否决。
+- **直接在 `infantry_gimbal_dm_mc02` 里加台架**：扰动现有云台固件、任务表与电源。否决。
 - **先做两节点/板间 CAN**：电机还没验证，链路的消息表（速度、功率、模式）没有可靠输入。否决。
 
 **实现与验证（2026-11-26，分支 `feat/motor-bench`）**：
 
-- 新增 `app/motor_bench`（`motor_bench.{hpp,cpp}`）、profile `motor_bench_dm_mc02`（`profile.cmake`、`params.hpp`）、组合根 `config/assembly/motor_bench_dm_mc02.cpp`、宿主测试 `test/host/unit/motor_bench/motor_bench_test.cpp`。
+- 新增 `app/motor_bench`（`motor_bench.{hpp,cpp}`）、profile `infantry_chassis_dm_mc02`（`profile.cmake`、`params.hpp`）、组合根 `config/assembly/infantry_chassis_dm_mc02.cpp`、宿主测试 `test/host/unit/motor_bench/motor_bench_test.cpp`。
 - `app/CMakeLists.txt` 加 `app_motor_bench`；`test/host/CMakeLists.txt` 加 `motor_bench` 测试与 `motor_bench.hpp` 边界检查；`arch_check.py` 白名单加 `motor_bench`。
-- **宿主**：`ctest --preset host-tests` 107/107；`format.py --check`、`arch_check.py scan`、`naming.py --check`（arm-debug/host-tests/arm-debug-infantry）通过。
-- **固件**：`-DPROFILE=motor_bench_dm_mc02` 的 arm-debug 构建通过（`build/arm-debug-motor-bench`，Flash 159836 B / 1 MB）。
+- **宿主**：`ctest --preset host-tests` 107/107；`format.py --check`、`arch_check.py scan`、`naming.py --check`（arm-debug/host-tests/arm-debug-gimbal/arm-debug-chassis）通过。
+- **固件**：`-DPROFILE=infantry_chassis_dm_mc02` 的 arm-debug 构建通过（`build/arm-debug-chassis`，Flash 190760 B / 1 MB，含裁判系统）。
 - **上板待做**：3508 力矩/转速方向与阶跃、6020 位置/转速、温度与电流、失联、GM6020 电流模式确认；清单见[台架记录](docs/ai/decisions/2026-11-26-电机台架/README.md) §5。
-- **CI**：台架不是产品固件，暂不加进 `.github/workflows/ci.yml` 的固件矩阵；上板验证后再决定是否加。
+- **CI**：底盘节点已加进 `.github/workflows/ci.yml` 的固件矩阵（与云台、bringup 三条线）。
+
+> 2026-11-26 收敛：该 profile 已改名为 `infantry_chassis_dm_mc02`，并并入 `referee`；见 Decision-20261126-04。
+
+---
+
+## Decision-20261126-04（产品线收敛：云台/底盘两个节点 profile，退役 feature profile，Proposed）
+
+- **Date**：2026-11-26
+- **Status**：**Proposed**（结构、构建与宿主验证完成；两节点上板待做）
+- **影响范围**：`config/profiles` 与 `config/assembly` 的改名/删除；`.github/workflows/ci.yml` 的 firmware 与 naming 作业；`docs/`、`tool/` 与五件套里的 profile 名；不改能力代码、不改 `platform`、不改 CAN/电机驱动
+
+**Context**：
+
+- `config` 里每个特性/分支一个 profile：`bringup`、`infantry`、`link`、`referee`、`motor_bench`；参数各一份，`link`/`referee` 与 `infantry` 的 IMU/链路参数逐渐漂移。
+- 负责人 2026-11-26 指示：以后不再新增 profile/固件分支，只改产品节点 profile；同一兵种内按云台/底盘两个节点组织。
+- 比较过三种做法：单目录 + `ROLE`（编译期）、两个产品节点 profile、运行时一个 ELF。底盘可能是 C 板，单目录方案会被迫引入 `#if`/跨板 include；运行时方案镜像大、角色识别风险高。选两个产品节点 profile。
+
+**Decision**：
+
+1. **产品节点 profile**：`infantry_gimbal_dm_mc02`（云台：IMU + 链路 + 遥控 + 仲裁 + 云台）与 `infantry_chassis_dm_mc02`（底盘：台架 + 裁判；以后底盘能力在这条线上增量加）；`bringup_dm_mc02` 只做框架检查。
+2. **退役 feature profile**：删 `link_dm_mc02`（`pc_link` 已在云台）与 `referee_dm_mc02`（`referee` 并入底盘）；删除对应 `config/profiles` 与 `config/assembly`；能力、宿主测试、`tool/referee` 保留。
+3. **不再为特性新增 profile/固件**：新特性只改对应节点的 `profile.cmake`/`params.hpp`/`assembly`；一条代码线、两个节点构建。
+4. **CI**：`firmware` 作业构建 bringup、gimbal、chassis 三个 profile；`naming` 的编译数据库用 gimbal/chassis 的 arm-debug；依赖图检查三条。
+5. **共享常量**：两节点共享的协议常量以后放 `config/vehicles/infantry.hpp`（两个 `params.hpp` include）；本次未建，随板间 CAN 链路一起加。
+6. **历史记录**：`docs/`、`tool/` 与五件套里的当前引用按新节点名替换；`decision.md` 的旧决策与历史验证记录保留当时的 profile 名，并加注记；旧 profile 目录已删除。
+
+**Reason**：
+
+- `config` 变乱的根源是 feature profile，不是两个产品节点；两个节点共享 `src/`、`app/`，只有 `profile`/`params`/`assembly` 不同。
+- 底盘可能是 C 板，两个节点目录不引入 `#if`、不要求同板编译；固件名、CI、烧录清单清晰。
+- 云台和底盘的控制周期与硬件完全不同，各自一个固件比运行时选角色简单、可验证。
+
+**Alternatives / Rejected**：
+
+- **一个 `infantry` 目录 + `ROLE` 编译期切换**：底盘为 C 板时组合根会引用不存在的 `board::` 句柄；就算同板，也只省目录，参数/装配/CI 仍两套。否决。
+- **运行时一个 ELF 选云台/底盘**：镜像包含两套能力，`TaskRunner` 任务表、topic 发布者、安全门都要运行时判断；角色识别错会驱动错的电机；C 板不可能。否决。
+- **保留 feature profile**：参数继续漂移，正是这次要解决的问题。否决。
+
+**实现与验证（2026-11-26，分支 `refactor/profile-consolidation`）**：
+
+- 改名：`infantry_dm_mc02` → `infantry_gimbal_dm_mc02`；`motor_bench_dm_mc02` → `infantry_chassis_dm_mc02`。
+- 删除：`link_dm_mc02`、`referee_dm_mc02` 的 profile 与 assembly；`referee` 能力并进底盘（`CAPABILITIES=actuator motor_bench referee`，任务表加 2 ms/优先级 23 的 `referee`）。
+- 构建：`infantry_gimbal_dm_mc02` Debug Flash 296880 B（与原 infantry 相同）；`infantry_chassis_dm_mc02` Debug Flash 190760 B（台架 + 裁判）。
+- 宿主：`ctest --preset host-tests` 107/107；`format.py --check`、`arch_check.py scan`、`naming.py --check`（gimbal/chassis 编译数据库）通过。
+- CI：firmware 作业改为 bringup + gimbal + chassis；naming 数据库与依赖图路径同步。
+- **上板待做**：云台行为应与原 `infantry_dm_mc02` 逐字节相同；底盘先验证台架 + 裁判，再往上加底盘能力。
+
+**待办**：
+
+- `config/vehicles/infantry.hpp`：两节点共享的协议常量（CAN ID、频率、超时、定点比例），随板间链路一起加。
+- 底盘能力（4 轮 + 4 舵、功率限幅）在 `infantry_chassis_dm_mc02` 上增量实现；台架能力保留作回归台。
 
 ---
 

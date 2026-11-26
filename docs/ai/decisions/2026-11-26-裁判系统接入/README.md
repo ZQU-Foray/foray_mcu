@@ -3,6 +3,7 @@
 > **状态**：Accepted（2026-11-26，负责人指示先做 R1、R2）；**R1、R2 已实施并验证**，见 §4 的"实施记录"；R3–R6 按计划推进。对应 decision.md 的 Decision-20261126-01。
 > **依据**：官方《RoboMaster 2027 机甲大师高校系列赛通信协议 V1.0.0（20261029）》（85 页）与[协议摘录](协议摘录.md)；本仓现状为 `dev` @ `4c76406`（2026-11-26）。
 > **相关**：[架构 v2](../../architecture.md)、[框架使用指南](../../guide/框架使用指南.md)、[上位机接入现状](../../guide/上位机接入现状.md)、plan.md 的"输入与仲裁"与新的"裁判系统接入"一节。
+> **收敛注记（2026-11-26）**：当时的 `referee_dm_mc02` 已并入底盘节点 `infantry_chassis_dm_mc02`（Decision-20261126-04）；文中固件尺寸/SHA 是当时的值，合并台架后需重新烧录复测。
 
 ---
 
@@ -117,7 +118,7 @@
 | 能力 | `app/referee/`（target `app_referee`） | UART 收发、快照、派生量、topic、发送调度 |
 | topics | `app/topics/referee.hpp` | 9 个小消息，进 `all.hpp` |
 | 标准帧 | `tool/referee/make_golden.py`、`test/data/referee/golden_v1_0_0.txt` | 按 PDF 表独立实现，`--check` 给 CI |
-| 台架 profile | `config/profiles/referee_dm_mc02/` + `config/assembly/referee_dm_mc02.cpp` | IMU + referee + 链路，先只读 |
+| 台架 profile | `config/profiles/infantry_chassis_dm_mc02/` + `config/assembly/infantry_chassis_dm_mc02.cpp` | IMU + referee + 链路，先只读 |
 | 回放工具 | `tool/referee/replay.py` | 把标准帧经 USB-TTL 打进板子，没有裁判系统也能测 |
 | 口的选择 | `board.hpp` + port（仅当不用 USART10 时） | 见 §3.2 |
 
@@ -326,16 +327,16 @@ HUD **不在这个表里**：它由 referee 能力内部直接用快照与 `imu.
 
 ### 3.9 profile、params 与组合根
 
-台架 profile `referee_dm_mc02`（先只读）：直接复制 `link_dm_mc02` 的组合根（IMU + 上位机链路已通），加一个 referee。
+台架 profile `infantry_chassis_dm_mc02`（先只读）：直接复制 `infantry_gimbal_dm_mc02` 的组合根（IMU + 上位机链路已通），加一个 referee。
 
 ```cmake
-set(PROFILE_ID referee_dm_mc02)
+set(PROFILE_ID infantry_chassis_dm_mc02)
 set(BOARD st/dm_mc02)
 set(CAPABILITIES actuator imu pc_link referee)
 ```
 
 ```cpp
-// config/profiles/referee_dm_mc02/params.hpp
+// config/profiles/infantry_chassis_dm_mc02/params.hpp
 inline constexpr referee::Referee::Parameters REFEREE{
     0U,    // robot_id：由 0x0201 学
     10U,   // heat_per_shot_17mm（按 2027 规则手册填）
@@ -344,13 +345,13 @@ inline constexpr referee::Referee::Parameters REFEREE{
     true,
     true,
 };
-// config/assembly/referee_dm_mc02.cpp
+// config/assembly/infantry_chassis_dm_mc02.cpp
 referee::Referee g_referee{board::UART_10};
 // boot_init(): g_referee.init(params::REFEREE) && ...
 // TASKS 里加一行；boot_run() 里 sample_stack_health
 ```
 
-步兵 profile（`infantry_dm_mc02`）在 R4/R5 再加 `referee`，并给仲裁加 `require_referee` 之类的参数（§7 Q6）。
+步兵 profile（`infantry_gimbal_dm_mc02`）在 R4/R5 再加 `referee`，并给仲裁加 `require_referee` 之类的参数（§7 Q6）。
 
 ### 3.10 构建、架构白名单与 CI
 
@@ -423,8 +424,8 @@ referee::Referee g_referee{board::UART_10};
 **实施记录（2026-11-26，R1、R2）**：
 
 - R1：`utils_crc` 新增 `crc8_maxim_calc`；`driver_protocol_referee` 的 `referee_commands`（32 条命令与长度范围）与 `RefereeFrameParser`；`tool/referee/make_golden.py` 生成 39 条标准帧（含 CRC8/CRC16 坏帧、长度不符、超长帧头、未知命令、假 SOF、噪声在前）。宿主测试 `referee_frame`。
-- R2：`referee_messages` 的 20 条接收解码；`app/referee`（只收）发布 9 个 topic，含派生量、0x0303 按内容去重、0x0206 按命中序号去重、500 ms 链路判活；台架 profile `referee_dm_mc02`（`board::UART_10`，2 ms / 优先级 23）；`tool/referee/replay.py` 用于没有电源管理模块时灌帧。
-- 验证：宿主 `ctest` 104/104；`make_golden.py --check` 一致；`format.py --check`、`arch_check.py scan` 通过（`naming.py` 只有 `app/common/task_runner.hpp` 的孤立头老问题，与本次无关）；三个现有固件 profile 的 `.bin` 与改动前逐字节相同（新代码不链接就不进镜像）；`referee_dm_mc02` Debug 构建通过（DTCM 98 KB / 128 KB、FLASH 257 KB / 1 MB，Debug）。
+- R2：`referee_messages` 的 20 条接收解码；`app/referee`（只收）发布 9 个 topic，含派生量、0x0303 按内容去重、0x0206 按命中序号去重、500 ms 链路判活；台架 profile `infantry_chassis_dm_mc02`（`board::UART_10`，2 ms / 优先级 23）；`tool/referee/replay.py` 用于没有电源管理模块时灌帧。
+- 验证：宿主 `ctest` 104/104；`make_golden.py --check` 一致；`format.py --check`、`arch_check.py scan` 通过（`naming.py` 只有 `app/common/task_runner.hpp` 的孤立头老问题，与本次无关）；三个现有固件 profile 的 `.bin` 与改动前逐字节相同（新代码不链接就不进镜像）；`infantry_chassis_dm_mc02` Debug 构建通过（DTCM 98 KB / 128 KB、FLASH 257 KB / 1 MB，Debug）。
 - **故意改坏**：R1 改 CRC8 init、CRC16 覆盖范围、长度上限、未知命令判定、SOF 检查；R2 改地图去重、剩余弹数公式、判活条件、事件序号递增——9 处全部被测试抓到。
 - 上板（2026-11-26，模拟裁判系统）：烧录器自带串口 → USART10，`replay.py` 灌 39 条标准帧 ×10 遍（12,000 B），`frames` 331、拒收 0、去重 9/9、判活按 500 ms 翻转；记录见 [2026-11-26-裁判系统R2上板验证](../2026-11-26-裁判系统R2上板验证/README.md)。真实电源管理模块待接。
 

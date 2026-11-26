@@ -3,6 +3,7 @@
 
 #include "actuator/power_outputs.hpp"
 #include "motor_bench/motor_bench.hpp"
+#include "referee/referee.hpp"
 
 #include <cstdint>
 
@@ -31,6 +32,13 @@ inline constexpr motor_bench::MotorBench::Parameters BENCH{
 };
 
 inline constexpr actuator::PowerOutputs::Parameters POWER_OUTPUTS{true};
+
+// 裁判系统常规链路（115200，先只收）：底盘节点的低频信息，供功率/热量与以后的 HUD 使用。
+inline constexpr referee::Referee::Parameters REFEREE{
+    0U,
+    10U,
+    500000U,
+};
 
 } // namespace params
 

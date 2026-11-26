@@ -1,5 +1,7 @@
 # 裁判系统 R2 上板验证（2026-11-26，模拟裁判系统）
 
+> 2026-11-26 收敛：验证时的固件 profile 是 `referee_dm_mc02`，现并入 `infantry_chassis_dm_mc02`（Decision-20261126-04）；下表的固件名与 SHA 是当时的值，合并台架后需重新烧录复测。
+
 > 目的：没有电源管理模块时，用烧录器自带的串口把标准帧灌进板子的 USART10，验证 R2 的接收链路、去重、
 > 拒收与判活。对应 Decision-20261126-01、plan.md 的 R2。
 > 结论：**接收链路在板子上工作正常**；接真实裁判系统后还要再看一次实际帧率与丢包（见文末）。
@@ -9,7 +11,7 @@
 | 项 | 值 |
 |---|---|
 | 板卡 | DM-MC02（STM32H723），Cortex-M7，UID `002C00383233510F31333635` |
-| 固件 | `referee_dm_mc02` Release，`build/arm-release-referee/firmware_referee_dm_mc02.elf`，SHA-256 `31c6527734f4350c3d8f6a696459e8a966f1f965149d2c5cd1272c5d92b6c962` |
+| 固件 | `referee_dm_mc02` Release（现并入 `infantry_chassis_dm_mc02`），`build/arm-release-referee/firmware_referee_dm_mc02.elf`，SHA-256 `31c6527734f4350c3d8f6a696459e8a966f1f965149d2c5cd1272c5d92b6c962` |
 | 烧录 | EmberProbe，CMSIS-DAP（`Vllink.Basic2.72000F4A76`）→ `stm32h7x.cfg`，程序 + 校验通过，复位运行 |
 | 串口链路 | 烧录器自带串口（`/dev/ttyACM0`，DAPLink `if03`）→ 板子 USART10（PE2/PE3），8N1、115200 |
 | 发送端 | `tool/referee/replay.py`，读 `test/data/referee/golden_v1_0_0.txt`（39 条标准帧，独立生成） |

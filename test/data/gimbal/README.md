@@ -7,7 +7,7 @@
 | 项 | 值 |
 |---|---|
 | 机构 | pitch 输出轴直连；yaw 经同步带传动，约 1:1。IMU（DM-MC02 板载 BMI088）装在 pitch 上 |
-| 固件 | infantry_dm_mc02 Release，提交 `dcbe725`，ELF SHA-256 前 16 位 `2f4fcdb71d1a0432` |
+| 固件 | infantry_gimbal_dm_mc02 Release，提交 `dcbe725`，ELF SHA-256 前 16 位 `2f4fcdb71d1a0432` |
 | 控制律 | 提交时 `params.hpp` 的 PID：pitch 角度环 kp 20，角速度环 0.5 / 2.5，积分上限 0.3 N·m；yaw 角度环 kp 8（角速度上限 3 rad/s），角速度环 0.6 / 3.0，积分上限 0.3 N·m；总限幅 1 N·m，重力前馈 0 |
 | 激励 | 扫描：`tool/robolink/link_probe.py --sweep A,F --sweep-axis <轴>`，PC 以 1 kHz 发目标，自瞄接管（TRACK）。手动：右摇杆快速来回推（MANUAL） |
 | 录制 | `Gimbal::Capture` 录 4000 条（每份新姿态一条，约 1.003 ms），经 EmberProbe 工作区 skills 脚本每次 32 条导出 |

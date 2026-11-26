@@ -24,7 +24,7 @@ MCU 端的宿主测试 `referee_frame`、`referee_messages`、`referee_receive` 
 
 ## 上板（没有裁判系统时）
 
-板子烧 `referee_dm_mc02` 固件（`-DPROFILE=referee_dm_mc02`），USB-TTL 接板子的裁判系统串口：
+板子烧 `infantry_chassis_dm_mc02` 固件（`-DPROFILE=infantry_chassis_dm_mc02`），USB-TTL 接板子的裁判系统串口：
 适配器 **TX → 板子 RX**、**GND ↔ GND**，8N1、115200。先确认板子上是哪一个 USART（见设计文档 §6 的 K1）。
 
 ```bash

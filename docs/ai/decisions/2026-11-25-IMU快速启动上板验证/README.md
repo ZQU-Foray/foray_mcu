@@ -6,9 +6,9 @@
 
 ## 固件
 
-- `infantry_dm_mc02` Release，`dev` @ `00fc11b`；
+- `infantry_gimbal_dm_mc02` Release，`dev` @ `00fc11b`；
 - `.bin` 128,620 B，sha256 `d44ddcedda66a28f93b0247fc1f7a9aa104ec7861631b1f58eac918a71c3ea38`；
-- 烧录用仓库的 `cmake --build build/arm-release-infantry --target flash`（OpenOCD，program + verify + reset；只擦镜像覆盖的扇区 `0x08000000–0x0801FFFF`）；
+- 烧录用仓库的 `cmake --build build/arm-release-gimbal --target flash`（OpenOCD，program + verify + reset；只擦镜像覆盖的扇区 `0x08000000–0x0801FFFF`）；
 - 本次 EmberProbe 的 Agent Bridge 不可用（扩展未激活），读数改用 OpenOCD 短暂停机读出
   `g_imu.report_`（符号 `_ZN12_GLOBAL__N_1L5g_imuE` @ `0x24000828`，`report_` 偏移 2300），
   读完整即 `resume`。安全门一直锁着、遥控没动，云台没有出力。

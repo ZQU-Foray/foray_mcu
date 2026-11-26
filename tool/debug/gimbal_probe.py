@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""云台固件（infantry_dm_mc02）的上板调参助手：不停核读出云台、安全门、遥控与任务统计，隔 1 s 再读一次。
+"""云台固件（infantry_gimbal_dm_mc02）的上板调参助手：不停核读出云台、安全门、遥控与任务统计，隔 1 s 再读一次。
 
 - 只读：不停核、不复位、不写目标内存（OpenOCD 连接时只写调试寄存器）。
 - 地址与结构布局由 gdb 从同一个 ELF 的调试信息离线算出（gdb 不连目标），所以 ELF 必须是板上正在跑的那一个。
@@ -18,7 +18,7 @@
 - `runner[1].*`：gimbal 任务的轮数、单轮最长耗时、错过周期。
 
 用法（DM-MC02 + CMSIS-DAP，先烧录同一个 ELF）：
-    gimbal_probe.py --elf build/arm-release-infantry/firmware_infantry_dm_mc02.elf
+    gimbal_probe.py --elf build/arm-release-gimbal/firmware_infantry_gimbal_dm_mc02.elf
     gimbal_probe.py --elf ... --interval 0.5 --log gimbal.log
 需要 arm-none-eabi-gdb（--gdb）与 openocd（--openocd）在 PATH 上或显式给出。
 """

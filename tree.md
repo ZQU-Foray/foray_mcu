@@ -44,8 +44,8 @@ foray_mcu/
 │   └── common/               task_runner.hpp：任务运行器（F2）
 ├── config/
 │   ├── CMakeLists.txt        profile_<名称>、assembly_<名称>：组合根 assembly/<profile>.cpp，链接 CAPABILITIES 与 DRIVERS（组合根直接构造、能力不链接的驱动）
-│   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；link_dm_mc02.cpp（上位机链路联调，Decision-20261103-01）；infantry_dm_mc02.cpp（步兵：云台 + 遥控 + 链路，Decision-20261105-01）；referee_dm_mc02.cpp（IMU + 链路 + 裁判系统，先只收，Decision-20261126-01）；motor_bench_dm_mc02.cpp（CAN1 的 M3508 + CAN2 的 GM6020 台架，Decision-20261126-03）
-│   └── profiles/             bringup_dm_mc02/（profile.cmake、params.hpp，preset 默认）；link_dm_mc02/（IMU + 链路，不接电机，-DPROFILE=link_dm_mc02）；infantry_dm_mc02/（步兵：云台 + 遥控 + 链路，-DPROFILE=infantry_dm_mc02）；referee_dm_mc02/（IMU + 链路 + 裁判系统，-DPROFILE=referee_dm_mc02）；motor_bench_dm_mc02/（电机台架：3508 + 6020，-DPROFILE=motor_bench_dm_mc02）；profile.hpp.in 生成 profile.hpp
+│   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；infantry_gimbal_dm_mc02.cpp（云台节点：IMU + 链路 + 遥控 + 仲裁 + 云台，Decision-20261105-01）；infantry_chassis_dm_mc02.cpp（底盘节点：CAN1 的 M3508 + CAN2 的 GM6020 台架 + 裁判系统，Decision-20261126-03、-04）
+│   └── profiles/             bringup_dm_mc02/（profile.cmake、params.hpp，preset 默认）；infantry_gimbal_dm_mc02/（云台节点，-DPROFILE=infantry_gimbal_dm_mc02）；infantry_chassis_dm_mc02/（底盘节点：台架 + 裁判，-DPROFILE=infantry_chassis_dm_mc02）；profile.hpp.in 生成 profile.hpp
 ├── platform/                 厂商 / 板两级（Decision-20261101-04）
 │   ├── st/dm_mc02/           DM-MC02：board.cmake（板标识 dm_mc02）+ CMakeLists.txt（mx_generated、rtos、usb、port、board、os_freertos）
 │   │   ├── cubemx/           CubeMX 生成物：Core、Drivers、Middlewares、USB_DEVICE、.ioc、启动文件、链接脚本（冻结）
@@ -129,9 +129,9 @@ foray_mcu/
 ├── app/                          产品：RM 能力（按能力，不按兵种）
 │   ├── topics/                   全部 topic 的清单（消息类型 + 实例），集中一处；以后由描述文件生成
 │   ├── common/                   任务运行器（FreeRTOS 原生 API，任务表驱动）
-│   └── imu/、chassis/、gimbal/、remote/、launch/、link/……   能力：init/step，零 RTOS（阶段 A）
+│   └── imu/、chassis/、gimbal/、remote/、launch/、pc_link/……   能力：init/step，零 RTOS（阶段 A）
 ├── config/
-│   ├── profiles/<兵种>_<板>/       profile.cmake（板、能力）+ params.hpp（constexpr 参数）；框架验证用 bringup_dm_mc02
+│   ├── profiles/<兵种>_<角色>_<板>/   profile.cmake（板、角色、能力）+ params.hpp（constexpr 参数）；框架验证用 bringup_dm_mc02
 │   └── assembly/<profile>.cpp    组合根：构造对象、注入参数、任务表、实现 boot_*
 ├── test/
 │   ├── host/                     宿主单元测试（链接 platform/mock，ctest）
@@ -181,12 +181,12 @@ foray_mcu/
 | 板级（生成区、port、board） | `platform/<厂商>/<板>/{cubemx,port,board}` | ✅ 厂商 / 板两级（`platform/st/dm_mc02`，Decision-20261101-04）；port 全部为 C++、`board/board.hpp`（F2 第 5 步） |
 | 任务运行器 | `app/common/` | ✅ `task_runner.hpp`（F2 第 4 步，Decision-20261031-12） |
 | 能力 | `app/<capability>/` | 🚧 阶段 A 重建；旧代码已归档到 tag `archive/pre-rebuild`（F2，Decision-20261031-13）；`app/bringup` 是框架验证用的能力；`app/imu`（云台姿态、零偏标定）、`app/pc_link`（上位机链路）（Decision-20261103-01）；`app/gimbal`（云台）、`app/remote`（遥控输入）、`app/command`（仲裁）（Decision-20261105-01、Decision-20261105-03，待上板验收）；`app/motor_bench`（3508/6020 台架，Decision-20261126-03） |
-| profile 与组合根 | `config/profiles/<兵种>_<板>/`、`config/assembly/<profile>.cpp` | ✅ `bringup_dm_mc02`（F2，preset 默认）、`link_dm_mc02`（链路联调）、`infantry_dm_mc02`（第一个兵种 profile：云台 + 遥控 + 链路，Decision-20261105-01）；`motor_bench_dm_mc02`（电机台架，Decision-20261126-03） |
+| profile 与组合根 | `config/profiles/<兵种>_<角色>_<板>/`、`config/assembly/<profile>.cpp` | ✅ `bringup_dm_mc02`（F2，preset 默认）、`infantry_gimbal_dm_mc02`（云台节点：云台 + 遥控 + 链路，Decision-20261105-01）、`infantry_chassis_dm_mc02`（底盘节点：台架 + 裁判，Decision-20261126-03、-04） |
 | 宿主测试 | `test/host/` | ✅ 由根工程引入（27 项全绿）；外设经 `platform_mock` 的替身 |
 | 框架使用指南 | `docs/ai/guide/框架使用指南.md` | 📄 F4（2026-11-01） |
 | 组织合规件 | `.foray-layer`、`CODEOWNERS`、`.github/workflows/ci.yml` | ✅ 已落地 |
 | 链路协议 RoboLink v0.2 | `src/middleware/robolink/`、标准帧 `test/data/robolink/`、生成器与 PC 端核对 `tool/robolink/` | 🚧 阶段 A：编解码完成（Decision-20261103-01）；会话、IMU 与链路能力进行中 |
-| 裁判系统接入（2027 协议） | `src/driver/protocol/referee/`、`app/referee/`、`app/topics/referee.hpp`、标准帧 `test/data/referee/`、生成器与回放 `tool/referee/` | 🚧 R1、R2 完成（帧层、接收、9 个 topic、台架 profile；2026-11-26，Decision-20261126-01）；HUD/发送与图传待做 |
+| 裁判系统接入（2027 协议） | `src/driver/protocol/referee/`、`app/referee/`、`app/topics/referee.hpp`、标准帧 `test/data/referee/`、生成器与回放 `tool/referee/` | 🚧 R1、R2 完成（帧层、接收、9 个 topic、底盘节点 profile；2026-11-26，Decision-20261126-01）；HUD/发送与图传待做 |
 | 架构判据 | `docs/ai/architecture.md` | 📄 v2（2026-10-27，待审阅） |
 | 架构评审 | `docs/ai/reviews/`（v1.0；旧版在 `archive/`） | 📄 历史记录，与 v2 冲突处以 v2 为准 |
 | 迁移基线证据 | `docs/ai/decisions/2026-10-25-迁移基线与对照.md`、`docs/ai/decisions/baseline-a2cfd16/`、`docs/ai/assets/controller_code-固件恢复可行性评估.md` | ✅ P0 已复核 |

@@ -1,4 +1,4 @@
-// 组合根：infantry_dm_mc02（步兵 × DM-MC02）。
+// 组合根：infantry_gimbal_dm_mc02（步兵云台节点 × DM-MC02）。
 // 构造驱动与能力对象、注入板级句柄与参数、定义任务表、实现启动入口 boot_*；不含行为。
 #include "actuator/power_outputs.hpp"
 #include "actuator/safety_gate.hpp"

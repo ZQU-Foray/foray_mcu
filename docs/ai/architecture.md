@@ -66,7 +66,7 @@ foray_mcu/
 │   ├── actuator/             安全门：按 safety.stop 集中禁止关节出力（§3.8）
 │   └── <capability>/         imu、chassis、gimbal、remote、launch、pc_link……（框架验收后重建）
 ├── config/
-│   ├── profiles/<兵种>_<板>/   profile.cmake（选板、选能力）+ params.hpp（constexpr 参数）
+│   ├── profiles/<兵种>_<角色>_<板>/   profile.cmake（选板、选角色、选能力）+ params.hpp（constexpr 参数）
 │   └── assembly/             组合根：每个 profile 一个源文件
 ├── test/host/、test/data/    宿主测试、录制数据
 ├── tool/                     烧录、调试、CI 检查；将来的 topic 清单生成器
@@ -284,7 +284,7 @@ void boot_run(void);        // 默认任务：留给 assembly 的周期工作（
 
 ### 3.6 profile 与组合根
 
-- **profile = 兵种 × 板**，目录 `config/profiles/<兵种>_<板>/`。一个兵种只有一台车，不需要单车覆盖。
+- **profile = 兵种 × 角色 × 板**，目录 `config/profiles/<兵种>_<角色>_<板>/`。一个兵种一台车，但一台车可以有云台/底盘两个节点；特性不单独建 profile，只改对应节点的 profile。`bringup_dm_mc02` 只做框架检查。
   - `profile.cmake`：`PROFILE_ID`、`BOARD`、`CAPABILITIES`（链接哪些能力 target）。
   - `params.hpp`：`constexpr` 参数（PID、电机型号与 ID、机械尺寸、IMU 安装方向等）。可以 include 能力的配置类型头，只含数据。
 - 唯一的构建开关是 `-DPROFILE=<名称>`。
