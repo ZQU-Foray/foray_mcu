@@ -14,11 +14,11 @@
 |---|---|
 | profile | `motor_bench_dm_mc02`（`CAPABILITIES=actuator motor_bench`，`DRIVERS=motor_dji`） |
 | 能力 | `app/motor_bench`：两轴，力矩 / 转速 / 位置三种模式 |
-| 总线 | CAN1（DM-MC02），1 kHz；M3508 与 GM6020 共用一条 |
-| 电机 | M3508 + C620，ID 1（反馈 0x201）；GM6020 电流模式，ID 2（反馈 0x206） |
-| 控制帧 | C620 0x200 第 1 格；GM6020 电流模式 0x1FE 第 2 格 |
+| 总线 | CAN1：M3508；CAN2：GM6020；各一个 `CanBus` + `DjiMotor`，1 kHz |
+| 电机 | M3508 + C620，CAN1，ID 1（反馈 0x201）；GM6020 电流模式，CAN2，ID 1（反馈 0x205） |
+| 控制帧 | C620 0x200 第 1 格；GM6020 电流模式 0x1FE 第 1 格 |
 | 电源 | 板上 `POWER_24V_0` / `POWER_24V_1` 两路 24 V |
-| 任务 | `motor_bench` 1 kHz：`CanBus::receive` → `MotorBench::step` → `CanBus::transmit` |
+| 任务 | `motor_bench` 1 kHz：两个 `CanBus` 各 `receive` → `MotorBench::step` → 各 `transmit` |
 
 **GM6020 必须先在 Assistant 里设成电流环**（固件 ≥ 1.0.11.2）；选电压模式时 `DjiMotor::init()` 会因为档案没有电流满量程而失败。
 
@@ -61,7 +61,7 @@ POSITION : 目标 rad → 角度环（rad → rad/s）→ 转速环（rad/s → 
 
 按顺序做，每步记录：
 
-1. **只收**：不使能，确认 `feedback_count` 在涨、`online=1`、`temperature` 合理、`position` 随手动转动变化；M3508 位置从第一帧起算（不是绝对），GM6020 是绝对位置。
+1. **只收**：不使能，两条总线分别确认 `feedback_count` 在涨、`online=1`、`temperature` 合理、`position` 随手动转动变化；M3508 位置从第一帧起算（不是绝对），GM6020 是绝对位置。
 2. **方向**：力矩模式给小目标（0.2 N·m），确认正方向与机械定义一致；不一致改 `JointMechanics::direction`。
 3. **转速方向与量级**：转速模式给 ±2 rad/s，确认 `velocity` 跟随、`output` 在限幅内；M3508 的反馈是转子 rpm，驱动已按 19.2 折算到输出轴。
 4. **位置**：位置模式给小角度（0.1 rad），确认不冲过头；需要时加 `kd` 或降 `kp`。
@@ -78,6 +78,6 @@ POSITION : 目标 rad → 角度环（rad → rad/s）→ 转速环（rad/s → 
 
 ## 7. 下一步
 
-1. 3508：把转速环从纯 P 调成 PI，记录阶跃响应；确定 wheel 半径、减速比和最大轮速。
-2. 6020：位置环整定；确认它是不是云台 yaw 的最终电机，还是只做台架验证。
+1. 3508（CAN1，4 台）：把转速环从纯 P 调成 PI，记录阶跃响应；确定 wheel 半径、减速比和最大轮速。
+2. 6020（CAN2，4 台舵机或云台 yaw）：位置环整定；确认最终用途。
 3. 台架验证通过后，再按“云台决策、底盘执行”划分 `infantry_gimbal_*` / `infantry_chassis_*` 与板间 CAN 链路；台架 profile 保留作以后新电机/新参数的回归台。

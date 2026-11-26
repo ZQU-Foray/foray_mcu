@@ -2813,7 +2813,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 **Decision**：
 
 1. **新增能力 `app/motor_bench`**：两轴，力矩 / 转速 / 位置三种模式；转速环与角度环用 `control::PID` 级联；参数、指令、报告都是 32 位量，EmberProbe 可写 `command_`/`tuning_`、读 `report_`。能力零 RTOS，只提供 `init()`/`step()`，关节由组合根注入，不认识品牌。
-2. **新增 profile `motor_bench_dm_mc02`**：`CAPABILITIES=actuator motor_bench`，`DRIVERS=motor_dji`；CAN1 上 M3508（C620，ID 1）与 GM6020（电流模式，ID 2），1 kHz 任务（收 → 算 → 发），组合根 `static_assert` 检查总线负载。
+2. **新增 profile `motor_bench_dm_mc02`**：`CAPABILITIES=actuator motor_bench`，`DRIVERS=motor_dji`；M3508（C620，ID 1）在 CAN1、GM6020（电流模式，ID 1）在 CAN2，各一个 `CanBus`/`DjiMotor`；1 kHz 任务（两条总线各收 → 算 → 各发），组合根逐总线 `static_assert` 检查负载。
 3. **安全**：上电默认不使能；总力矩 2 N·m（低于 GM6020 的 2.223 N·m）；关节指令超时 3 ms；台架有人值守，没有仲裁/安全门；非有限目标或非法模式整条指令拒绝并回不使能。
 4. **宿主测试 `motor_bench`**：力矩帧逐字节（M3508 1 N·m → 2730、GM6020 0.5 N·m → 3685）、转速/位置方向、无效指令、反馈无效、在线调参与拒绝、失能。
 5. **业务划分推迟**：台架不是兵种角色，现有 `infantry_dm_mc02` 不动；台架验证通过后再按“云台决策、底盘执行”造 `infantry_gimbal_*`/`infantry_chassis_*` 与板间链路。
@@ -2838,7 +2838,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - 新增 `app/motor_bench`（`motor_bench.{hpp,cpp}`）、profile `motor_bench_dm_mc02`（`profile.cmake`、`params.hpp`）、组合根 `config/assembly/motor_bench_dm_mc02.cpp`、宿主测试 `test/host/unit/motor_bench/motor_bench_test.cpp`。
 - `app/CMakeLists.txt` 加 `app_motor_bench`；`test/host/CMakeLists.txt` 加 `motor_bench` 测试与 `motor_bench.hpp` 边界检查；`arch_check.py` 白名单加 `motor_bench`。
 - **宿主**：`ctest --preset host-tests` 107/107；`format.py --check`、`arch_check.py scan`、`naming.py --check`（arm-debug/host-tests/arm-debug-infantry）通过。
-- **固件**：`-DPROFILE=motor_bench_dm_mc02` 的 arm-debug 构建通过（`build/arm-debug-motor-bench`，Flash 159036 B / 1 MB）。
+- **固件**：`-DPROFILE=motor_bench_dm_mc02` 的 arm-debug 构建通过（`build/arm-debug-motor-bench`，Flash 159836 B / 1 MB）。
 - **上板待做**：3508 力矩/转速方向与阶跃、6020 位置/转速、温度与电流、失联、GM6020 电流模式确认；清单见[台架记录](docs/ai/decisions/2026-11-26-电机台架/README.md) §5。
 - **CI**：台架不是产品固件，暂不加进 `.github/workflows/ci.yml` 的固件矩阵；上板验证后再决定是否加。
 

@@ -152,7 +152,7 @@
 
 > 目标：先完成 3508 与 6020 的驱动、方向、零点与闭环验证，再开始云台/底盘业务划分。台架是独立 profile，不影响现有 `infantry_dm_mc02`。
 
-- [x] 能力与 profile（`feat/motor-bench`）：`app/motor_bench`（两轴力矩/转速/位置；EmberProbe 写 `command_`/`tuning_`、读 `report_`）、`motor_bench_dm_mc02`（`CAPABILITIES=actuator motor_bench`，`DRIVERS=motor_dji`，CAN1 1 kHz）、宿主测试 `motor_bench`；ctest 107/107，Debug 固件 159036 B Flash
+- [x] 能力与 profile（`feat/motor-bench`）：`app/motor_bench`（两轴力矩/转速/位置；EmberProbe 写 `command_`/`tuning_`、读 `report_`）、`motor_bench_dm_mc02`（`CAPABILITIES=actuator motor_bench`，`DRIVERS=motor_dji`；M3508 在 CAN1、GM6020 在 CAN2，1 kHz）、宿主测试 `motor_bench`；ctest 107/107，Debug 固件 159836 B Flash
 - [ ] 上板：3508（C620，ID 1）力矩/转速方向与阶跃；6020（电流模式，ID 2）位置/转速；温度、电流、失联；清单与记录见 [docs/ai/decisions/2026-11-26-电机台架/](docs/ai/decisions/2026-11-26-电机台架/README.md)
 - [ ] 台架通过后再做云台/底盘业务划分与板间 CAN（云台决策、底盘执行）
 

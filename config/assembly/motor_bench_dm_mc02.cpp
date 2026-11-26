@@ -1,5 +1,5 @@
 // 组合根：motor_bench_dm_mc02（电机台架 × DM-MC02）。
-// CAN1 上两台大疆电机（M3508 + GM6020 电流模式），1 kHz 收发；指令与增益由 EmberProbe 写。
+// CAN1 的 M3508（C620）与 CAN2 的 GM6020（电流模式）各一条总线、一个驱动；1 kHz 收发，指令与增益由 EmberProbe 写。
 #include "actuator/power_outputs.hpp"
 #include "board.hpp"
 #include "boot/boot.h"
@@ -19,28 +19,39 @@
 namespace
 {
 
-// 编译期检查：两台电机在 1 kHz 下占用的 CAN1 带宽。
-constexpr device::DjiMotor::Config LOAD_CONFIG{
-    {device::DjiMotor::Motor{nullptr, device::dji::M3508, 1U, device::JointMechanics{}},
-     device::DjiMotor::Motor{nullptr, device::dji::GM6020_CURRENT, 2U, device::JointMechanics{}}},
-    2U};
-static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(LOAD_CONFIG, 1000U)) <= 80U,
+// 编译期检查：每条总线在 1 kHz 下的带宽（各一台电机，反馈 1 + 控制 1）。
+constexpr device::DjiMotor::Config LOAD_CONFIG_M3508{
+    {device::DjiMotor::Motor{nullptr, device::dji::M3508, 1U, device::JointMechanics{}}}, 1U};
+constexpr device::DjiMotor::Config LOAD_CONFIG_GM6020{
+    {device::DjiMotor::Motor{nullptr, device::dji::GM6020_CURRENT, 1U, device::JointMechanics{}}}, 1U};
+static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(LOAD_CONFIG_M3508, 1000U)) <= 80U,
               "CAN1 在 1 kHz 下超载");
+static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(LOAD_CONFIG_GM6020, 1000U)) <= 80U,
+              "CAN2 在 1 kHz 下超载");
 
 device::CanBus g_can_1{board::CAN_1};
+device::CanBus g_can_2{board::CAN_2};
 device::Joint g_m3508;
 device::Joint g_gm6020;
 
-device::DjiMotor::Config bench_motors()
+device::DjiMotor::Config m3508_motor()
 {
     device::DjiMotor::Config config{};
-    config.count = 2U;
+    config.count = 1U;
     config.motors[0] = {&g_m3508, device::dji::M3508, params::M3508_ESC_ID, params::M3508_MECHANICS};
-    config.motors[1] = {&g_gm6020, device::dji::GM6020_CURRENT, params::GM6020_ESC_ID, params::GM6020_MECHANICS};
     return config;
 }
 
-device::DjiMotor g_dji{g_can_1, bench_motors()};
+device::DjiMotor::Config gm6020_motor()
+{
+    device::DjiMotor::Config config{};
+    config.count = 1U;
+    config.motors[0] = {&g_gm6020, device::dji::GM6020_CURRENT, params::GM6020_ESC_ID, params::GM6020_MECHANICS};
+    return config;
+}
+
+device::DjiMotor g_dji_can_1{g_can_1, m3508_motor()};
+device::DjiMotor g_dji_can_2{g_can_2, gm6020_motor()};
 
 constexpr std::array POWER_RAILS{board::POWER_24V_0, board::POWER_24V_1};
 actuator::PowerOutputs g_power_outputs;
@@ -49,6 +60,7 @@ motor_bench::MotorBench g_bench;
 void can_receive(hal::os::Microseconds)
 {
     g_can_1.receive();
+    g_can_2.receive();
 }
 
 void bench_step(hal::os::Microseconds now)
@@ -59,9 +71,10 @@ void bench_step(hal::os::Microseconds now)
 void can_transmit(hal::os::Microseconds now)
 {
     g_can_1.transmit(now);
+    g_can_2.transmit(now);
 }
 
-// 1 kHz：收反馈 → 算一拍 → 发控制帧。CAN1 只归这一个任务。
+// 1 kHz：两条总线各收反馈 → 算一拍 → 各发控制帧。两条总线都只归这一个任务。
 constexpr std::array<common::TaskSpec, 1> TASKS{{
     {"motor_bench", 1024U, 27U, common::every_ms(1U), {can_receive, bench_step, can_transmit}},
 }};
@@ -75,7 +88,7 @@ bool boot_init(void)
     return hal::init() &&
            g_power_outputs.init(actuator::PowerOutputs::Config{
                POWER_RAILS.data(), POWER_RAILS.size(), hal::Gpio::Level::HIGH, params::POWER_OUTPUTS}) &&
-           g_can_1.init() && g_dji.init() &&
+           g_can_1.init() && g_can_2.init() && g_dji_can_1.init() && g_dji_can_2.init() &&
            g_bench.init(motor_bench::MotorBench::Config{{&g_m3508, &g_gm6020}, params::BENCH}) && g_runner.init();
 }
 

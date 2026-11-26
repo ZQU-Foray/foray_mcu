@@ -44,7 +44,7 @@ foray_mcu/
 │   └── common/               task_runner.hpp：任务运行器（F2）
 ├── config/
 │   ├── CMakeLists.txt        profile_<名称>、assembly_<名称>：组合根 assembly/<profile>.cpp，链接 CAPABILITIES 与 DRIVERS（组合根直接构造、能力不链接的驱动）
-│   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；link_dm_mc02.cpp（上位机链路联调，Decision-20261103-01）；infantry_dm_mc02.cpp（步兵：云台 + 遥控 + 链路，Decision-20261105-01）；referee_dm_mc02.cpp（IMU + 链路 + 裁判系统，先只收，Decision-20261126-01）；motor_bench_dm_mc02.cpp（CAN1 上的 M3508 + GM6020 台架，Decision-20261126-03）
+│   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；link_dm_mc02.cpp（上位机链路联调，Decision-20261103-01）；infantry_dm_mc02.cpp（步兵：云台 + 遥控 + 链路，Decision-20261105-01）；referee_dm_mc02.cpp（IMU + 链路 + 裁判系统，先只收，Decision-20261126-01）；motor_bench_dm_mc02.cpp（CAN1 的 M3508 + CAN2 的 GM6020 台架，Decision-20261126-03）
 │   └── profiles/             bringup_dm_mc02/（profile.cmake、params.hpp，preset 默认）；link_dm_mc02/（IMU + 链路，不接电机，-DPROFILE=link_dm_mc02）；infantry_dm_mc02/（步兵：云台 + 遥控 + 链路，-DPROFILE=infantry_dm_mc02）；referee_dm_mc02/（IMU + 链路 + 裁判系统，-DPROFILE=referee_dm_mc02）；motor_bench_dm_mc02/（电机台架：3508 + 6020，-DPROFILE=motor_bench_dm_mc02）；profile.hpp.in 生成 profile.hpp
 ├── platform/                 厂商 / 板两级（Decision-20261101-04）
 │   ├── st/dm_mc02/           DM-MC02：board.cmake（板标识 dm_mc02）+ CMakeLists.txt（mx_generated、rtos、usb、port、board、os_freertos）

@@ -23,7 +23,8 @@ using device::JointMechanics;
 using motor_bench::MotorBench;
 using Bytes = std::array<std::uint8_t, 8>;
 
-constexpr std::uint8_t BUS{0U};
+constexpr std::uint8_t BUS_M3508{0U};
+constexpr std::uint8_t BUS_GM6020{1U};
 constexpr std::size_t AXIS_COUNT{MotorBench::AXIS_COUNT};
 constexpr JointMechanics MECHANICS{1, 1.0F, 0.0F, 3000U};
 
@@ -79,13 +80,16 @@ SentFrames take_sent()
 {
     SentFrames frames{};
     hal::Can::Frame frame{};
-    while (mock::can::pop_sent(BUS, frame))
+    while (mock::can::pop_sent(BUS_M3508, frame))
     {
         if (frame.identifier == 0x200U)
         {
             frames.m3508 = frame;
             frames.has_m3508 = true;
         }
+    }
+    while (mock::can::pop_sent(BUS_GM6020, frame))
+    {
         if (frame.identifier == 0x1FEU)
         {
             frames.gm6020 = frame;
@@ -97,37 +101,47 @@ SentFrames take_sent()
 
 struct Rig
 {
-    Rig() : driver{bus, config(joints)} {}
+    Rig() : driver_m3508{bus_m3508, config_m3508(joints)}, driver_gm6020{bus_gm6020, config_gm6020(joints)} {}
 
-    static DjiMotor::Config config(std::array<Joint, AXIS_COUNT> &joints)
+    static DjiMotor::Config config_m3508(std::array<Joint, AXIS_COUNT> &joints)
     {
         DjiMotor::Config value{};
-        value.count = 2U;
+        value.count = 1U;
         value.motors[0] = {&joints[0], device::dji::M3508, 1U, MECHANICS};
-        value.motors[1] = {&joints[1], device::dji::GM6020_CURRENT, 2U, MECHANICS};
+        return value;
+    }
+
+    static DjiMotor::Config config_gm6020(std::array<Joint, AXIS_COUNT> &joints)
+    {
+        DjiMotor::Config value{};
+        value.count = 1U;
+        value.motors[0] = {&joints[1], device::dji::GM6020_CURRENT, 1U, MECHANICS};
         return value;
     }
 
     [[nodiscard]] bool start()
     {
-        return bus.init() && driver.init() && bench.init(MotorBench::Config{{&joints[0], &joints[1]}, parameters()});
+        return bus_m3508.init() && bus_gm6020.init() && driver_m3508.init() && driver_gm6020.init() &&
+               bench.init(MotorBench::Config{{&joints[0], &joints[1]}, parameters()});
     }
 
     void feedback_m3508(std::uint16_t angle, std::int16_t rpm)
     {
-        mock::can::inject(BUS, 0x201U, feedback(angle, rpm, 0, 30U));
+        mock::can::inject(BUS_M3508, 0x201U, feedback(angle, rpm, 0, 30U));
     }
 
     void feedback_gm6020(std::uint16_t angle, std::int16_t rpm)
     {
-        mock::can::inject(BUS, 0x206U, feedback(angle, rpm, 0, 30U));
+        mock::can::inject(BUS_GM6020, 0x205U, feedback(angle, rpm, 0, 30U));
     }
 
     void cycle()
     {
-        bus.receive();
+        bus_m3508.receive();
+        bus_gm6020.receive();
         bench.step(hal::os::now_us());
-        bus.transmit(hal::os::now_us());
+        bus_m3508.transmit(hal::os::now_us());
+        bus_gm6020.transmit(hal::os::now_us());
         mock::advance_us(1000U);
     }
 
@@ -141,9 +155,11 @@ struct Rig
         bench.request_command(value);
     }
 
-    device::CanBus bus{hal::Can{BUS}};
+    device::CanBus bus_m3508{hal::Can{BUS_M3508}};
+    device::CanBus bus_gm6020{hal::Can{BUS_GM6020}};
     std::array<Joint, AXIS_COUNT> joints{};
-    DjiMotor driver;
+    DjiMotor driver_m3508;
+    DjiMotor driver_gm6020;
     MotorBench bench;
     std::uint32_t sequence{0U};
 };
@@ -184,7 +200,7 @@ void test_torque()
     // M3508：1 N·m / 0.3 = 3.333 A → 3.333 / 20 × 16384 = 2730
     assert(std::abs(static_cast<int>(slot_of(frames.m3508, 0U)) - 2730) <= 1);
     // GM6020：0.5 N·m / 0.741 = 0.675 A → 0.675 / 3 × 16384 = 3685
-    assert(std::abs(static_cast<int>(slot_of(frames.gm6020, 1U)) - 3685) <= 1);
+    assert(std::abs(static_cast<int>(slot_of(frames.gm6020, 0U)) - 3685) <= 1);
 }
 
 void test_speed()

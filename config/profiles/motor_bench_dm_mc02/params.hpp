@@ -9,10 +9,10 @@
 namespace params
 {
 
-// 台架上的两台电机：M3508（C620）+ GM6020（电流模式）。GM6020 必须在 Assistant 里设成电流环，
-// 否则 DjiMotor::init() 会因为选的是电压模式的档案而失败。
+// 台架上的两台电机：M3508（C620）在 CAN1、GM6020（电流模式）在 CAN2，各自一条总线、一个驱动。
+// GM6020 必须在 Assistant 里设成电流环，否则 DjiMotor::init() 会因为选的是电压模式的档案而失败。
 inline constexpr std::uint16_t M3508_ESC_ID{1U};
-inline constexpr std::uint16_t GM6020_ESC_ID{2U};
+inline constexpr std::uint16_t GM6020_ESC_ID{1U};
 
 // 机构：台架直连，方向 +1、无外接减速、零点 0；大疆电调没有使能命令，指令超时 3 ms。
 inline constexpr device::JointMechanics M3508_MECHANICS{1, 1.0F, 0.0F, 3000U};
