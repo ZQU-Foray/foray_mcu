@@ -38,3 +38,6 @@ f71cdb0eaee4bfd7bfb58bc23dd80dbe34216895
 4540b4bb3f66993e819299425d7974e9b0708a67
 # 补上 bias_store 与 mock_nvs 的 clang-format（style: b91eaa9，新文件当时未 git add）
 b91eaa9b8bcb7d9e797e55bb9de8dab442ddfb3f
+
+# 补上裁判系统消息测试的 clang-format（style: 1064ec2）
+1064ec221de66731600a05b0d54012451506ae33
