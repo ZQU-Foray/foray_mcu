@@ -43,14 +43,14 @@ class RefereeFrameParser final
     /** 计数从 reset() 起累计，按 2^32 回绕。 */
     struct Statistics final
     {
-        std::uint32_t received_bytes{0U};    // push() 接受的字节
-        std::uint32_t discarded_bytes{0U};   // 重新同步时丢掉的字节
-        std::uint32_t overflow_bytes{0U};    // 缓冲满而丢掉的字节（正常使用不会发生）
-        std::uint32_t accepted_frames{0U};   // 通过全部校验、长度与命令都合法的帧
-        std::uint32_t rejected_crc8{0U};     // 帧头 CRC8 不符
-        std::uint32_t rejected_crc16{0U};    // 帧尾 CRC16 不符
-        std::uint32_t rejected_length{0U};   // 数据段长度越界或与命令不符
-        std::uint32_t unknown_commands{0U};  // CRC 正确但命令不在表里
+        std::uint32_t received_bytes{0U};   // push() 接受的字节
+        std::uint32_t discarded_bytes{0U};  // 重新同步时丢掉的字节
+        std::uint32_t overflow_bytes{0U};   // 缓冲满而丢掉的字节（正常使用不会发生）
+        std::uint32_t accepted_frames{0U};  // 通过全部校验、长度与命令都合法的帧
+        std::uint32_t rejected_crc8{0U};    // 帧头 CRC8 不符
+        std::uint32_t rejected_crc16{0U};   // 帧尾 CRC16 不符
+        std::uint32_t rejected_length{0U};  // 数据段长度越界或与命令不符
+        std::uint32_t unknown_commands{0U}; // CRC 正确但命令不在表里
     };
 
     RefereeFrameParser() = default;

@@ -45,7 +45,7 @@ enum class RefereeCommand : std::uint16_t
     RADAR_AMMO = 0x0A03U,           // 雷达无线链路：对方发弹量
     RADAR_STATUS = 0x0A04U,         // 雷达无线链路：对方宏观状态
     RADAR_BUFFS = 0x0A05U,          // 雷达无线链路：对方增益
-    RADAR_KEY = 0x0A06U            // 雷达无线链路：对方干扰波密钥
+    RADAR_KEY = 0x0A06U             // 雷达无线链路：对方干扰波密钥
 };
 
 /** 一条命令的数据段长度范围；定长命令的两个值相同。 */
