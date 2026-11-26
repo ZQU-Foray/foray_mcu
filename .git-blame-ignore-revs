@@ -41,3 +41,6 @@ b91eaa9b8bcb7d9e797e55bb9de8dab442ddfb3f
 
 # 补上裁判系统消息测试的 clang-format（style: 1064ec2）
 1064ec221de66731600a05b0d54012451506ae33
+
+# 补上裁判系统消息头的 clang-format（style: 8b7555d）
+8b7555daba2d2cbaff9f186fb02804ddd27d5bd7
