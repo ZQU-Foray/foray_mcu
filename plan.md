@@ -200,8 +200,8 @@
 > 设计、协议摘录、功能清单、风险与待核对项见 [docs/ai/decisions/2026-11-26-裁判系统接入/](docs/ai/decisions/2026-11-26-裁判系统接入/README.md)。
 > 结论摘要：编解码放 `src/driver/protocol/referee`（纯字节、标准帧核对），收发放 `app/referee`；原始快照留在能力里，topic 只发 ≤64 B 的小消息（9 个）；先按 `board::UART_10` 接，**不动生成区**；裁判系统不进安全硬路径。
 
-- [ ] R1 帧层与标准帧（`feat/referee-frame`）：`crc8_maxim_calc`（现有 `crc8_calc` 是另一种，不能用）、`driver_protocol_referee` 的帧层、`tool/referee/make_golden.py`、`test/data/referee/golden_v1_0_0.txt`、宿主测试（截断、噪声、假同步、粘包、未知命令）。验收：ctest 全绿、`make_golden.py --check` 一致、故意改坏被抓到
-- [ ] R2 只收 + 快照 + topics（`feat/referee-receive`）：消息层接收部分、`app/referee`（只读）、`topics/referee.hpp`、台架 profile `referee_dm_mc02`。验收：上板 `report()` 每秒约 1 kB、40–50 帧、稳定后拒收 0；拔插 500 ms 内 link 掉、1 s 内恢复
+- [x] R1 帧层与标准帧（`feat/referee-frame`，2026-11-26）：`crc8_maxim_calc` 与三条锚点（表前 8 项、`"123456789"` 的 0xA1/0x0B、一个 20 B 整帧）、`referee_commands` 的 32 条命令表、`RefereeFrameParser`、`tool/referee/make_golden.py` 独立生成 39 条标准帧 `test/data/referee/golden_v1_0_0.txt`、测试 `referee_frame`（半帧、粘包、按 1 字节、噪声、假 SOF、未知命令、长度不符、缓冲溢出、重置）。验证：宿主 104/104、`make_golden.py --check` 一致；**故意改坏 5 处**（CRC8 init、CRC16 覆盖范围、长度上限、未知命令、SOF 检查）全部被测试抓到
+- [x] R2 只收 + 快照 + topics（`feat/referee-receive`，2026-11-26）：`referee_messages` 的 20 条接收解码、`app/referee`（只收：帧层、快照、派生量、去重、链路判活、9 个 topic）、`topics/referee.hpp`、台架 profile `referee_dm_mc02`（`board::UART_10`，2 ms / 优先级 23）、`tool/referee/replay.py`。验证：宿主 104/104（`referee_messages` + 6 个能力场景）、三个现有固件 profile 的 `.bin` 不变、`referee_dm_mc02` 构建通过（DTCM 98 KB / 128 KB、FLASH 257 KB / 1 MB，Debug）；**故意改坏 4 处**（地图去重、剩余弹数、判活条件、事件序号）全部被抓到。**上板待做**：接电源管理模块或用 `replay.py`，看 `report()` 每秒约 1 kB、40–50 帧、稳定后拒收 0；拔插 500 ms 内 link 掉、1 s 内恢复
 - [ ] R3 HUD 发送（`feat/referee-hud`）：`referee_ui`、发送调度（额度、最小间隔、单帧在途）、HUD 布局——**只画机器人自身状态**（云台模式/自瞄接管与误差、IMU 状态、安全门、关节温度、摩擦轮、功率估计），不重复选手端已有的血量/热量/弹量/倒计时。验收：选手端出现 7 个图形、0.2 s 内刷新、发送字节/秒在额度内
 - [ ] R4 地图点选 → 云台 + 门控（`feat/referee-map-command`）：0x0303 去重与 `referee.map_command`、0x0203 位置、仲裁的"指向"与"比赛阶段/判罚"门控。验收：选手端点地图，云台转过去（相对转角，不依赖场地正北）；非比赛阶段不接受开火、红牌/判负立即停火
 - [ ] R5 与底盘/发射/自瞄联动（依赖对应能力）：功率监督、热量监督、发射许可、命中反馈、弹量门控

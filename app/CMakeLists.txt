@@ -63,6 +63,19 @@ target_link_libraries(app_pc_link PUBLIC
     hal
     hal_os)
 
+# app_referee：裁判系统常规链路（115200）：帧层定界、消息解码、去重、链路判活，发布 referee.* topic。
+# 第一版只收；0x0301 等发送在后续步骤加进同一个能力（UART 单写者）。
+app_library(app_referee
+    referee/referee.cpp
+    referee/referee.hpp)
+target_link_libraries(app_referee PUBLIC
+    app_topics
+    middleware_topic
+    hal
+    hal_os
+    driver_protocol_referee
+    utils_math)
+
 # app_command：仲裁。把操作输入（现在只有 SBUS 遥控）翻译成功能，发布 safety.stop 与 command.gimbal。
 # 绑定与功能映射在 Parameters 里，能力本身不认具体的拨杆。
 app_library(app_command

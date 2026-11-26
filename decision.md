@@ -2687,10 +2687,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261126-01（裁判系统接入：常规链路先行、快照留能力、topic 只发小消息，Proposed）
+## Decision-20261126-01（裁判系统接入：常规链路先行、快照留能力、topic 只发小消息，Accepted）
 
 - **Date**：2026-11-26
-- **Status**：**Proposed**（待负责人评审；设计见 [docs/ai/decisions/2026-11-26-裁判系统接入/](docs/ai/decisions/2026-11-26-裁判系统接入/README.md)，协议摘录见同目录 `协议摘录.md`）
+- **Status**：**Accepted**（2026-11-26 负责人指示先做 R1、R2；设计见 [docs/ai/decisions/2026-11-26-裁判系统接入/](docs/ai/decisions/2026-11-26-裁判系统接入/README.md)，协议摘录见同目录 `协议摘录.md`。其余问题按设计文档 §7，随 R3–R6 再定）
 - **影响范围**：新增 utils 的 CRC-8/MAXIM、driver target `driver_protocol_referee`、能力 `app_referee`、`app/topics/referee.hpp`、台架 profile `referee_dm_mc02` 与工具 `tool/referee/`；不改生成区（先按 `board::UART_10`）、不改现有能力的行为
 
 **Context**：
@@ -2729,9 +2729,15 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - **把裁判系统数据接进功率/热量快环**：延迟与频率都不够。否决。
 - **等图传一起做**：键鼠格式待核（K3），会拖住信息量最大的常规链路。否决。
 
+**实现与验证（2026-11-26，R1、R2）**：
+
+- R1（`feat/referee-frame`）：`crc8_maxim_calc`、`referee_commands`、`RefereeFrameParser`、`tool/referee/make_golden.py` 与 39 条标准帧、宿主测试 `referee_frame`；ctest 104/104，`--check` 一致；5 处故意改坏全部被抓到。
+- R2（`feat/referee-receive`）：`referee_messages`（20 条接收解码）、`app/referee`（只收，9 个 topic，派生量、去重、链路判活）、台架 profile `referee_dm_mc02`、`tool/referee/replay.py`、宿主测试 6 个场景；三个现有 profile 的 `.bin` 与改动前逐字节相同，`referee_dm_mc02` Debug 构建通过；4 处故意改坏全部被抓到。
+- **上板待做**：接电源管理模块或用 `replay.py` 灌帧，核对 `report()` 的字节/帧数与拔插恢复（plan.md R2 的验收）。
+
 **待办**：
 
-- 负责人对设计文档 §7 的 Q1–Q8 拍板（Q1 常规链路先行、Q2 先按 `board::UART_10`、Q3 topic 拆分、Q6 裁判系统不进安全硬路径）。
+- 设计文档 §7 的 Q1–Q8 中，Q1（常规链路先行）、Q2（先按 `board::UART_10`）、Q3（topic 拆分）、Q6（不进安全硬路径）已随 R1/R2 落实；其余（HUD 内容、发送归属、版本管理）随 R3 定（Q1 常规链路先行、Q2 先按 `board::UART_10`、Q3 topic 拆分、Q6 裁判系统不进安全硬路径）。
 - 设计文档 §6 的 K1–K10 核对（硬件接口、电平、键鼠格式、端序、场地坐标、规则常数）。
 - 批准后按 plan.md 的 R1–R6 实施，每步一个分支，验证通过后快进合入 `dev`。
 

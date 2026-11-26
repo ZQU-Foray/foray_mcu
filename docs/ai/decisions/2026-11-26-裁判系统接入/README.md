@@ -1,6 +1,6 @@
 # 裁判系统接入方案（Proposed，2026-11-26）
 
-> **状态**：Proposed（2026-11-26）。本文件只做设计与登记，**不改代码**；批准后按 §4 的 R1–R6 分步实施，每步一个功能分支。对应 decision.md 的 Decision-20261126-01。
+> **状态**：Accepted（2026-11-26，负责人指示先做 R1、R2）；**R1、R2 已实施并验证**，见 §4 的"实施记录"；R3–R6 按计划推进。对应 decision.md 的 Decision-20261126-01。
 > **依据**：官方《RoboMaster 2027 机甲大师高校系列赛通信协议 V1.0.0（20261029）》（85 页）与[协议摘录](协议摘录.md)；本仓现状为 `dev` @ `4c76406`（2026-11-26）。
 > **相关**：[架构 v2](../../architecture.md)、[框架使用指南](../../guide/框架使用指南.md)、[上位机接入现状](../../guide/上位机接入现状.md)、plan.md 的"输入与仲裁"与新的"裁判系统接入"一节。
 
@@ -297,7 +297,7 @@ class Referee final
 | topic | 内容 | 字节 | 发布 | 订阅者（现在 / 以后） |
 |---|---|---|---|---|
 | `referee.match` | 类型、阶段、剩余秒、胜者、时间戳有效位 | 16 | 1 Hz | 仲裁（武装条件）、诊断 |
-| `referee.self` | ID、等级、血量/上限/比例、冷却、热量上限、功率上限、初速上限、电源口状态 | 28 | 10 Hz | 仲裁；发射/底盘 |
+| `referee.self` | ID、等级、血量/上限/比例、冷却、热量上限、功率上限、初速上限、电源口状态、五项增益 | 36 | 10 Hz | 仲裁；发射/底盘 |
 | `referee.power` | 缓冲能量、17/42 mm 热量、热量上限、冷却、剩余弹数、可持续射速 | 24 | 10 Hz | 发射、底盘 |
 | `referee.ammo` | 17/42 mm 允许发弹量、金币、堡垒储备 | 12 | 10 Hz | 发射 |
 | `referee.team` | 己方 1/3/4/7 血量、前哨、基地、对方基地、伤害差、双方控制度 | 28 | 3 Hz | 策略、诊断 |
@@ -419,6 +419,14 @@ referee::Referee g_referee{board::UART_10};
 **R2 的验收**：板子接电源管理模块，`report().rx_bytes` 每秒约 1 kB、`frames` 每秒约 40–50、稳定后 `rejected` 为 0；拔掉串口 500 ms 后 `link.connected = 0`，插回 1 s 内恢复；`snapshot_` 里 0x0201 的 `robot_id` 与实车一致。
 
 **R3 的验收**：选手端第一视角出现血量/热量/缓冲能量/弹量/倒计时；改参数后 0.2 s 内刷新；发送字节/秒在额度内（宿主测试与 `report()` 都能看）；关掉 `enable_hud` 后屏幕不再更新。
+
+**实施记录（2026-11-26，R1、R2）**：
+
+- R1：`utils_crc` 新增 `crc8_maxim_calc`；`driver_protocol_referee` 的 `referee_commands`（32 条命令与长度范围）与 `RefereeFrameParser`；`tool/referee/make_golden.py` 生成 39 条标准帧（含 CRC8/CRC16 坏帧、长度不符、超长帧头、未知命令、假 SOF、噪声在前）。宿主测试 `referee_frame`。
+- R2：`referee_messages` 的 20 条接收解码；`app/referee`（只收）发布 9 个 topic，含派生量、0x0303 按内容去重、0x0206 按命中序号去重、500 ms 链路判活；台架 profile `referee_dm_mc02`（`board::UART_10`，2 ms / 优先级 23）；`tool/referee/replay.py` 用于没有电源管理模块时灌帧。
+- 验证：宿主 `ctest` 104/104；`make_golden.py --check` 一致；`format.py --check`、`arch_check.py scan` 通过（`naming.py` 只有 `app/common/task_runner.hpp` 的孤立头老问题，与本次无关）；三个现有固件 profile 的 `.bin` 与改动前逐字节相同（新代码不链接就不进镜像）；`referee_dm_mc02` Debug 构建通过（DTCM 98 KB / 128 KB、FLASH 257 KB / 1 MB，Debug）。
+- **故意改坏**：R1 改 CRC8 init、CRC16 覆盖范围、长度上限、未知命令判定、SOF 检查；R2 改地图去重、剩余弹数公式、判活条件、事件序号递增——9 处全部被测试抓到。
+- 上板待做：接电源管理模块（或用 `replay.py`），按 §4 的 R2 验收看 `report()` 与 `snapshot()`。
 
 ---
 

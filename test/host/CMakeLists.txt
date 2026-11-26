@@ -160,6 +160,23 @@ foreach(name wire messages session)
     target_compile_definitions(test_robolink_${name} PRIVATE
         ROBOLINK_GOLDEN_PATH="${PROJECT_SOURCE_DIR}/test/data/robolink/golden_v0_2.txt")
 endforeach()
+# 裁判系统 V1.0.0：帧层与消息解码对照 tool/referee/make_golden.py 独立生成的标准帧。
+foreach(name frame messages)
+    host_test(referee_${name}
+        SOURCES unit/referee/${name}_test.cpp
+        LINK driver_protocol_referee utils_crc)
+    target_compile_definitions(test_referee_${name} PRIVATE
+        REFEREE_GOLDEN_PATH="${PROJECT_SOURCE_DIR}/test/data/referee/golden_v1_0_0.txt")
+endforeach()
+# 裁判系统能力：UART 替身注入标准帧。topic 只能有一个发布者，场景按参数分进程运行。
+host_test(referee NO_TEST
+    SOURCES unit/referee/referee_test.cpp
+    LINK app_referee platform_mock utils_crc utils_math)
+target_compile_definitions(test_referee PRIVATE
+    REFEREE_GOLDEN_PATH="${PROJECT_SOURCE_DIR}/test/data/referee/golden_v1_0_0.txt")
+foreach(scenario receive timeout dedup reject partial fixed_id)
+    add_test(NAME referee_${scenario} COMMAND test_referee ${scenario})
+endforeach()
 # bringup 能力：直接链接 app_bringup。
 host_test(bringup
     SOURCES unit/bringup/bringup_test.cpp
