@@ -2733,7 +2733,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 - R1（`feat/referee-frame`）：`crc8_maxim_calc`、`referee_commands`、`RefereeFrameParser`、`tool/referee/make_golden.py` 与 39 条标准帧、宿主测试 `referee_frame`；ctest 104/104，`--check` 一致；5 处故意改坏全部被抓到。
 - R2（`feat/referee-receive`）：`referee_messages`（20 条接收解码）、`app/referee`（只收，9 个 topic，派生量、去重、链路判活）、台架 profile `referee_dm_mc02`、`tool/referee/replay.py`、宿主测试 6 个场景；三个现有 profile 的 `.bin` 与改动前逐字节相同，`referee_dm_mc02` Debug 构建通过；4 处故意改坏全部被抓到。
-- **上板待做**：接电源管理模块或用 `replay.py` 灌帧，核对 `report()` 的字节/帧数与拔插恢复（plan.md R2 的验收）。
+- **上板（2026-11-26，模拟裁判系统）**：烧 `referee_dm_mc02` Release（SHA-256 `31c65277…`），用烧录器自带串口（`/dev/ttyACM0` → USART10）跑 `tool/referee/replay.py`：39 条标准帧 ×10 遍共 12,000 B → `frames` 331、`received_bytes` 12,020、拒收 0、丢字节 30（正好是噪声）、0x0303/0x0206 去重各 9、1 Hz 时 `connected` 按 500 ms 超时翻转；坏帧只增加拒收计数。记录见 [docs/ai/decisions/2026-11-26-裁判系统R2上板验证/](docs/ai/decisions/2026-11-26-裁判系统R2上板验证/README.md)。接真实电源管理模块后再测实际帧率与丢包。
 
 **待办**：
 

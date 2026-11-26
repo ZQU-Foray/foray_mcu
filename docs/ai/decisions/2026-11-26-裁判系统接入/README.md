@@ -426,7 +426,7 @@ referee::Referee g_referee{board::UART_10};
 - R2：`referee_messages` 的 20 条接收解码；`app/referee`（只收）发布 9 个 topic，含派生量、0x0303 按内容去重、0x0206 按命中序号去重、500 ms 链路判活；台架 profile `referee_dm_mc02`（`board::UART_10`，2 ms / 优先级 23）；`tool/referee/replay.py` 用于没有电源管理模块时灌帧。
 - 验证：宿主 `ctest` 104/104；`make_golden.py --check` 一致；`format.py --check`、`arch_check.py scan` 通过（`naming.py` 只有 `app/common/task_runner.hpp` 的孤立头老问题，与本次无关）；三个现有固件 profile 的 `.bin` 与改动前逐字节相同（新代码不链接就不进镜像）；`referee_dm_mc02` Debug 构建通过（DTCM 98 KB / 128 KB、FLASH 257 KB / 1 MB，Debug）。
 - **故意改坏**：R1 改 CRC8 init、CRC16 覆盖范围、长度上限、未知命令判定、SOF 检查；R2 改地图去重、剩余弹数公式、判活条件、事件序号递增——9 处全部被测试抓到。
-- 上板待做：接电源管理模块（或用 `replay.py`），按 §4 的 R2 验收看 `report()` 与 `snapshot()`。
+- 上板（2026-11-26，模拟裁判系统）：烧录器自带串口 → USART10，`replay.py` 灌 39 条标准帧 ×10 遍（12,000 B），`frames` 331、拒收 0、去重 9/9、判活按 500 ms 翻转；记录见 [2026-11-26-裁判系统R2上板验证](../2026-11-26-裁判系统R2上板验证/README.md)。真实电源管理模块待接。
 
 ---
 
