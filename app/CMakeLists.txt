@@ -37,6 +37,18 @@ app_library(app_actuator
     actuator/power_outputs.hpp)
 target_link_libraries(app_actuator PUBLIC app_topics middleware_topic driver_motor hal_os)
 
+# app_motor_bench：电机台架（两轴力矩/转速/位置闭环），只给 motor_bench_dm_mc02 profile 用。
+# 关节由组合根注入；台架不认识电机品牌，也不依赖 topic。
+app_library(app_motor_bench
+    motor_bench/motor_bench.cpp
+    motor_bench/motor_bench.hpp)
+target_link_libraries(app_motor_bench PUBLIC
+    driver_motor
+    lib_control
+    hal
+    hal_os
+    utils_math)
+
 # app_imu：板载 BMI088 → 云台姿态 imu.attitude；上电零偏标定（SETTLING/READY/DEGRADED）与 yaw 归零。
 # 由 bringup::ImuCheck 改写。
 app_library(app_imu

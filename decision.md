@@ -2797,6 +2797,53 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
+## Decision-20261126-03（电机台架：M3508 / GM6020 的驱动与控制验证，Proposed）
+
+- **Date**：2026-11-26
+- **Status**：**Proposed**（代码与宿主测试完成；上板验证待做）
+- **影响范围**：新增 `app/motor_bench`、`config/profiles/motor_bench_dm_mc02/`、`config/assembly/motor_bench_dm_mc02.cpp`、`test/host/unit/motor_bench/`、[台架记录](docs/ai/decisions/2026-11-26-电机台架/README.md)；`tool/ci/arch_check.py` 的 app 目录白名单加 `motor_bench`，电机边界检查清单加 `motor_bench.hpp`；不改 `platform`、不改现有 profile
+
+**Context**：
+
+- 负责人 2026-11-26 指示：先完成 M3508 与 GM6020 的电机控制，再划分云台/底盘业务。
+- `device::DjiMotor` 已支持 M3508（C620）与 GM6020 电流模式：型号档案、反馈、力矩换算、混接与 ID 冲突检查、宿主测试 `dji_motor` 都在；缺的是**应用层闭环**与**上板台架**。
+- 现有 `infantry_dm_mc02` 是云台/整车 profile，把台架塞进去会扰动它的任务表与电源；旧的 `component::AxisController` 是 deg/rpm、原子量、未接入新架构，不能直接复用。
+- 业务划分（云台/底盘两节点、板间 CAN）依赖电机的方向、零点、减速比和闭环参数；这些没定之前先搭业务壳会返工。
+
+**Decision**：
+
+1. **新增能力 `app/motor_bench`**：两轴，力矩 / 转速 / 位置三种模式；转速环与角度环用 `control::PID` 级联；参数、指令、报告都是 32 位量，EmberProbe 可写 `command_`/`tuning_`、读 `report_`。能力零 RTOS，只提供 `init()`/`step()`，关节由组合根注入，不认识品牌。
+2. **新增 profile `motor_bench_dm_mc02`**：`CAPABILITIES=actuator motor_bench`，`DRIVERS=motor_dji`；CAN1 上 M3508（C620，ID 1）与 GM6020（电流模式，ID 2），1 kHz 任务（收 → 算 → 发），组合根 `static_assert` 检查总线负载。
+3. **安全**：上电默认不使能；总力矩 2 N·m（低于 GM6020 的 2.223 N·m）；关节指令超时 3 ms；台架有人值守，没有仲裁/安全门；非有限目标或非法模式整条指令拒绝并回不使能。
+4. **宿主测试 `motor_bench`**：力矩帧逐字节（M3508 1 N·m → 2730、GM6020 0.5 N·m → 3685）、转速/位置方向、无效指令、反馈无效、在线调参与拒绝、失能。
+5. **业务划分推迟**：台架不是兵种角色，现有 `infantry_dm_mc02` 不动；台架验证通过后再按“云台决策、底盘执行”造 `infantry_gimbal_*`/`infantry_chassis_*` 与板间链路。
+6. **工具与边界**：`arch_check` 的 app 目录白名单加 `motor_bench`；`motor_bench.hpp` 加进“通用电机头不得引用具体驱动”的边界清单；`params.hpp` 只 include 能力头（`motor_bench/motor_bench.hpp`、`actuator/power_outputs.hpp`），不直接 include 驱动头。
+
+**Reason**：
+
+- 驱动已经就绪，先验证硬件与闭环，避免把业务划分和电机调试混在一起；台架独立 profile，构建/烧录/回滚都不影响现有固件。
+- EmberProbe 直接写 32 位量与云台 `Tuning` 的方式一致，不需要新工具或新协议。
+- 先不做 `chassis`/`gimbal` 的业务壳，避免在方向、零点、减速比未定时返工。
+
+**Alternatives / Rejected**：
+
+- **复用旧的 `component::AxisController`**：deg/rpm、原子量、未接入新架构，单位与依赖都不合适。否决。
+- **把台架塞进 `bringup_dm_mc02`**：bringup 是框架验证，混入产品/台架会混淆用途。否决。
+- **先做 `app/chassis` 再用它验证 3508**：业务壳会绑住未定的方向、零点和减速比。否决。
+- **直接在 `infantry_dm_mc02` 里加台架**：扰动现有云台固件、任务表与电源。否决。
+- **先做两节点/板间 CAN**：电机还没验证，链路的消息表（速度、功率、模式）没有可靠输入。否决。
+
+**实现与验证（2026-11-26，分支 `feat/motor-bench`）**：
+
+- 新增 `app/motor_bench`（`motor_bench.{hpp,cpp}`）、profile `motor_bench_dm_mc02`（`profile.cmake`、`params.hpp`）、组合根 `config/assembly/motor_bench_dm_mc02.cpp`、宿主测试 `test/host/unit/motor_bench/motor_bench_test.cpp`。
+- `app/CMakeLists.txt` 加 `app_motor_bench`；`test/host/CMakeLists.txt` 加 `motor_bench` 测试与 `motor_bench.hpp` 边界检查；`arch_check.py` 白名单加 `motor_bench`。
+- **宿主**：`ctest --preset host-tests` 107/107；`format.py --check`、`arch_check.py scan`、`naming.py --check`（arm-debug/host-tests/arm-debug-infantry）通过。
+- **固件**：`-DPROFILE=motor_bench_dm_mc02` 的 arm-debug 构建通过（`build/arm-debug-motor-bench`，Flash 159036 B / 1 MB）。
+- **上板待做**：3508 力矩/转速方向与阶跃、6020 位置/转速、温度与电流、失联、GM6020 电流模式确认；清单见[台架记录](docs/ai/decisions/2026-11-26-电机台架/README.md) §5。
+- **CI**：台架不是产品固件，暂不加进 `.github/workflows/ci.yml` 的固件矩阵；上板验证后再决定是否加。
+
+---
+
 ## 待登记
 
 - 分支保护的具体设置（组织规范 §6.1、§10，负责人在 GitHub 上操作后补记）。

@@ -342,6 +342,7 @@ WHITELIST = {
         "referee",  # 裁判系统常规链路
         "command",  # 仲裁：功能映射与安全
         "launch",
+        "motor_bench",  # 电机台架：3508/6020 的力矩/转速/位置闭环
         "host_sim",  # 宿主下位机的组合点（Decision-20261113-01）
     },
     "src": {

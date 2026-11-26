@@ -70,6 +70,18 @@ python3 tool/debug/imu_capture_decode.py axi_after.bin --base 0x24000000 \
    一片约 100 条；4000 条约 40 片）；
 4. `tool/control/identify_axis.py build/capture/<段名> --axis pitch` 辨识。
 
+**电机台架**（`motor_bench_dm_mc02`，见[台架记录](../../docs/ai/decisions/2026-11-26-电机台架/README.md)）：
+
+1. 写 `g_bench.command_.enable = 1`，`mode[0]/mode[1]`（0 力矩 / 1 转速 / 2 位置），
+   `target[0]/target[1]`，最后 `g_bench.command_.sequence += 1`；
+2. 读 `g_bench.report_.axes[0]` 的 `status`、`position_rad`、`velocity_rad_per_second`、
+   `torque_newton_meter`、`output_newton_meter`、`temperature_celsius`、`feedback_count`；
+3. 调参：写 `g_bench.tuning_.parameters.speed.kp` 等，再 `g_bench.tuning_.sequence += 1`；
+   `applied_sequence` 跟上、`rejected_count` 没涨就是生效；
+4. 停：`g_bench.command_.enable = 0` 再 `sequence += 1`。
+
+默认不使能；关节指令超时 3 ms；总力矩 2 N·m。`report_.axes[i].status` 的取值见台架记录 §4。
+
 **限制与注意**：
 
 - 运行中只写对齐的 32 位量（`float` / `std::uint32_t`）；写 `bool`、`uint8_t`、枚举会短暂停核，

@@ -148,6 +148,14 @@
 - 在框架上逐个重建能力：imu、chassis、gimbal、remote、launch、pc_link（RoboLink v0.2，编解码只在 `src/middleware/robolink`，Decision-20261103-01）、加热；补回丢失功能 L1–L6（[丢失功能与恢复依据](docs/ai/decisions/2026-10-26-丢失功能与恢复依据.md)）
 - 第一个兵种 profile（DM-MC02）；IMU 原始数据补录到 `test/data/imu/`，姿态解算用录制数据回归
 
+#### 电机台架：M3508 / GM6020（负责人 2026-11-26 指示，Decision-20261126-03）
+
+> 目标：先完成 3508 与 6020 的驱动、方向、零点与闭环验证，再开始云台/底盘业务划分。台架是独立 profile，不影响现有 `infantry_dm_mc02`。
+
+- [x] 能力与 profile（`feat/motor-bench`）：`app/motor_bench`（两轴力矩/转速/位置；EmberProbe 写 `command_`/`tuning_`、读 `report_`）、`motor_bench_dm_mc02`（`CAPABILITIES=actuator motor_bench`，`DRIVERS=motor_dji`，CAN1 1 kHz）、宿主测试 `motor_bench`；ctest 107/107，Debug 固件 159036 B Flash
+- [ ] 上板：3508（C620，ID 1）力矩/转速方向与阶跃；6020（电流模式，ID 2）位置/转速；温度、电流、失联；清单与记录见 [docs/ai/decisions/2026-11-26-电机台架/](docs/ai/decisions/2026-11-26-电机台架/README.md)
+- [ ] 台架通过后再做云台/底盘业务划分与板间 CAN（云台决策、底盘执行）
+
 #### 上位机链路 RoboLink v0.2（负责人 2026-11-02 提出、2026-11-03 指示开始，Decision-20261103-01）
 
 > 目标：把 IMU 解算的姿态经 RoboLink 发给上位机，辅助视觉做手眼标定；控制快照第一版只记账、不执行。本地分支接在 `f3/motor-cleanup` 之后：`a/robolink-wire` → `a/robolink-session` → `a/imu-capability` → `a/pc-link` → `a/link-profile` → `a/heater-warm-start`（加热热启动修正、HELLO 版本说明、`foray_interfaces` 改动备好）→ `a/usb-seam`（X-01 关闭，之后是 VQF 调参与仓库整理的提交）。2026-11-03 已快进合入 `dev`，分支已删除（Decision-20261103-05）。
