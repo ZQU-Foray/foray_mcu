@@ -29,6 +29,8 @@ struct Control
     float gimbal_pitch;                // rad，世界系，向下为正
     float gimbal_yaw_rate;             // rad/s，前馈
     float gimbal_pitch_rate;           // rad/s，前馈
+    float gimbal_yaw_accel;            // rad/s²，前馈，世界系；0 = 不加前馈（旧上位机没有这个字段）
+    float gimbal_pitch_accel;          // rad/s²，前馈，世界系；同上
     float friction_rads;               // rad/s
     float feeder_rads;                 // rad/s
     std::uint16_t validity_hint_ms;    // 0 = 无提示，不超过 50

@@ -28,6 +28,8 @@ topics::pc_link::Control to_topic(const robolink::ControlSnapshot &snapshot, hal
     control.gimbal_pitch = snapshot.gimbal_pitch;
     control.gimbal_yaw_rate = snapshot.gimbal_yaw_rate;
     control.gimbal_pitch_rate = snapshot.gimbal_pitch_rate;
+    control.gimbal_yaw_accel = snapshot.gimbal_yaw_accel;
+    control.gimbal_pitch_accel = snapshot.gimbal_pitch_accel;
     control.friction_rads = snapshot.friction_rads;
     control.feeder_rads = snapshot.feeder_rads;
     control.validity_hint_ms = snapshot.validity_hint_ms;

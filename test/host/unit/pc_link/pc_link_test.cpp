@@ -222,6 +222,8 @@ int main()
     control.flags = robolink::control_flag::GIMBAL;
     control.gimbal_yaw = -1.25F;
     control.gimbal_pitch_rate = 0.5F;
+    control.gimbal_yaw_accel = 12.5F;
+    control.gimbal_pitch_accel = -3.0F;
     control.validity_hint_ms = 20U;
     const auto control_payload = robolink::encode_control_snapshot(control);
     inject(pc_frame(MessageType::CONTROL_SNAPSHOT, 0U, control_payload.bytes.data(), control_payload.size));
@@ -231,8 +233,20 @@ int main()
     assert(control_topic.update(received));
     assert(received.control_seq == 77U && received.source == 2U && received.mode == 2U && received.flags == 0x0002U);
     assert(received.gimbal_yaw == -1.25F && received.gimbal_pitch_rate == 0.5F && received.validity_hint_ms == 20U);
+    assert(received.gimbal_yaw_accel == 12.5F && received.gimbal_pitch_accel == -3.0F);
     assert(received.received_us == hal::os::now_us());
     assert(link.report().controls == 1U);
+    (void)take_frame(sent);
+
+    // 旧上位机的 48 B 快照：角加速度按 0（透明转发到 topic）
+    inject(pc_frame(
+        MessageType::CONTROL_SNAPSHOT, 1U, control_payload.bytes.data(), robolink::CONTROL_SNAPSHOT_CORE_SIZE));
+    mock::advance_us(MS);
+    link.step(hal::os::now_us());
+    assert(control_topic.update(received));
+    assert(received.control_seq == 77U && received.gimbal_yaw == -1.25F);
+    assert(received.gimbal_yaw_accel == 0.0F && received.gimbal_pitch_accel == 0.0F);
+    assert(link.report().controls == 2U);
     (void)take_frame(sent);
 
     // 状态里回报 last_rx_control_seq
