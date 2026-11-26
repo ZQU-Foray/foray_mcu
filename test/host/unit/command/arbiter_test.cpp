@@ -309,9 +309,10 @@ int scenario_no_engage(Publishers &publishers)
 {
     Rig rig{publishers};
     assert(rig.init());
-    rig.publish_control(0.3F, 0.0F);
-    rig.step_with(true, true, false);
+    rig.publish_control(0.3F, 0.0F, GIMBAL_FLAG, 0.0F, 0.0F, 0U, 12.5F, -3.0F);
+    rig.step_with(true, true, false); // 没开自瞄：不接管，角加速度也不许漏出去
     assert(rig.last_command().mode == Topics::RATE);
+    assert(rig.last_command().yaw_accel == 0.0F && rig.last_command().pitch_accel == 0.0F);
     rig.step_with(true, false, true);
     assert(rig.last_command().mode == Topics::RATE);
     assert(!rig.arbiter.report().engaged);
