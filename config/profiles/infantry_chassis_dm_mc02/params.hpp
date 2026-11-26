@@ -16,15 +16,18 @@ inline constexpr std::uint16_t M3508_ESC_ID{2U};
 inline constexpr std::uint16_t GM6020_ESC_ID{1U};
 
 // 机构：台架直连，方向 +1、无外接减速、零点 0；大疆电调没有使能命令，指令超时 3 ms。
-inline constexpr device::JointMechanics M3508_MECHANICS{1, 1.0F, 0.0F, 3000U};
+// M3508 经 268:17 到轮侧：Joint 的位置/速度/力矩都按轮侧给。
+// 电机侧最大 6 N·m 对应轮侧 94.6 N·m；台架只给 2 N·m（电机侧 0.127 N·m）保守起步。
+inline constexpr device::JointMechanics M3508_MECHANICS{1, 268.0F / 17.0F, 0.0F, 3000U};
+// GM6020 直连：轮侧=电机侧；当前台架只接 M3508，GM6020 的参数以后再单独整定。
 inline constexpr device::JointMechanics GM6020_MECHANICS{1, 1.0F, 0.0F, 3000U};
 
 // 两轴共用一组参数。起步值只求稳，上板用 EmberProbe 改 tuning_ 再抄回来：
-// - 转速环纯 P（ki 0）：判断方向与量级用；稳定后可加积分；
+// - 转速环纯 P（ki 0）：轮侧 kp 按 268:17 缩放（电机侧 0.5 约等于轮侧 124，先取 100）；稳定后可加积分；
 // - 位置环 P + D（kd 0.5）：D 抑制冲过头；积分先不加；
-// - 总力矩 2 N·m 低于 GM6020 的 2.223 N·m，也低于 M3508 的 6 N·m；转速上限 30 rad/s。
+// - 轮侧总力矩 2 N·m（电机侧 0.127 N·m）保守起步；轮侧转速上限 30 rad/s（电机侧约 473 rad/s）。
 inline constexpr motor_bench::MotorBench::Parameters BENCH{
-    motor_bench::MotorBench::Gains{0.5F, 0.0F, 0.0F, 0.0F, 2.0F},
+    motor_bench::MotorBench::Gains{100.0F, 0.0F, 0.0F, 0.0F, 2.0F},
     motor_bench::MotorBench::Gains{8.0F, 0.0F, 0.5F, 0.0F, 10.0F},
     2.0F,
     30.0F,
