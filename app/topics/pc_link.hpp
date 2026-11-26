@@ -13,8 +13,9 @@ namespace topics::pc_link
 
 /**
  * PC 发来的最新控制快照（RoboLink CONTROL_SNAPSHOT，字段与单位同协议 §4.7）。
- * 第一版只记账：没有能力订阅它执行；接受与执行随云台与仲裁能力重建时再做。
+ * 仲裁（command::Arbiter）订阅它，只在自瞄接管时（ABSOLUTE）使用云台目标与前馈；能力本身不执行。
  * 未使能子系统的字段为 0（协议：视为缺失）。
+ * 角加速度在线上位于载荷末尾（48..55），这里与云台字段放在一起。
  */
 struct Control
 {

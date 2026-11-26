@@ -18,7 +18,7 @@ namespace pc_link
  *
  * 每轮 step()：
  *   1. 传输层连没连上，把 USB 收到的字节交给会话（robolink::Session），处理握手、控制快照与判活；
- *   2. 新的控制快照发布到 pc_link.control（第一版只记账，不执行）；
+ *   2. 新的控制快照发布到 pc_link.control（由仲裁消费，能力本身不执行）；
  *   3. imu.attitude 的新姿态交给会话，PC 声明支持时以 GIMBAL_ATTITUDE 发出；
  *   4. 会话组下一帧（握手应答、状态、姿态或保活），用 USB 发出；USB 忙就下一轮按最新值重组。
  *

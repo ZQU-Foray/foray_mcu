@@ -81,7 +81,7 @@ bool PcLink::init(const Parameters &parameters) noexcept
         return false;
     }
     parameters_ = parameters;
-    // 第一版只记账：没有能力接受、执行控制快照
+    // SYSTEM_STATUS 第一版固定值：mode/source/safety/accepted/applied/age 都还没有接仲裁
     session_.set_status(robolink::Session::StatusContent{});
     report_ = Report{};
     return true;
