@@ -44,3 +44,6 @@ b91eaa9b8bcb7d9e797e55bb9de8dab442ddfb3f
 
 # 补上裁判系统消息头的 clang-format（style: 8b7555d）
 8b7555daba2d2cbaff9f186fb02804ddd27d5bd7
+
+# 补上裁判系统命令表与帧解析的 clang-format（style: 7a5c5d5）
+7a5c5d5a64a492d630dbc21b4f38daf8637dec9f
