@@ -321,6 +321,8 @@ void Arbiter::publish_command(hal::os::Microseconds now) noexcept
     command.pitch_rad = 0.0F;
     command.yaw_rate = 0.0F;
     command.pitch_rate = 0.0F;
+    command.yaw_accel = 0.0F;
+    command.pitch_accel = 0.0F;
     command.timestamp_us = now;
 
     bool engaged = false;
@@ -340,6 +342,9 @@ void Arbiter::publish_command(hal::os::Microseconds now) noexcept
             command.pitch_rad = control_message_.gimbal_pitch + control_message_.gimbal_pitch_rate * age_s;
             command.yaw_rate = control_message_.gimbal_yaw_rate;
             command.pitch_rate = control_message_.gimbal_pitch_rate;
+            // 角加速度只做前馈，不参与本类的目标外推（外推仍是一阶 θ + ω·age）
+            command.yaw_accel = control_message_.gimbal_yaw_accel;
+            command.pitch_accel = control_message_.gimbal_pitch_accel;
         }
         else
         {

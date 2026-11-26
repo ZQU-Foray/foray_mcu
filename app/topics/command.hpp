@@ -22,8 +22,10 @@ enum class GimbalMode : std::uint8_t
 /**
  * 云台指令。
  * - RATE：yaw_rate、pitch_rate 有效，yaw_rad、pitch_rad 忽略；
- * - ABSOLUTE：yaw_rad、pitch_rad 是世界系目标（左转、低头为正），yaw_rate、pitch_rate 是前馈；
+ * - ABSOLUTE：yaw_rad、pitch_rad 是世界系目标（左转、低头为正），yaw_rate、pitch_rate 是角速度前馈，
+ *   yaw_accel、pitch_accel 是角加速度前馈；
  * - HOLD：其余字段忽略，云台保持当前目标。
+ * 角加速度只有 ABSOLUTE 有效，RATE、HOLD 时为 0（云台自己生成的轨迹不是上位机规划的那条）。
  */
 struct Gimbal
 {
@@ -32,6 +34,8 @@ struct Gimbal
     float pitch_rad;
     float yaw_rate;
     float pitch_rate;
+    float yaw_accel;   // rad/s²，世界系，前馈；0 = 不加前馈
+    float pitch_accel; // rad/s²，世界系，前馈；0 = 不加前馈
     hal::os::Microseconds timestamp_us;
 };
 

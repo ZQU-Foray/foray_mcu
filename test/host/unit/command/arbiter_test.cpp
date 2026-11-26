@@ -109,7 +109,9 @@ struct Rig
                          std::uint16_t flags = GIMBAL_FLAG,
                          float yaw_rate = 0.0F,
                          float pitch_rate = 0.0F,
-                         std::uint16_t validity_hint_ms = 0U)
+                         std::uint16_t validity_hint_ms = 0U,
+                         float yaw_accel = 0.0F,
+                         float pitch_accel = 0.0F)
     {
         topics::pc_link::Control message{};
         message.flags = flags;
@@ -117,6 +119,8 @@ struct Rig
         message.gimbal_pitch = pitch;
         message.gimbal_yaw_rate = yaw_rate;
         message.gimbal_pitch_rate = pitch_rate;
+        message.gimbal_yaw_accel = yaw_accel;
+        message.gimbal_pitch_accel = pitch_accel;
         message.validity_hint_ms = validity_hint_ms;
         message.received_us = hal::os::now_us();
         publishers_.control.publish(message);
@@ -239,12 +243,14 @@ int scenario_auto_aim(Publishers &publishers)
     Rig rig{publishers};
     assert(rig.init());
     rig.publish_state(0.3F, -0.2F);
-    rig.publish_control(0.3F, -0.2F);
+    // 角加速度只做前馈：仲裁原样透传，不参与目标外推
+    rig.publish_control(0.3F, -0.2F, GIMBAL_FLAG, 0.0F, 0.0F, 0U, 12.5F, -3.0F);
     rig.step_with(true, true, true);
     const topics::command::Gimbal command = rig.last_command();
     assert(command.mode == Topics::ABSOLUTE);
     assert(std::fabs(command.yaw_rad - 0.3F) < 1.0e-6F);
     assert(std::fabs(command.pitch_rad + 0.2F) < 1.0e-6F);
+    assert(command.yaw_accel == 12.5F && command.pitch_accel == -3.0F);
     assert(rig.arbiter.report().engaged && rig.arbiter.report().engage_count == 1U);
     return 0;
 }
@@ -256,7 +262,7 @@ int scenario_extrapolate(Publishers &publishers)
     Rig rig{publishers};
     assert(rig.init());
     rig.publish_state(0.3F, -0.2F);
-    rig.publish_control(0.3F, -0.2F, GIMBAL_FLAG, 2.0F, -1.0F, 50U); // 有效期 50 ms，比外推上限长
+    rig.publish_control(0.3F, -0.2F, GIMBAL_FLAG, 2.0F, -1.0F, 50U, 12.5F, -3.0F); // 有效期 50 ms，比外推上限长
     rig.step_with(true, true, true);
     assert(rig.last_command().mode == Topics::ABSOLUTE);
     assert(std::fabs(rig.last_command().yaw_rad - 0.3F) < 1.0e-6F);
@@ -268,6 +274,8 @@ int scenario_extrapolate(Publishers &publishers)
     assert(std::fabs(rig.last_command().yaw_rad - (0.3F + 2.0F * 0.005F)) < 1.0e-5F);
     assert(std::fabs(rig.last_command().pitch_rad - (-0.2F - 1.0F * 0.005F)) < 1.0e-5F);
     assert(std::fabs(rig.last_command().yaw_rate - 2.0F) < 1.0e-6F);
+    // 角加速度是前馈，不随外推时间变化
+    assert(rig.last_command().yaw_accel == 12.5F && rig.last_command().pitch_accel == -3.0F);
     for (int index = 0; index < 25; ++index)
     {
         rig.step_with(true, true, true); // 共 30 ms：超过外推上限 20 ms，但还在有效期内
@@ -345,6 +353,7 @@ int scenario_manual(Publishers &publishers)
     assert(command.mode == Topics::RATE);
     assert(std::fabs(command.yaw_rate - 3.0F) < 1.0e-6F);
     assert(std::fabs(command.pitch_rate + 2.0F) < 1.0e-6F);
+    assert(command.yaw_accel == 0.0F && command.pitch_accel == 0.0F); // 手动不给角加速度前馈
 
     rig.step_with(true, false, false, true, 0.5F, 0.0F);
     command = rig.last_command();
@@ -360,6 +369,7 @@ int scenario_manual(Publishers &publishers)
     command = rig.last_command();
     assert(command.mode == Topics::HOLD);
     assert(command.yaw_rate == 0.0F && command.pitch_rate == 0.0F);
+    assert(command.yaw_accel == 0.0F && command.pitch_accel == 0.0F);
     return 0;
 }
 
@@ -371,6 +381,7 @@ int scenario_idle(Publishers &publishers)
     rig.step_with(false, false, false, true, 1.0F, 1.0F);
     const topics::command::Gimbal command = rig.last_command();
     assert(command.mode == Topics::HOLD);
+    assert(command.yaw_accel == 0.0F && command.pitch_accel == 0.0F);
     assert(rig.last_stop().stop);
     return 0;
 }
