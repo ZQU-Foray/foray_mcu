@@ -7,8 +7,9 @@
   （帧头时刻 − 采样时刻）、IMU 状态的变化；
 - 可选测拔线重连（--reconnect）：关串口 1 s 再打开，量重新握手的时间；
 - 控制快照里的云台目标可以给固定值（--gimbal-yaw、--gimbal-pitch），也可以给正弦扫描（--sweep 振幅,频率；
-  --sweep-axis yaw|pitch 选扫哪个轴，pitch 时给 pitch 的角速度前馈），
-  扫描时同时发对应的角速度前馈。这两个选项会自动打开 --control。
+  --sweep-axis yaw|pitch 选扫哪个轴，pitch 时给 pitch 的前馈），
+  扫描时同时发对应的角速度与角加速度前馈（角加速度 = −A·ω²·sin，和解析解一致）。
+  --no-acceleration 把角加速度置 0，用来对比开、关前馈。这几个选项会自动打开 --control。
 
 组帧用 make_golden.py 里只照协议文本写的那套实现；解析也只照协议写，不用本仓的 C++。
 
@@ -176,6 +177,7 @@ class Probe:
         gimbal_pitch: float = -0.0625,
         sweep: tuple[float, float] | None = None,
         sweep_axis: str = "yaw",
+        no_acceleration: bool = False,
     ) -> None:
         self.path = path
         self.control_enabled = send_control
@@ -183,6 +185,7 @@ class Probe:
         self.gimbal_pitch = gimbal_pitch
         self.sweep = sweep
         self.sweep_axis = sweep_axis
+        self.no_acceleration = no_acceleration
         self.t0 = time.monotonic()  # now() 以它为零点，要先于 control_start_s
         self.control_start_s = self.now()
         self.follow_interval = follow_interval
@@ -219,20 +222,24 @@ class Probe:
         self.write([rl.slot(rl.HELLO, self.hello_seq, payload)])
         self.hello_sent_s = self.now()
 
-    def gimbal_setpoint(self) -> tuple[float, float, float, float]:
-        """云台目标与前馈：固定值，或者围绕目标的正弦扫描（同时给出该轴的角速度前馈）。"""
+    def gimbal_setpoint(self) -> tuple[float, float, float, float, float, float]:
+        """云台目标与前馈：固定值，或者围绕目标的正弦扫描（同时给出该轴角速度、角加速度前馈）。"""
         if self.sweep is None:
-            return self.gimbal_yaw, self.gimbal_pitch, 0.0, 0.0
+            return self.gimbal_yaw, self.gimbal_pitch, 0.0, 0.0, 0.0, 0.0
         amplitude, frequency = self.sweep
-        phase = 2.0 * math.pi * frequency * (self.now() - self.control_start_s)
+        omega = 2.0 * math.pi * frequency
+        phase = omega * (self.now() - self.control_start_s)
         offset = amplitude * math.sin(phase)
-        rate = amplitude * 2.0 * math.pi * frequency * math.cos(phase)
+        rate = amplitude * omega * math.cos(phase)
+        acceleration = -amplitude * omega * omega * math.sin(phase)
+        if self.no_acceleration:
+            acceleration = 0.0
         if self.sweep_axis == "pitch":
-            return self.gimbal_yaw, self.gimbal_pitch + offset, 0.0, rate
-        return self.gimbal_yaw + offset, self.gimbal_pitch, rate, 0.0
+            return self.gimbal_yaw, self.gimbal_pitch + offset, 0.0, rate, 0.0, acceleration
+        return self.gimbal_yaw + offset, self.gimbal_pitch, rate, 0.0, acceleration, 0.0
 
     def send_control(self) -> None:
-        yaw, pitch, yaw_rate, pitch_rate = self.gimbal_setpoint()
+        yaw, pitch, yaw_rate, pitch_rate, yaw_accel, pitch_accel = self.gimbal_setpoint()
         payload = rl.control(
             self.control_seq & 0xFFFFFFFF,
             2,
@@ -244,6 +251,7 @@ class Probe:
                 for v in (0.0, 0.0, 0.0, yaw, pitch, yaw_rate, pitch_rate, 0.0, 0.0)
             ],
             0,
+            accel=(to_f32(yaw_accel), to_f32(pitch_accel)),
         )
         self.write(
             [rl.slot(rl.CONTROL_SNAPSHOT, self.control_msg_seq & 0xFFFF, payload)]
@@ -466,7 +474,12 @@ def main() -> int:
         "--sweep-axis",
         choices=("yaw", "pitch"),
         default="yaw",
-        help="--sweep 扫哪个轴（默认 yaw）；pitch 时给 pitch 的角速度前馈",
+        help="--sweep 扫哪个轴（默认 yaw）；pitch 时给 pitch 的前馈",
+    )
+    parser.add_argument(
+        "--no-acceleration",
+        action="store_true",
+        help="控制快照里的角加速度前馈置 0（上板对比开、关前馈）",
     )
     parser.add_argument(
         "--follow",
@@ -528,6 +541,7 @@ def main() -> int:
             gimbal_pitch,
             sweep,
             args.sweep_axis,
+            args.no_acceleration,
         )
         print(f"串口 {path}，实时打印姿态（Ctrl-C 停止；每 {args.interval:g} s 一行）")
         try:
@@ -538,7 +552,14 @@ def main() -> int:
             os.close(probe.fd)
         return 0
     probe = Probe(
-        path, send_control, None, gimbal_yaw, gimbal_pitch, sweep, args.sweep_axis
+        path,
+        send_control,
+        None,
+        gimbal_yaw,
+        gimbal_pitch,
+        sweep,
+        args.sweep_axis,
+        args.no_acceleration,
     )
     probe.run(args.duration)
     s = probe.stats

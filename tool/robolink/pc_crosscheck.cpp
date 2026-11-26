@@ -86,10 +86,11 @@ int main(int argc, char **argv)
     {
         const bool accepted = foray::platform::link::decode_frame(vector.bytes).has_value();
         const bool expected = vector.expect == "ok" || vector.expect == "payload";
-        if (name == "pc_control_extended")
+        if (name == "pc_control_acceleration" || name == "pc_control_partial_acceleration")
         {
-            // 协议 §7.1 允许载荷末尾追加字段；PC 端要求长度正好 48 B，记为差异
-            std::printf("差异 pc_control_extended：PC 端%s\n", accepted ? "接受" : "拒收（要求载荷正好 48 B）");
+            // 协议 §4.7 允许载荷末尾追加角加速度；PC 端（foray_platform）同步前仍要求正好 48 B，记为差异
+            std::printf(
+                "差异 %s：PC 端%s\n", name.c_str(), accepted ? "接受" : "拒收（要求载荷正好 48 B，待 PC 端同步）");
             continue;
         }
         if (accepted != expected)
