@@ -77,12 +77,23 @@ void decodes_control_snapshot(const golden::Table &table)
     assert(control.chassis_vx == 0.0F && control.chassis_vy == 0.0F && control.chassis_wz == 0.0F);
     assert(control.friction_rads == 0.0F && control.feeder_rads == 0.0F);
     assert(control.validity_hint_ms == 30U);
+    assert(!control.has_gimbal_acceleration); // 48 B 的旧快照没有尾部
+    assert(control.gimbal_yaw_accel == 0.0F && control.gimbal_pitch_accel == 0.0F);
 
-    // §7.1：末尾追加的字段按长度截断读取
-    const robolink::Slot extended = slot_of(golden::get(table, "pc_control_extended"));
-    assert(extended.length == 56U && extended.sequence == 3U);
-    assert(robolink::decode_control_snapshot(extended.payload, extended.length, control));
+    // §4.7 的可选尾部：角加速度（56 B），48..51 yaw、52..55 pitch
+    const robolink::Slot acceleration = slot_of(golden::get(table, "pc_control_acceleration"));
+    assert(acceleration.length == 56U && acceleration.sequence == 3U);
+    assert(robolink::decode_control_snapshot(acceleration.payload, acceleration.length, control));
+    assert(control.control_seq == 3U && control.has_gimbal_acceleration);
     assert(control.gimbal_yaw == -3.0F);
+    assert(control.gimbal_yaw_accel == 12.5F && control.gimbal_pitch_accel == -3.0F);
+
+    // 半个尾部（52 B）：两个都按不存在，不拒收
+    const robolink::Slot partial = slot_of(golden::get(table, "pc_control_partial_acceleration"));
+    assert(partial.length == 52U);
+    assert(robolink::decode_control_snapshot(partial.payload, partial.length, control));
+    assert(!control.has_gimbal_acceleration);
+    assert(control.gimbal_yaw_accel == 0.0F && control.gimbal_pitch_accel == 0.0F);
 
     for (const char *name : {"control_reserved_flags", "control_reserved_tail", "control_nan"})
     {
@@ -118,6 +129,39 @@ void control_snapshot_normalizes_values()
     sent.chassis_wz = std::numeric_limits<float>::infinity(); // 底盘使能：非有限值拒收
     const auto infinite = robolink::encode_control_snapshot(sent);
     assert(!robolink::decode_control_snapshot(infinite.bytes.data(), infinite.size, got));
+}
+
+void control_snapshot_acceleration()
+{
+    robolink::ControlSnapshot sent{};
+    sent.flags = robolink::control_flag::GIMBAL;
+    sent.gimbal_yaw = 0.1F;
+    sent.gimbal_yaw_accel = 12.5F;
+    sent.gimbal_pitch_accel = -3.0F;
+    auto payload = robolink::encode_control_snapshot(sent);
+    assert(payload.size == robolink::CONTROL_SNAPSHOT_SIZE);
+
+    robolink::ControlSnapshot got{};
+    assert(robolink::decode_control_snapshot(payload.bytes.data(), payload.size, got));
+    assert(got.has_gimbal_acceleration);
+    assert(got.gimbal_yaw_accel == 12.5F && got.gimbal_pitch_accel == -3.0F);
+
+    // 旧上位机的 48 B：尾部截掉，两个都按 0，不拒收
+    payload.size = robolink::CONTROL_SNAPSHOT_CORE_SIZE;
+    assert(robolink::decode_control_snapshot(payload.bytes.data(), payload.size, got));
+    assert(!got.has_gimbal_acceleration);
+    assert(got.gimbal_yaw_accel == 0.0F && got.gimbal_pitch_accel == 0.0F);
+
+    // 云台使能时非有限值拒收
+    sent.gimbal_pitch_accel = std::numeric_limits<float>::quiet_NaN();
+    auto bad = robolink::encode_control_snapshot(sent);
+    assert(!robolink::decode_control_snapshot(bad.bytes.data(), bad.size, got));
+
+    // 云台未使能：忽略并解成 0（不拒收）
+    sent.flags = robolink::control_flag::CHASSIS;
+    bad = robolink::encode_control_snapshot(sent);
+    assert(robolink::decode_control_snapshot(bad.bytes.data(), bad.size, got));
+    assert(got.gimbal_yaw_accel == 0.0F && got.gimbal_pitch_accel == 0.0F);
 }
 
 void decodes_other_pc_messages(const golden::Table &table)
@@ -218,7 +262,7 @@ void encoded_sizes_follow_the_protocol()
     assert(robolink::encode_system_status(status).size == 28U);
     status.has_diagnostics = true;
     assert(robolink::encode_system_status(status).size == 52U);
-    assert(robolink::encode_control_snapshot(robolink::ControlSnapshot{}).size == 48U);
+    assert(robolink::encode_control_snapshot(robolink::ControlSnapshot{}).size == 56U);
     assert(robolink::encode_gimbal_attitude(robolink::GimbalAttitude{}).size == 36U);
 }
 
@@ -230,6 +274,7 @@ int main()
     decodes_pc_hello(table);
     decodes_control_snapshot(table);
     control_snapshot_normalizes_values();
+    control_snapshot_acceleration();
     decodes_other_pc_messages(table);
     mcu_messages_round_trip(table);
     encoded_sizes_follow_the_protocol();

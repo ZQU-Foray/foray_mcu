@@ -165,6 +165,8 @@ Encoded<CONTROL_SNAPSHOT_SIZE> encode_control_snapshot(const ControlSnapshot &me
     }
     put_u16(p + 44, message.validity_hint_ms);
     put_u16(p + 46, 0U); // reserved
+    put_f32(p + 48, message.gimbal_yaw_accel);
+    put_f32(p + 52, message.gimbal_pitch_accel);
     out.size = CONTROL_SNAPSHOT_SIZE;
     return out;
 }
@@ -287,7 +289,7 @@ bool decode_system_status(const std::uint8_t *payload, std::size_t length, Syste
 
 bool decode_control_snapshot(const std::uint8_t *payload, std::size_t length, ControlSnapshot &out) noexcept
 {
-    if (payload == nullptr || length < CONTROL_SNAPSHOT_SIZE)
+    if (payload == nullptr || length < CONTROL_SNAPSHOT_CORE_SIZE)
     {
         return false;
     }
@@ -300,17 +302,27 @@ bool decode_control_snapshot(const std::uint8_t *payload, std::size_t length, Co
     {
         return false;
     }
+    const bool gimbal_enabled = (message.flags & control_flag::GIMBAL) != 0U;
     float *const chassis[3]{&message.chassis_vx, &message.chassis_vy, &message.chassis_wz};
     float *const gimbal[4]{
         &message.gimbal_yaw, &message.gimbal_pitch, &message.gimbal_yaw_rate, &message.gimbal_pitch_rate};
     float *const shooter[2]{&message.friction_rads, &message.feeder_rads};
     if (!read_subsystem(payload, 8U, 3U, (message.flags & control_flag::CHASSIS) != 0U, chassis) ||
-        !read_subsystem(payload, 20U, 4U, (message.flags & control_flag::GIMBAL) != 0U, gimbal) ||
+        !read_subsystem(payload, 20U, 4U, gimbal_enabled, gimbal) ||
         !read_subsystem(payload, 36U, 2U, (message.flags & control_flag::SHOOTER) != 0U, shooter))
     {
         return false;
     }
     message.validity_hint_ms = std::min(get_u16(payload + 44), MAX_VALIDITY_HINT_MS);
+    if (length >= CONTROL_SNAPSHOT_SIZE)
+    {
+        message.has_gimbal_acceleration = true;
+        float *const acceleration[2]{&message.gimbal_yaw_accel, &message.gimbal_pitch_accel};
+        if (!read_subsystem(payload, 48U, 2U, gimbal_enabled, acceleration))
+        {
+            return false;
+        }
+    }
     out = message;
     return true;
 }

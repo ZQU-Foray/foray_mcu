@@ -25,7 +25,10 @@ inline constexpr std::size_t ERROR_MAX_DETAIL{64U};
 inline constexpr std::size_t SYSTEM_STATUS_CORE_SIZE{28U};
 inline constexpr std::size_t SYSTEM_STATUS_DIAGNOSTICS_SIZE{24U};
 inline constexpr std::size_t SYSTEM_STATUS_FULL_SIZE{SYSTEM_STATUS_CORE_SIZE + SYSTEM_STATUS_DIAGNOSTICS_SIZE};
-inline constexpr std::size_t CONTROL_SNAPSHOT_SIZE{48U};
+/** 旧端（没有角加速度）的最小长度。 */
+inline constexpr std::size_t CONTROL_SNAPSHOT_CORE_SIZE{48U};
+/** 本端编码的长度：核心 + 两个角加速度。 */
+inline constexpr std::size_t CONTROL_SNAPSHOT_SIZE{56U};
 inline constexpr std::size_t GIMBAL_ATTITUDE_SIZE{36U};
 
 /** HELLO 的心跳周期为 0 时按这个值（§4.1【补注】）。 */
@@ -201,7 +204,8 @@ struct SystemStatus
     SystemDiagnostics diagnostics{};
 };
 
-/** §4.7 CONTROL_SNAPSHOT（48 B）。未使能子系统的字段解码为 0（协议：视为缺失）。 */
+/** §4.7 CONTROL_SNAPSHOT（48 B 核心 + 8 B 可选角加速度）。未使能子系统的字段解码为 0（协议：视为缺失）。
+ *  角加速度只在载荷 ≥ 56 B 时存在；49–55 B 的半个尾部按不存在处理，不拒收（协议 §4.7）。 */
 struct ControlSnapshot
 {
     std::uint32_t control_seq{0U};
@@ -218,6 +222,10 @@ struct ControlSnapshot
     float friction_rads{0.0F};          // rad/s，摩擦轮目标角速度
     float feeder_rads{0.0F};            // rad/s，拨弹盘目标角速度
     std::uint16_t validity_hint_ms{0U}; // 0 = 无提示；不超过 50
+    // §4.7 的可选尾部（偏移 48..55）：载荷不足 56 B 时为 0
+    float gimbal_yaw_accel{0.0F};   // rad/s²，世界系，向左为正
+    float gimbal_pitch_accel{0.0F}; // rad/s²，世界系，低头为正
+    bool has_gimbal_acceleration{false}; // 收到的载荷带了尾部；编码总是写 56 B
 };
 
 /** §4.8 GIMBAL_ATTITUDE（36 B）。 */
@@ -251,7 +259,7 @@ struct GimbalAttitude
  *  安全状态按控制失联。 */
 [[nodiscard]] bool decode_system_status(const std::uint8_t *payload, std::size_t length, SystemStatus &out) noexcept;
 /** flags 保留位或 reserved 非 0、生效子系统的浮点不是有限值时拒收。未知 source 按 NONE、mode 按 IDLE；
- *  validity_hint_ms ≥ 50 按 50。 */
+ *  validity_hint_ms ≥ 50 按 50；载荷 ≥ 56 B 时才读角加速度，不足时按 0。 */
 [[nodiscard]] bool
 decode_control_snapshot(const std::uint8_t *payload, std::size_t length, ControlSnapshot &out) noexcept;
 /** 未知 imu_state 按 SETTLING；flags 保留位与 reserved 忽略。 */
