@@ -29,8 +29,7 @@ T decode(const golden::Table &table, const char *name, Decoder decoder)
 
 void game_status_is_decoded(const golden::Table &table)
 {
-    const RefereeGameStatus value =
-        decode<RefereeGameStatus>(table, "game_status", referee_decode_game_status);
+    const RefereeGameStatus value = decode<RefereeGameStatus>(table, "game_status", referee_decode_game_status);
     assert(value.game_type == 1U && value.game_progress == 4U);
     assert(value.stage_remain_time_s == 200U);
     assert(value.sync_timestamp_s == 1764200000U);
@@ -38,8 +37,7 @@ void game_status_is_decoded(const golden::Table &table)
 
 void game_result_is_decoded(const golden::Table &table)
 {
-    const RefereeGameResult value =
-        decode<RefereeGameResult>(table, "game_result", referee_decode_game_result);
+    const RefereeGameResult value = decode<RefereeGameResult>(table, "game_result", referee_decode_game_result);
     assert(value.winner == 2U);
 }
 
@@ -139,8 +137,7 @@ void dart_client_is_decoded(const golden::Table &table)
 
 void ground_robots_is_decoded(const golden::Table &table)
 {
-    const RefereeGroundRobots value =
-        decode<RefereeGroundRobots>(table, "ground_robots", referee_decode_ground_robots);
+    const RefereeGroundRobots value = decode<RefereeGroundRobots>(table, "ground_robots", referee_decode_ground_robots);
     assert(value.heavy_x_m == 1.0F && value.heavy_y_m == 2.0F);
     assert(value.standard_3_x_m == 3.0F && value.standard_3_y_m == 4.0F);
     assert(value.standard_4_x_m == 5.0F && value.standard_4_y_m == 6.0F);
