@@ -187,10 +187,22 @@ void builds_pc_frames_byte_for_byte(const golden::Table &table)
     control.friction_rads = 600.0F;
     control.feeder_rads = 12.5F;
     control.validity_hint_ms = 30U;
+    // 旧上位机的 48 B：编码器总是写 56 B，按 Payload Length 截断后与旧标准帧逐字节一致
+    auto legacy = robolink::encode_control_snapshot(control);
+    legacy.size = robolink::CONTROL_SNAPSHOT_CORE_SIZE;
     builder.begin(3U, 123456789U);
-    assert(builder.add(MessageType::CONTROL_SNAPSHOT, 2U, robolink::encode_control_snapshot(control)));
+    assert(builder.add(MessageType::CONTROL_SNAPSHOT, 2U, legacy));
     builder.finish();
     assert(bytes_of(builder) == golden::get(table, "pc_control").bytes);
+
+    // 56 B：末尾追加角加速度
+    control.control_seq = 3U;
+    control.gimbal_yaw_accel = 12.5F;
+    control.gimbal_pitch_accel = -3.0F;
+    builder.begin(4U, 123457789U);
+    assert(builder.add(MessageType::CONTROL_SNAPSHOT, 3U, robolink::encode_control_snapshot(control)));
+    builder.finish();
+    assert(bytes_of(builder) == golden::get(table, "pc_control_acceleration").bytes);
 
     builder.begin(5U, 123458789U);
     assert(builder.add(MessageType::HEARTBEAT, 0U, nullptr, 0U));
