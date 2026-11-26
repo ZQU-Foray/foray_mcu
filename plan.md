@@ -226,7 +226,7 @@
 - [x] 上板：指引 1 第 6 步 PID 点亮，**顺便按 §11 录辨识数据**（2026-11-06）：pitch、yaw 各录静止、0.5–4 Hz 正弦扫描、摇杆快推；录制经 EmberProbe 工作区 skills 脚本触发与导出；点亮记录见 `docs/ai/decisions/2026-11-06-云台点亮上板/`
 - [x] 第 7 步 辨识结果与记录（`docs/gimbal-identification`，2026-11-06）：pitch J 0.0037（b₀ 270）、延迟约 4.2 ms、G −0.046 N·m；yaw（同步带）J 0.0029（b₀ 340）、延迟约 8.7 ms；MANUAL 段交叉验证 J 差 6–7%；ω₀ 上限 pitch 约 95、yaw 约 52 rad/s；每轴三段放 `test/data/gimbal/`；记录见 `docs/ai/decisions/2026-11-06-云台辨识/`。顺带修了 `link_probe` 扫描启动即崩（`d4be485`）、`identify_axis` 延迟只扫 5 拍（`1aafe44`），仲裁按 PC 角速度外推目标（`bc90450`，Decision-20261105-03 补充）
 - 第二部分（录到数据以后）：第 8 步 `AxisLoop` 改写成 LQR + ESO + 前馈、仿真场景加噪声与正弦跟踪（`feat/gimbal-lqr-eso`）；第 9 步上板调 ω_n、ω₀、k_c（`params/gimbal-lqr-eso`）；第 10 步收尾（`docs/control-framework-close`）
-- 第三部分（角加速度前馈，要算法组配合）：第 11 步 `foray_interfaces` 的协议（控制快照末尾追加 yaw、pitch 的角加速度）；第 12 步本仓接通（`feat/robolink-acceleration`：生成器与标准帧 → 编解码 → topic → 仲裁 → 云台）；第 13 步上板对比开、关前馈（`params/gimbal-acceleration-ff`）
+- 第三部分（角加速度前馈，要算法组配合）：第 11 步 `foray_interfaces` 的协议（控制快照末尾追加 yaw、pitch 的角加速度；改动文本见 [`docs/ai/decisions/2026-11-26-控制快照角加速度/`](docs/ai/decisions/2026-11-26-控制快照角加速度/README.md)，待协议仓合入）；第 12 步本仓接通（`feat/robolink-acceleration`，2026-11-26 完成生成器与标准帧 → 编解码 → topic → 仲裁 → 云台 → 工具， Decision-20261126-02 Proposed）；第 13 步上板对比开、关前馈（`params/gimbal-acceleration-ff`）
 
 #### 云台（两台 DM-J4310，小 yaw + pitch；Decision-20261105-01）
 

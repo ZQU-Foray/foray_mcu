@@ -32,7 +32,7 @@ foray_mcu/
 │   ├── CMakeLists.txt        产品的全部 target：app_topics、app_actuator、app_imu、app_pc_link、app_referee、app_gimbal、app_remote、app_command、app_bringup、app_common（只在固件构建中）
 │   ├── topics/               topic 清单：bringup.hpp（heartbeat、imu_event、imu、sbus）、safety.hpp（stop）、imu.hpp（event、attitude）、pc_link.hpp（control）、operator_input.hpp（共用的操作输入类型）、remote.hpp（input）、command.hpp（gimbal）、gimbal.hpp（state）、referee.hpp（match、self、power、ammo、team、field、events、link、map_command）、all.hpp（topics::ALL）；约定见 README.md
 │   ├── imu/                  IMU 能力 Imu：云台姿态 imu.attitude、上电快速零偏（0.5 s）与后台精确标定、Flash 零偏-温度记录、yaw 归零（Decision-20261103-01、20261125-02、20261125-03）
-│   ├── pc_link/              上位机链路能力 PcLink：RoboLink v0.2 经 USB，姿态上传、控制快照只记账（Decision-20261103-01）
+│   ├── pc_link/              上位机链路能力 PcLink：RoboLink v0.2 经 USB，姿态上传、控制快照发布到 pc_link.control（Decision-20261103-01）；快照的角加速度前馈见 Decision-20261126-02
 │   ├── referee/              裁判系统常规链路能力 Referee：帧层定界、20 条命令解码、快照与派生量、0x0303/0x0206 去重、链路判活，发布 referee.* 9 个 topic（先只收，Decision-20261126-01）
 │   ├── actuator/             安全门 SafetyGate：按 safety.stop 集中禁止关节出力（Decision-20261102-03）；PowerOutputs：板上可控 24 V 输出，从 bringup 移入（Decision-20261105-01）
 │   ├── gimbal/               云台能力 Gimbal：IMU 闭环双轴串级、力矩模式、DISABLED/ENABLING/HOLD/TRACK、安全门（Decision-20261105-01）；axis_loop.hpp 是单轴控制律；调试接口：录制与在线调参（Decision-20261106-01）

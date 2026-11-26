@@ -2784,9 +2784,16 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - **本次一起改二阶外推**：见 Decision 第 6 条。暂缓。
 - **把角加速度放进 `GIMBAL_ATTITUDE`（上行）**：上位机需要的是自己规划的前馈，不是 MCU 测出来的加速度；上行加字段解决不了跟踪滞后。否决。
 
-**实现与验证**：
+**实现与验证（2026-11-26，分支 `feat/robolink-acceleration`）**：
 
-待补（生成器、编解码、topic、仲裁、云台、工具各层完成后填这里）。
+- **生成器与标准帧**：`control()` 支持可选的 `accel`；新增 `pc_control_acceleration`（56 B）与 `pc_control_partial_acceleration`（52 B，半个尾部）两个向量，`pc_control` 保持 48 B 测兼容。标准帧共 38 个，`make_golden.py --check` 一致。
+- **编解码**：`CONTROL_SNAPSHOT_CORE_SIZE` 48、`CONTROL_SNAPSHOT_SIZE` 56；`ControlSnapshot` 加 `gimbal_yaw_accel` / `gimbal_pitch_accel` / `has_gimbal_acceleration`；解码 `length ≥ 56` 才读，49–55 B 按不存在；云台使能时非有限值拒收、未使能时解成 0。
+- **topic**：`topics::pc_link::Control` 52 → 60 B（`MAX_MESSAGE_SIZE` 64，余 4 B）；`topics::command::Gimbal` 24 → 32 B。
+- **仲裁**：只有 ABSOLUTE 透传两个角加速度；RATE、HOLD、指令超时为 0；目标外推仍是一阶 `θ + ω·age`。
+- **云台与控制律**：`AxisLoop::Reference::acceleration`（PID 忽略，非有限时输出 0）；`Gimbal` 在目标被限位钳住、按最大速度平滑途中清零；`Gimbal::Report` 暴露这一拍实际交给控制律的前馈，供宿主测试与调试器看。
+- **工具**：`link_probe.py --sweep` 同时发 `−A·ω²·sin` 的角加速度，新增 `--no-acceleration` 做开、关对比；`pc_crosscheck` 把两个新向量记为"PC 端待同步"的已知差异。
+- **验证**：`ctest --preset host-tests` 106/106；`make_golden.py --check` 一致；四处故意改坏都被抓到——解码只认 56 B（旧上位机断）、编码把 yaw 角加速度符号弄反、平滑途中不清零、仲裁在 RATE 也漏角加速度。
+- **未完成**：`foray_interfaces` 的协议表与 §6 上限尚未合入（文本见 `docs/ai/decisions/2026-11-26-控制快照角加速度/README.md`）；`foray_platform` 仍要求 48 B，需同步后才能实发 56 B；上板对比（第 13 步）未做。
 
 ---
 

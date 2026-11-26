@@ -116,9 +116,15 @@
 
 （实际结果在实现完成后补到本文第 7 节与 `decision.md`。）
 
-## 7. 结果
+## 7. 结果（2026-11-26，`feat/robolink-acceleration`）
 
-待补。
+- 生成器与标准帧：38 个向量，新增 56 B 与 52 B 各一条；`--check` 一致。
+- 编解码：48 / 52 / 56 三种长度都有用例；NaN 按 `flags.bit1` 拒收或忽略。
+- topic：`pc_link.control` 60 B、`command.gimbal` 32 B（编译期实测）。
+- 仲裁：ABSOLUTE 透传、RATE/HOLD/超时为 0；外推仍是一阶。
+- 云台：钳住、平滑途中为 0，到位后与指令一致；`Report` 可观测。
+- 工具：`--sweep` 发解析的角加速度，`--no-acceleration` 关闭。
+- `ctest --preset host-tests` 106/106。四处故意改坏都被抓到：解码只认 56 B；编码把 yaw 角加速度符号弄反；平滑途中不清零；仲裁在 RATE 也漏角加速度。
 
 ## 8. 待办（本仓之外）
 
