@@ -189,6 +189,14 @@ target_compile_definitions(test_referee PRIVATE
 foreach(scenario receive timeout dedup reject partial fixed_id)
     add_test(NAME referee_${scenario} COMMAND test_referee ${scenario})
 endforeach()
+# 电流计分电板：AA 55 帧、状态 + V/I/P、CRC-8；文档帧、实抓帧、半帧/噪声/CRC 错误/粘包
+host_test(power_meter_frame
+    SOURCES unit/protocol/power_meter_test.cpp
+    LINK driver_protocol_power_meter utils_crc)
+# 分电板能力：通道映射 → power.measurement；半帧、CRC 错误、粘包
+host_test(power_meter
+    SOURCES unit/power_meter/power_meter_test.cpp
+    LINK app_power_meter platform_mock)
 # bringup 能力：直接链接 app_bringup。
 host_test(bringup
     SOURCES unit/bringup/bringup_test.cpp

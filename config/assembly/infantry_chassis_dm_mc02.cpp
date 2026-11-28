@@ -13,10 +13,12 @@
 #include "hal/init.hpp"
 #include "hal/os/clock.hpp"
 #include "params.hpp"
+#include "power_meter/power_meter.hpp"
 #include "referee/referee.hpp"
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 namespace
 {
@@ -77,6 +79,8 @@ actuator::PowerOutputs g_power_outputs;
 chassis::Chassis g_chassis;
 referee::Referee g_referee{board::UART_10};
 
+power_meter::PowerMeter g_power_meter;
+
 void can_receive(hal::os::Microseconds)
 {
     g_can_1.receive();
@@ -93,6 +97,11 @@ void referee_step(hal::os::Microseconds now)
     g_referee.step(now);
 }
 
+void power_meter_step(hal::os::Microseconds now)
+{
+    g_power_meter.step(now);
+}
+
 void can_transmit(hal::os::Microseconds now)
 {
     g_can_1.transmit(now);
@@ -100,10 +109,12 @@ void can_transmit(hal::os::Microseconds now)
 }
 
 // 1 kHz：两条总线各收反馈 → 算一拍 → 各发控制帧。两条总线都只归这一个任务。
-constexpr std::array<common::TaskSpec, 2> TASKS{{
+constexpr std::array<common::TaskSpec, 3> TASKS{{
     {"chassis", 1024U, 27U, common::every_ms(1U), {can_receive, chassis_step, can_transmit}},
     // 裁判系统不参与控制，低优先级、2 ms 轮询；1 kB/s 对 115200 有足够余量。
     {"referee", 512U, 23U, common::every_ms(2U), {referee_step}},
+    // 电流计 2 ms 轮询：100 帧/s、每帧 25–57 B，端口队列 256 B 够用。
+    {"power_meter", 512U, 22U, common::every_ms(2U), {power_meter_step}},
 }};
 
 common::TaskRunner<TASKS> g_runner;
@@ -119,6 +130,7 @@ bool boot_init(void)
            g_chassis.init(chassis::Chassis::Config{{&g_wheels[0], &g_wheels[1], &g_wheels[2], &g_wheels[3]},
                                                    {&g_steers[0], &g_steers[1], &g_steers[2], &g_steers[3]},
                                                    params::CHASSIS}) &&
+           g_power_meter.init(power_meter::PowerMeter::Config{board::UART_METER, params::POWER_METER}) &&
            g_referee.init(params::REFEREE) && g_runner.init();
 }
 

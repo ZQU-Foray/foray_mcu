@@ -7,6 +7,7 @@
 #include "topics/gimbal.hpp"
 #include "topics/imu.hpp"
 #include "topics/pc_link.hpp"
+#include "topics/power.hpp"
 #include "topics/referee.hpp"
 #include "topics/remote.hpp"
 #include "topics/safety.hpp"
@@ -18,11 +19,12 @@
 namespace topics
 {
 
-inline constexpr std::array<const topic::TopicBase *, 20> ALL{
+inline constexpr std::array<const topic::TopicBase *, 21> ALL{
     &bringup::heartbeat, &bringup::imu_event, &bringup::imu,     &bringup::sbus,  &safety::stop,
     &imu::event,         &imu::attitude,      &pc_link::control, &remote::input,  &command::gimbal,
     &gimbal::state,      &referee::match,     &referee::self,    &referee::power, &referee::ammo,
     &referee::team,      &referee::field,     &referee::events,  &referee::link,  &referee::map_command,
+    &power::measurement,
 };
 
 } // namespace topics

@@ -27,15 +27,16 @@ foray_mcu/
 │   ├── utils/                math、crc（F1 第 1 步由 lib 移入）、concurrency（spsc_queue、latest_value，F1 第 2 步）
 │   ├── middleware/           fsm（F1 第 1 步由 lib 移入）、topic（topic.hpp，F1 第 4 步）、robolink（上位机链路协议，阶段 A）
 │   ├── lib/                  control（pid、slope、heater_control、state_feedback）、estimate（vqf、四元数 EKF、零偏标定、bias_store、eso）、filter、kinematics（omni/mecanum 的 Kinematics、四舵轮的 Swerve）、component（目录名即命名空间名）
-│   └── driver/               can_bus（CAN 总线分发）、motor（joint.hpp 关节；dji/、dm/ 品牌驱动与型号常量，Decision-20261102-03）、bmi088、buzzer、ws2812、protocol/{dji,dm,sbus}（构造时接收 hal 句柄，F2 第 5 步）、protocol/referee（裁判系统帧层、命令表与接收解码，Decision-20261126-01）
+│   └── driver/               can_bus（CAN 总线分发）、motor（joint.hpp 关节；dji/、dm/ 品牌驱动与型号常量，Decision-20261102-03）、bmi088、buzzer、ws2812、protocol/{dji,dm,sbus}（构造时接收 hal 句柄，F2 第 5 步）、protocol/referee（裁判系统帧层、命令表与接收解码，Decision-20261126-01）、protocol/power_meter（电流计分电板帧层与解码，Decision-20261128-04）
 ├── app/                      产品（include 根：#include "topics/bringup.hpp"）；固件与宿主构建都加入
-│   ├── CMakeLists.txt        产品的全部 target：app_topics、app_actuator、app_imu、app_pc_link、app_referee、app_gimbal、app_remote、app_command、app_bringup、app_motor_bench、app_chassis、app_common（只在固件构建中）
-│   ├── topics/               topic 清单：bringup.hpp（heartbeat、imu_event、imu、sbus）、safety.hpp（stop）、imu.hpp（event、attitude）、pc_link.hpp（control）、operator_input.hpp（共用的操作输入类型）、remote.hpp（input）、command.hpp（gimbal）、gimbal.hpp（state）、referee.hpp（match、self、power、ammo、team、field、events、link、map_command）、all.hpp（topics::ALL）；约定见 README.md
+│   ├── CMakeLists.txt        产品的全部 target：app_topics、app_actuator、app_imu、app_pc_link、app_referee、app_gimbal、app_remote、app_command、app_bringup、app_motor_bench、app_chassis、app_power_meter、app_common（只在固件构建中）
+│   ├── topics/               topic 清单：bringup.hpp（heartbeat、imu_event、imu、sbus）、safety.hpp（stop）、imu.hpp（event、attitude）、pc_link.hpp（control）、operator_input.hpp（共用的操作输入类型）、remote.hpp（input）、command.hpp（gimbal）、gimbal.hpp（state）、referee.hpp（match、self、power、ammo、team、field、events、link、map_command）、power.hpp（measurement）、all.hpp（topics::ALL）；约定见 README.md
 │   ├── imu/                  IMU 能力 Imu：云台姿态 imu.attitude、上电快速零偏（0.5 s）与后台精确标定、Flash 零偏-温度记录、yaw 归零（Decision-20261103-01、20261125-02、20261125-03）
 │   ├── pc_link/              上位机链路能力 PcLink：RoboLink v0.2 经 USB，姿态上传、控制快照发布到 pc_link.control（Decision-20261103-01）；快照的角加速度前馈见 Decision-20261126-02
 │   ├── referee/              裁判系统常规链路能力 Referee：帧层定界、20 条命令解码、快照与派生量、0x0303/0x0206 去重、链路判活，发布 referee.* 9 个 topic（先只收，Decision-20261126-01）
 │   ├── actuator/             安全门 SafetyGate：按 safety.stop 集中禁止关节出力（Decision-20261102-03）；PowerOutputs：板上可控 24 V 输出，从 bringup 移入（Decision-20261105-01）
 │   ├── chassis/              底盘能力 Chassis：4 轮（M3508，CAN1）+ 4 舵（GM6020，CAN2）电机组，逐关节力矩/转速/位置闭环与在线调参（Decision-20261128-01）；舵轮运动学与底盘速度闭环在后续步骤加入
+│   ├── power_meter/          电流计分电板 PowerMeter：USART1 私有协议 → power.measurement（4 轮功率/电压/电流、有效位、总功率；通道映射在 profile）（Decision-20261128-04）
 │   ├── motor_bench/          电机台架 MotorBench：两轴力矩/转速/位置闭环，EmberProbe 写指令与增益、读报告；3508/6020 上板验证用（Decision-20261126-03）；2026-11-28 起从底盘 profile 退役，保留作宿主回归
 │   ├── gimbal/               云台能力 Gimbal：IMU 闭环双轴串级、力矩模式、DISABLED/ENABLING/HOLD/TRACK、安全门（Decision-20261105-01）；axis_loop.hpp 是单轴控制律；调试接口：录制与在线调参（Decision-20261106-01）
 │   ├── remote/               遥控能力 Remote：SBUS → 统一的操作输入 remote.input（Decision-20261105-03）
@@ -45,8 +46,8 @@ foray_mcu/
 │   └── common/               task_runner.hpp：任务运行器（F2）
 ├── config/
 │   ├── CMakeLists.txt        profile_<名称>、assembly_<名称>：组合根 assembly/<profile>.cpp，链接 CAPABILITIES 与 DRIVERS（组合根直接构造、能力不链接的驱动）
-│   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；infantry_gimbal_dm_mc02.cpp（云台节点：IMU + 链路 + 遥控 + 仲裁 + 云台，Decision-20261105-01）；infantry_chassis_dm_mc02.cpp（底盘节点：CAN1 的 4 台 M3508 + CAN2 的 4 台 GM6020 电机组 + 裁判系统，Decision-20261126-04、20261128-01）
-│   └── profiles/             bringup_dm_mc02/（profile.cmake、params.hpp，preset 默认）；infantry_gimbal_dm_mc02/（云台节点，-DPROFILE=infantry_gimbal_dm_mc02）；infantry_chassis_dm_mc02/（底盘节点：4 轮 + 4 舵电机组 + 裁判，-DPROFILE=infantry_chassis_dm_mc02）；profile.hpp.in 生成 profile.hpp
+│   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；infantry_gimbal_dm_mc02.cpp（云台节点：IMU + 链路 + 遥控 + 仲裁 + 云台，Decision-20261105-01）；infantry_chassis_dm_mc02.cpp（底盘节点：CAN1 的 4 台 M3508 + CAN2 的 4 台 GM6020 电机组 + 裁判系统 + 电流计，Decision-20261126-04、20261128-01、20261128-04）
+│   └── profiles/             bringup_dm_mc02/（profile.cmake、params.hpp，preset 默认）；infantry_gimbal_dm_mc02/（云台节点，-DPROFILE=infantry_gimbal_dm_mc02）；infantry_chassis_dm_mc02/（底盘节点：4 轮 + 4 舵电机组 + 裁判 + 电流计，-DPROFILE=infantry_chassis_dm_mc02）；profile.hpp.in 生成 profile.hpp
 ├── platform/                 厂商 / 板两级（Decision-20261101-04）
 │   ├── st/dm_mc02/           DM-MC02：board.cmake（板标识 dm_mc02）+ CMakeLists.txt（mx_generated、rtos、usb、port、board、os_freertos）
 │   │   ├── cubemx/           CubeMX 生成物：Core、Drivers、Middlewares、USB_DEVICE、.ioc、启动文件、链接脚本（冻结）
@@ -181,7 +182,7 @@ foray_mcu/
 | 设备驱动与协议 | `src/driver/` | ✅ 已改用 hal v1，构造时接收句柄（F2 第 5 步与 F3 合排） |
 | 板级（生成区、port、board） | `platform/<厂商>/<板>/{cubemx,port,board}` | ✅ 厂商 / 板两级（`platform/st/dm_mc02`，Decision-20261101-04）；port 全部为 C++、`board/board.hpp`（F2 第 5 步） |
 | 任务运行器 | `app/common/` | ✅ `task_runner.hpp`（F2 第 4 步，Decision-20261031-12） |
-| 能力 | `app/<capability>/` | 🚧 阶段 A 重建；旧代码已归档到 tag `archive/pre-rebuild`（F2，Decision-20261031-13）；`app/bringup` 是框架验证用的能力；`app/imu`（云台姿态、零偏标定）、`app/pc_link`（上位机链路）（Decision-20261103-01）；`app/gimbal`（云台）、`app/remote`（遥控输入）、`app/command`（仲裁）（Decision-20261105-01、Decision-20261105-03，待上板验收）；`app/motor_bench`（3508/6020 台架，Decision-20261126-03，已从 profile 退役）、`app/chassis`（4 轮 + 4 舵电机组，Decision-20261128-01） |
+| 能力 | `app/<capability>/` | 🚧 阶段 A 重建；旧代码已归档到 tag `archive/pre-rebuild`（F2，Decision-20261031-13）；`app/bringup` 是框架验证用的能力；`app/imu`（云台姿态、零偏标定）、`app/pc_link`（上位机链路）（Decision-20261103-01）；`app/gimbal`（云台）、`app/remote`（遥控输入）、`app/command`（仲裁）（Decision-20261105-01、Decision-20261105-03，待上板验收）；`app/motor_bench`（3508/6020 台架，Decision-20261126-03，已从 profile 退役）、`app/chassis`（4 轮 + 4 舵电机组，Decision-20261128-01）、`app/power_meter`（电流计分电板，Decision-20261128-04） |
 | profile 与组合根 | `config/profiles/<兵种>_<角色>_<板>/`、`config/assembly/<profile>.cpp` | ✅ `bringup_dm_mc02`（F2，preset 默认）、`infantry_gimbal_dm_mc02`（云台节点：云台 + 遥控 + 链路，Decision-20261105-01）、`infantry_chassis_dm_mc02`（底盘节点：4 轮 + 4 舵电机组 + 裁判，Decision-20261126-04、20261128-01） |
 | 宿主测试 | `test/host/` | ✅ 由根工程引入（27 项全绿）；外设经 `platform_mock` 的替身 |
 | 框架使用指南 | `docs/ai/guide/框架使用指南.md` | 📄 F4（2026-11-01） |

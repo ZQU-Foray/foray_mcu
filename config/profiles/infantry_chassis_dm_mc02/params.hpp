@@ -3,6 +3,7 @@
 
 #include "actuator/power_outputs.hpp"
 #include "chassis/chassis.hpp"
+#include "power_meter/power_meter.hpp"
 #include "referee/referee.hpp"
 
 #include <array>
@@ -61,6 +62,12 @@ inline constexpr chassis::Chassis::Parameters CHASSIS{
     {3.69F, 3.69F, 3.69F, 3.69F, 2.0F, 2.0F, 2.0F, 2.0F},
     {30.0F, 30.0F, 30.0F, 30.0F, 30.0F, 30.0F, 30.0F, 30.0F},
     0.001F,
+};
+
+// 电流计分电板（USART1，115200）：每个轮用分电板的哪一路，0xFF = 未接。
+// 现在按 M1–M4 顺序占位；实际接线（目前 3508 在 M3）确定后只改这里。
+inline constexpr power_meter::PowerMeter::Parameters POWER_METER{
+    {0U, 1U, 2U, 3U},
 };
 
 inline constexpr actuator::PowerOutputs::Parameters POWER_OUTPUTS{true};

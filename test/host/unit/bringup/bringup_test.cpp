@@ -52,7 +52,7 @@ int main()
     assert(monitor.report().last_latency_us == 0x20U);
 
     // 清单列出全部 topic
-    assert(topics::ALL.size() == 20U);
+    assert(topics::ALL.size() == 21U);
     assert(topics::ALL[0] == &topics::bringup::heartbeat);
     assert(topics::ALL[4] == &topics::safety::stop);     // 安全门订阅的急停
     assert(topics::ALL[7] == &topics::pc_link::control); // 上位机链路

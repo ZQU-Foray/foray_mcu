@@ -14,6 +14,7 @@
 | `command.gimbal` | `command.hpp` | 仲裁 → `gimbal::Gimbal` |
 | `gimbal.state` | `gimbal.hpp` | `gimbal::Gimbal` → 仲裁（接管范围），底盘以后跟随云台也用 |
 | `referee.match`、`referee.self`、`referee.power`、`referee.ammo`、`referee.team`、`referee.field`、`referee.events`、`referee.link`、`referee.map_command` | `referee.hpp` | `referee::Referee`（裁判系统常规链路）→ 仲裁、以后的底盘/发射、诊断（Decision-20261126-01） |
+| `power.measurement` | `power.hpp` | `power_meter::PowerMeter`（电流计分电板）→ 底盘（功率限制）、诊断（Decision-20261128-04） |
 
 裁判系统的 9 个 topic 只发语义字段：原始帧（0x0301 118 B、0x0310 300 B）超过 `MAX_MESSAGE_SIZE`，留在能力的 `Snapshot` 里给调试器看。
 

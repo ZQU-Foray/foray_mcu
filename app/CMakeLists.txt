@@ -100,6 +100,17 @@ target_link_libraries(app_referee PUBLIC
     driver_protocol_referee
     utils_math)
 
+# app_power_meter：电流计分电板（USART1，115200）→ power.measurement；只读，不发。
+app_library(app_power_meter
+    power_meter/power_meter.cpp
+    power_meter/power_meter.hpp)
+target_link_libraries(app_power_meter PUBLIC
+    app_topics
+    middleware_topic
+    hal
+    hal_os
+    driver_protocol_power_meter)
+
 # app_command：仲裁。把操作输入（现在只有 SBUS 遥控）翻译成功能，发布 safety.stop 与 command.gimbal。
 # 绑定与功能映射在 Parameters 里，能力本身不认具体的拨杆。
 app_library(app_command

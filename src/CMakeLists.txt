@@ -186,6 +186,12 @@ framework_library(driver_protocol_referee
     driver/protocol/referee/referee_messages.hpp)
 target_link_libraries(driver_protocol_referee PRIVATE utils_crc)
 
+# 电流计分电板：AA 55 帧头、每路状态 + 电压/电流/功率、CRC-8。
+framework_library(driver_protocol_power_meter
+    driver/protocol/power_meter/power_meter_frame.cpp
+    driver/protocol/power_meter/power_meter_frame.hpp)
+target_link_libraries(driver_protocol_power_meter PRIVATE utils_crc)
+
 # CAN 总线的帧分发：一条总线唯一的接收方，按帧 ID 分给登记的驱动。
 framework_library(driver_can_bus
     driver/can_bus/can_bus.cpp

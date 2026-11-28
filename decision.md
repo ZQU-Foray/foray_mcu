@@ -3104,6 +3104,58 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
+## Decision-20261128-04（电流计分电板接入：UART 帧层与 power.measurement，Proposed）
+
+- **Date**：2026-11-28
+- **Status**：**Proposed**（帧层、能力、topic、宿主测试与固件构建完成；分电板改 V+I+P、通道映射与功率策略待定）
+- **影响范围**：新增 `src/driver/protocol/power_meter`、`app/power_meter`、`topics/power.hpp`；USART1 在 board/port 暴露；底盘 profile 增加 `power_meter` 能力与任务
+
+**Context**：
+
+- 电流计分电板走私有串口协议：115200 8N1、100 帧/s、`AA 55` 帧头、`flags`/`count`、每路状态 + int32 小端电压/电流/功率、CRC-8（poly 0x07、初值 0）。
+- 负责人指定用 USART1；实抓（2026-11-28）确认板子当前是 `flags=0x04`、`count=4`、25 B/帧，81 帧 CRC 全过，M3 接 3508（C620 待机约 1.22 W）。
+- 通道与轮的对应还没定；负责人明确“后期根据实际接线再定”，不能硬绑。
+- 底盘已经有 `Chassis::Limit`（功率钳位接口，默认 1e6 不限制），缺的是测量数据与 topic。
+
+**Decision**：
+
+1. **协议层** `src/driver/protocol/power_meter`：流式帧解析 + 解码，支持 `flags` 的 7 种组合与 `count` 1–8；按 `count`/`1+4×置位数` 算帧长；状态非 0 的通道标无效、不用哨兵值；CRC 不符或长度越界丢 1 字节重同步。复用 `utils_crc` 的 `crc8_calc`。
+2. **能力** `app/power_meter`：USART1 轮询（2 ms 任务），每帧发布 `topics::power::measurement`（4 个轮、`valid_mask`、总功率、`flags`、时间戳）。能力不认识分电板的通道号。
+3. **映射可配**：`PowerMeter::Parameters::channel_of_wheel`（0–7，`0xFF` = 未接）放 profile，按实际接线改，不改代码；初始化时拒绝越界与重复映射。现在按 M1–M4 身份占位。
+4. **注册新能力**：`app/` 白名单加入 `power_meter`，架构 v2 §5.4 与 `arch_check.py` 同步。
+5. **板子配置**：建议分电板改 `flags=0x07`（V+I+P）、`count=4`，57 B/帧 ≈ 5.7 kB/s，115200 下余量足够；本仓解析已支持。
+
+**Reason**：
+
+- 帧层放 `src/driver`、能力只做“读 UART + 映射 + 发布”，与裁判/云台的分层一致；底盘以后只订阅 topic，不碰串口。
+- 帧长按 `count`/`flags` 动态算，实抓已经证明 `count=4` 与文档的 8 通道默认不一致，写死长度会直接错。
+- 映射做成参数是负责人明确要求的；接线未定时先占位，换线只改 profile。
+
+**Alternatives / Rejected**：
+
+- **映射硬编码在驱动里**：接线未定，换线要改代码；否决。
+- **按文档的 8 通道/45 B 写死**：实抓是 4 通道/25 B；否决。
+- **放在 `app/chassis` 里直接读串口**：底盘能力会变成外设总线，且功率计独立于运动学；否决（沿用“外设各自能力、topic 汇合”）。
+- **只支持当前 0x04**：马上要改 0x07，且 flags 组合是协议的一部分；否决。
+
+**实现与验证（2026-11-28）**：
+
+- 帧层：`power_meter_frame.{hpp,cpp}`；测试覆盖文档两帧（CRC 0xE2 / 0x96）、实抓帧、0x07 V+I+P、半帧、噪声重同步、CRC 错恢复、粘包、非法长度。
+- 能力：`power_meter.{hpp,cpp}`；测试覆盖通道映射（M3 → 轮 0）、有效位、总功率、半帧、CRC 错、粘包；初始化拒绝重复/越界映射。
+- `ctest --preset host-tests` **111/111**；`format.py --check` 256 文件；`arch_check.py scan` 通过。
+- 固件 `build/arm-debug-chassis`：Flash **204300 B（19.48%）**；USART1 已在 board/port 暴露，2 ms 任务。
+- **上板（2026-11-28，sha `fd4611be…`）**：USART1 收到 2133 帧、rejected 0、`flags=0x04`、`count=4`、`valid_mask=0x0F`；M3 = **1.221 W**（映射到轮 2），与实抓一致。
+- **启动时的一次 UART 错误**：`error_event_count=1`、`restart_failure_count=1`，port 的 `receiving` 被置 0、接收停住（`received_byte_count=0`）。修复：`Uart::read` 在任务里发现 `receiving=false` 时重开接收（必要时先 `HAL_UART_AbortReceive`）；修复后连续 2000+ 帧无丢失。
+
+**待办**：
+
+- 分电板改 `flags=0x07`、`count=4`；确认后本仓不用改代码。
+- 确认 M1–M4 与四个轮的对应，改 `POWER_METER.channel_of_wheel`。
+- 功率控制策略：总功率/预算 → 力矩上限（写 `Chassis::Limit`）；裁判 `chassis_power_limit_w` 的 10 Hz 降额另做。
+- USART1 的物理座子/电平（TTL）确认。
+
+---
+
 ## 待登记
 
 - 分支保护的具体设置（组织规范 §6.1、§10，负责人在 GitHub 上操作后补记）。

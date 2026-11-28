@@ -59,7 +59,9 @@ inline constexpr bool SPI_ASYNC{true};
 inline constexpr hal::Uart UART_SBUS{0U};
 // USART10：115200 bps 8N1，收发都可用。
 inline constexpr hal::Uart UART_10{1U};
-inline constexpr std::uint8_t UART_COUNT{2U};
+// USART1：115200 bps 8N1，收发都可用（电流计分电板）。
+inline constexpr hal::Uart UART_METER{2U};
+inline constexpr std::uint8_t UART_COUNT{3U};
 
 // ---- 非易失存储（port/nvs.cpp）：H723 的最后一个 Flash 扇区，0x080E0000 起 128 KB ----
 // 存零偏-温度记录（estimate::BiasStore）。程序镜像长不进这个扇区，由 board/overlay.ld 的链接期断言保证。
