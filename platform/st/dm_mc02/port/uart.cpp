@@ -151,7 +151,23 @@ std::size_t Uart::read(std::uint8_t *data, std::size_t capacity) const noexcept
     {
         return 0U;
     }
-    return g_ports[index_].receive_queue.pop(data, capacity);
+    Port &port = g_ports[index_];
+    if (!port.receiving)
+    {
+        // 上一次出错后没恢复：在任务里重开接收（中断里不能阻塞等 DMA 停）
+        const Mapping &mapping = MAPPINGS[index_];
+        if (!start_receive(mapping) && mapping.handle->RxState != HAL_UART_STATE_READY)
+        {
+            (void)HAL_UART_AbortReceive(mapping.handle);
+            (void)start_receive(mapping);
+        }
+        if (!is_receiving(mapping))
+        {
+            return 0U;
+        }
+        port.receiving = true;
+    }
+    return port.receive_queue.pop(data, capacity);
 }
 
 Uart::WriteResult Uart::write(const std::uint8_t *data, std::size_t length) const noexcept
