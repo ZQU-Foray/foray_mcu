@@ -24,7 +24,8 @@ namespace
 constexpr device::DjiMotor::Config LOAD_CONFIG_M3508{
     {device::DjiMotor::Motor{nullptr, device::dji::M3508_268_17, params::M3508_ESC_ID, device::JointMechanics{}}}, 1U};
 constexpr device::DjiMotor::Config LOAD_CONFIG_GM6020{
-    {device::DjiMotor::Motor{nullptr, device::dji::GM6020_CURRENT, 1U, device::JointMechanics{}}}, 1U};
+    {device::DjiMotor::Motor{nullptr, device::dji::GM6020_CURRENT, params::GM6020_ESC_ID, device::JointMechanics{}}},
+    1U};
 static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(LOAD_CONFIG_M3508, 1000U)) <= 80U,
               "CAN1 在 1 kHz 下超载");
 static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(LOAD_CONFIG_GM6020, 1000U)) <= 80U,
@@ -57,6 +58,10 @@ device::DjiMotor g_dji_can_2{g_can_2, gm6020_motor()};
 constexpr std::array POWER_RAILS{board::POWER_24V_0, board::POWER_24V_1, board::POWER_5V};
 actuator::PowerOutputs g_power_outputs;
 motor_bench::MotorBench g_bench;
+// 台架录制的存储：128 KB，放 AXI SRAM（DTCM 放不下）；启动时不清零，台架只写自己录的部分
+constexpr std::size_t BENCH_CAPTURE_CAPACITY{4096U};
+__attribute__((section(".axi_bss"))) std::array<motor_bench::MotorBench::CaptureSample, BENCH_CAPTURE_CAPACITY>
+    g_bench_capture;
 referee::Referee g_referee{board::UART_10};
 
 void can_receive(hal::os::Microseconds)
@@ -98,7 +103,8 @@ bool boot_init(void)
            g_power_outputs.init(actuator::PowerOutputs::Config{
                POWER_RAILS.data(), POWER_RAILS.size(), hal::Gpio::Level::HIGH, params::POWER_OUTPUTS}) &&
            g_can_1.init() && g_can_2.init() && g_dji_can_1.init() && g_dji_can_2.init() &&
-           g_bench.init(motor_bench::MotorBench::Config{{&g_m3508, &g_gm6020}, params::BENCH}) &&
+           g_bench.init(motor_bench::MotorBench::Config{
+                   {&g_m3508, &g_gm6020}, params::BENCH, g_bench_capture.data(), g_bench_capture.size()}) &&
            g_referee.init(params::REFEREE) && g_runner.init();
 }
 

@@ -15,7 +15,10 @@ inline constexpr DjiMotor::Model M2006{DjiMotor::Profile::c610(), 36.0F, false};
 /** M3508 + C620：19.2:1，Kt 0.3 N·m/A（输出轴），电流满量程 20 A，位置从第一帧起算。 */
 inline constexpr DjiMotor::Model M3508{DjiMotor::Profile::c620(), 19.2F, false};
 
-/** M3508 换 268:17（转子直连，原 19.2 已换）：输出轴 Kt 0.2463 N·m/A、最大 4.93 N·m，位置从第一帧起算。 */
+/**
+ * M3508 换 268:17（转子直连，原 19.2 已换）：输出轴 Kt 0.2463 N·m/A（手册 V1.2 额定 2.46 N·m / 10 A），
+ * 电气满量程 4.93 N·m；机械连续额定 2.46 N·m、堵转 3.69 N·m，台架与底盘按机械值限幅。位置从第一帧起算。
+ */
 inline constexpr DjiMotor::Model M3508_268_17{DjiMotor::Profile::c620_268_17(), 268.0F / 17.0F, false};
 
 /** GM6020 电流模式：直驱，Kt 0.741 N·m/A，电流满量程 3 A，位置上电即绝对。 */

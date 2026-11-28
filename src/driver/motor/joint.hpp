@@ -55,6 +55,7 @@ struct JointCommand final
 /**
  * 关节与电机输出轴之间的机构。电机输出轴转 gear_ratio rad，关节转 1 rad；zero_offset_rad 是关节零点处的电机位置。
  * q = direction × (p − zero_offset) / gear_ratio；关节力矩 = direction × 电机力矩 × gear_ratio（按理想传动）。
+ * maximum_torque_newton_meter 是机构侧（减速箱/传动）的机械上限：关节的可用上限取它与电机电气能力的较小者。
  */
 struct JointMechanics final
 {
@@ -62,6 +63,7 @@ struct JointMechanics final
     float gear_ratio{1.0F};
     float zero_offset_rad{0.0F};
     hal::os::Microseconds command_timeout_us{3000U}; // 1 kHz 控制约 3 个周期；慢的控制环要放宽
+    float maximum_torque_newton_meter{0.0F}; // 关节侧机械上限（N·m）；0 = 不加限制，只用电机的电气能力
 };
 
 class JointLink;
@@ -92,7 +94,7 @@ class Joint final
     /** 撤销出力请求并清掉指令。 */
     void disable() noexcept;
 
-    /** 力矩指令（关节 N·m）。没有请求出力、非有限值时返回 false；非有限值同时清掉指令。超出能力由驱动钳位。 */
+    /** 力矩指令（关节 N·m）。没有请求出力、非有限值时返回 false；非有限值同时清掉指令。超出关节最大力矩（电气与机械取小）时钳位。 */
     [[nodiscard]] bool set_torque(float newton_meter) noexcept;
 
     /** 阻抗指令（关节单位）。型号不支持、没有请求出力、非有限值或刚度阻尼为负时返回 false。 */
@@ -107,7 +109,7 @@ class Joint final
         return bound_ && (modes_ & mode_bit(mode)) != 0U;
     }
 
-    /** 关节侧的最大力矩（电机能力 × 外接传动比）；没接驱动时为 0。 */
+    /** 关节侧的最大力矩：电机电气能力 × 外接传动比，再与 JointMechanics 的机械上限取小；没接驱动时为 0。 */
     [[nodiscard]] float maximum_torque_newton_meter() const noexcept
     {
         return bound_ ? maximum_torque_newton_meter_ : 0.0F;

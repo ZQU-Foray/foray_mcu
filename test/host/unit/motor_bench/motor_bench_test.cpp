@@ -38,10 +38,14 @@ void reset()
 MotorBench::Parameters parameters()
 {
     MotorBench::Parameters value{};
-    value.speed = {0.5F, 0.0F, 0.0F, 1.0F, 2.0F};     // 纯 P，判符号与量级
-    value.position = {8.0F, 0.0F, 0.0F, 0.0F, 10.0F}; // 纯 P；D 在台架上再开
-    value.maximum_torque_newton_meter = 2.0F;
-    value.maximum_speed_rad_per_second = 30.0F;
+    value.speed[0] = {0.5F, 0.0F, 0.0F, 1.0F, 2.0F}; // 纯 P，判符号与量级
+    value.speed[1] = {0.5F, 0.0F, 0.0F, 1.0F, 2.0F};
+    value.position[0] = {8.0F, 0.0F, 0.0F, 0.0F, 10.0F}; // 纯 P；D 在台架上再开
+    value.position[1] = {8.0F, 0.0F, 0.0F, 0.0F, 10.0F};
+    value.maximum_torque_newton_meter[0] = 2.0F;
+    value.maximum_torque_newton_meter[1] = 2.0F;
+    value.maximum_speed_rad_per_second[0] = 30.0F;
+    value.maximum_speed_rad_per_second[1] = 30.0F;
     value.default_dt_seconds = 0.001F;
     return value;
 }
@@ -122,7 +126,7 @@ struct Rig
     [[nodiscard]] bool start()
     {
         return bus_m3508.init() && bus_gm6020.init() && driver_m3508.init() && driver_gm6020.init() &&
-               bench.init(MotorBench::Config{{&joints[0], &joints[1]}, parameters()});
+               bench.init(MotorBench::Config{{&joints[0], &joints[1]}, parameters(), capture.data(), capture.size()});
     }
 
     void feedback_m3508(std::uint16_t angle, std::int16_t rpm)
@@ -161,6 +165,7 @@ struct Rig
     DjiMotor driver_m3508;
     DjiMotor driver_gm6020;
     MotorBench bench;
+    std::array<MotorBench::CaptureSample, 8U> capture{};
     std::uint32_t sequence{0U};
 };
 
@@ -280,12 +285,12 @@ void test_tuning()
     assert(rig.start());
 
     MotorBench::Parameters value = parameters();
-    value.speed.kp = 0.25F;
+    value.speed[0].kp = 0.25F;
     assert(rig.bench.request_tuning(value));
     assert(rig.bench.tuning().applied_sequence == rig.bench.tuning().sequence);
     assert(rig.bench.tuning().rejected_count == 0U);
 
-    value.speed.kp = -1.0F;
+    value.speed[0].kp = -1.0F;
     assert(!rig.bench.request_tuning(value));
     assert(rig.bench.tuning().applied_sequence == rig.bench.tuning().sequence);
     assert(rig.bench.tuning().rejected_count == 1U);
@@ -311,6 +316,49 @@ void test_disable()
     assert(rig.bench.report().axes[0].output_newton_meter == 0.0F);
 }
 
+void test_capture()
+{
+    reset();
+    Rig rig;
+    assert(rig.start());
+    rig.feedback_m3508(0U, 0);
+    rig.feedback_gm6020(0U, 60); // 1 rpm = 0.1047 rad/s → 6.283 rad/s
+    rig.cycle();
+    rig.command(1U, MotorBench::Mode::TORQUE, 0.0F, MotorBench::Mode::SPEED, 2.0F);
+    rig.cycle();
+
+    // 轴 1、1 kHz 录 5 条
+    rig.bench.capture().axis = 1U;
+    rig.bench.capture().stride = 1U;
+    rig.bench.request_capture(5U);
+    for (int cycle = 0; cycle < 8; ++cycle)
+    {
+        rig.cycle();
+    }
+    assert(rig.bench.capture().sequence == 1U);
+    assert(rig.bench.capture().count == 5U && rig.bench.capture().target == 5U);
+    assert(rig.bench.capture().stats.count == 5U);
+    assert(near(rig.bench.capture().stats.velocity_mean, 6.2832F, 1e-3F));
+    assert(near(rig.bench.capture().stats.velocity_std, 0.0F, 1e-3F));
+    for (std::uint32_t index = 0U; index < 5U; ++index)
+    {
+        const MotorBench::CaptureSample &sample = rig.capture[index];
+        assert(sample.mode == 1U && near(sample.target, 2.0F, 1e-5F) && sample.temperature_celsius == 30.0F);
+    }
+    assert(rig.capture[1].time_us - rig.capture[0].time_us == 1000U); // 一拍 1 ms
+
+    // 超过容量时钳到 8 条；stride 2 时间隔 2 ms
+    rig.bench.capture().stride = 2U;
+    rig.bench.request_capture(100U);
+    for (int cycle = 0; cycle < 20; ++cycle)
+    {
+        rig.cycle();
+    }
+    assert(rig.bench.capture().sequence == 2U);
+    assert(rig.bench.capture().count == 8U && rig.bench.capture().target == 8U);
+    assert(rig.capture[1].time_us - rig.capture[0].time_us == 2000U);
+}
+
 } // namespace
 
 int main()
@@ -323,5 +371,6 @@ int main()
     test_feedback_invalid();
     test_tuning();
     test_disable();
+    test_capture();
     return 0;
 }

@@ -153,7 +153,9 @@
 > 目标：先完成 3508 与 6020 的驱动、方向、零点与闭环验证，再开始云台/底盘业务划分。台架是底盘节点的第一段，不影响云台节点 `infantry_gimbal_dm_mc02`。
 
 - [x] 能力与 profile（`feat/motor-bench`）：`app/motor_bench`（两轴力矩/转速/位置；EmberProbe 写 `command_`/`tuning_`、读 `report_`）、`infantry_chassis_dm_mc02`（`CAPABILITIES=actuator motor_bench referee`，`DRIVERS=motor_dji`；M3508 在 CAN1、GM6020 在 CAN2，1 kHz）、宿主测试 `motor_bench`；ctest 107/107，Debug 固件 190760 B Flash（含裁判系统）
-- [ ] 上板：3508（C620，ID 1）力矩/转速方向与阶跃；6020（电流模式，ID 2）位置/转速；温度、电流、失联；清单与记录见 [docs/ai/decisions/2026-11-26-电机台架/](docs/ai/decisions/2026-11-26-电机台架/README.md)
+- [x] 上板（3508，C620，ID 2）：转速方向与量级、转速环扫速 0.2–20 rad/s 整定、失联/温度/总线统计；力矩上限按厂家手册收紧到 2.46/3.69 N·m（Decision-20261127-01）；记录见 [docs/ai/decisions/2026-11-26-电机台架/](docs/ai/decisions/2026-11-26-电机台架/README.md) §6
+- [x] 上板（6020，电流模式，CAN2 / ID 2 / 0x206）：转速环扫速 0.5–20 rad/s（2 rad/s 以上均值误差 ≤0.3%）、0→5 阶跃、位置环 ±0.5 rad 与 180° 阶跃（稳态误差 <0.001 rad、无超调）；决定不加低通（2026-11-27）；记录见台架记录 §6
+- [x] 录制缓冲（2026-11-27）：`MotorBench::Capture` 4096 条（1 kHz 4 s，AXI SRAM），宿主测试覆盖；待上板补速度/位置阶跃波形
 - [ ] 台架通过后再做云台/底盘业务划分与板间 CAN（云台决策、底盘执行）
 
 #### 上位机链路 RoboLink v0.2（负责人 2026-11-02 提出、2026-11-03 指示开始，Decision-20261103-01）

@@ -62,6 +62,51 @@ void test_binding()
     assert(!joint.available()); // 驱动还没就绪
 }
 
+void test_mechanical_limit()
+{
+    mock::reset();
+    Joint joint;
+    JointMechanics mechanics{};
+    mechanics.gear_ratio = 2.0F;
+    mechanics.maximum_torque_newton_meter = 15.0F; // 电气 10 × 2 = 20，机械 15
+    assert(JointLink::bind(joint, binding(JointLink::TORQUE_ONLY, mechanics)));
+    assert(near(joint.maximum_torque_newton_meter(), 15.0F));
+
+    JointLink::set_available(joint, true);
+    assert(joint.enable());
+    assert(joint.set_torque(30.0F)); // 超机械上限：钳到 15，电机侧 7.5
+    JointCommand command = JointLink::command(joint, 0U);
+    assert(near(command.torque_newton_meter, 7.5F));
+    assert(joint.set_torque(-30.0F));
+    command = JointLink::command(joint, 0U);
+    assert(near(command.torque_newton_meter, -7.5F));
+    assert(joint.set_torque(5.0F)); // 限内不变
+    command = JointLink::command(joint, 0U);
+    assert(near(command.torque_newton_meter, 2.5F));
+
+    // 机械上限 0 = 不额外限制；大于电气能力时取电气
+    Joint joint_electrical;
+    JointMechanics unlimited{};
+    unlimited.gear_ratio = 2.0F;
+    assert(JointLink::bind(joint_electrical, binding(JointLink::TORQUE_ONLY, unlimited)));
+    assert(near(joint_electrical.maximum_torque_newton_meter(), 20.0F));
+    Joint joint_high;
+    JointMechanics high{};
+    high.gear_ratio = 2.0F;
+    high.maximum_torque_newton_meter = 25.0F;
+    assert(JointLink::bind(joint_high, binding(JointLink::TORQUE_ONLY, high)));
+    assert(near(joint_high.maximum_torque_newton_meter(), 20.0F));
+
+    // 非法机械上限：拒绝绑定
+    Joint joint_bad;
+    JointMechanics negative{};
+    negative.maximum_torque_newton_meter = -1.0F;
+    assert(!JointLink::bind(joint_bad, binding(JointLink::TORQUE_ONLY, negative)));
+    JointMechanics nan{};
+    nan.maximum_torque_newton_meter = std::numeric_limits<float>::quiet_NaN();
+    assert(!JointLink::bind(joint_bad, binding(JointLink::TORQUE_ONLY, nan)));
+}
+
 void test_transform()
 {
     mock::reset();
@@ -182,6 +227,7 @@ void test_inhibit_and_groups()
 int main()
 {
     test_binding();
+    test_mechanical_limit();
     test_transform();
     test_gating_and_timeout();
     test_inhibit_and_groups();

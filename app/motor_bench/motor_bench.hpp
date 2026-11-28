@@ -24,7 +24,8 @@ namespace motor_bench
  * 每个轴三种模式：
  * - TORQUE：目标力矩（N·m）直通，按最大力矩钳位；
  * - SPEED：转速环（rad/s → N·m），目标按最大转速钳位；
- * - POSITION：角度环（rad → rad/s）串转速环，角度目标不钳位（车轮/测试轴没有机械限位）。
+ * - POSITION：角度环（rad → rad/s）串转速环，角度目标不钳位（车轮/测试轴没有机械限位）；
+ * - 调试接口：每拍往 `CaptureSample` 录一条（调试器写 `Capture::axis/stride/request` 开始录），在线调参块 `Tuning`。
  *
  * 失败与降级：未使能、反馈无效/离线、关节不可用、PID 拒绝计算、下发失败时该轴输出 0 并复位该轴 PID，
  * 原因写在 report_ 的 status 里。非有限的目标或非法模式整条指令被拒，台架立即回不使能。
@@ -63,13 +64,13 @@ class MotorBench final
         float output_limit;
     };
 
-    /** 台架参数；全部 32 位量，EmberProbe 可在线改。 */
+    /** 台架参数；全部 32 位量，EmberProbe 可在线改。每轴一组：两轴的电机、传动和负载不同。 */
     struct Parameters
     {
-        Gains speed;    // rad/s → N·m
-        Gains position; // rad → rad/s
-        float maximum_torque_newton_meter;
-        float maximum_speed_rad_per_second;
+        std::array<Gains, AXIS_COUNT> speed;    // rad/s → N·m
+        std::array<Gains, AXIS_COUNT> position; // rad → rad/s
+        std::array<float, AXIS_COUNT> maximum_torque_newton_meter;
+        std::array<float, AXIS_COUNT> maximum_speed_rad_per_second;
         float default_dt_seconds;
     };
 
@@ -114,10 +115,50 @@ class MotorBench final
         std::array<AxisReport, AXIS_COUNT> axes{};
     };
 
+    /** 调试接口的录制：一拍一条，字段只给电脑上的工具看，全是 32 位。 */
+    struct CaptureSample
+    {
+        hal::os::Microseconds time_us; // 这一拍的 now
+        std::uint32_t mode;            // 这一轴的模式（Mode 的数值）
+        float target;                  // 这一轴的目标
+        float position_rad;
+        float velocity_rad_per_second;
+        float output_newton_meter; // 这一拍下发的力矩
+        float feedback_torque_newton_meter;
+        float temperature_celsius;
+    };
+
+    /** 一次录制完成后的统计；录满时台架自己算好，扫速时只读这几个 float，不用搬整段缓冲。 */
+    struct CaptureStats
+    {
+        float velocity_mean{0.0F};
+        float velocity_std{0.0F};
+        float velocity_min{0.0F};
+        float velocity_max{0.0F};
+        float output_mean{0.0F};
+        float position_min{0.0F};
+        float position_max{0.0F};
+        std::uint32_t count{0U};
+    };
+
+    /** 调试器写：先填 `axis`、`stride`，再把 `request` 写成要录的条数；录满后 `count == target`，`stats` 就绪。 */
+    struct Capture
+    {
+        volatile std::uint32_t request{0U}; // 调试器写；台架开始录时清零
+        std::uint32_t count{0U};            // 这一次已录的条数
+        std::uint32_t target{0U};           // 这一次要录的条数（不超过容量）
+        std::uint32_t sequence{0U};         // 每开始一次加 1，工具据此认出新的一份
+        std::uint32_t axis{0U};             // 录哪一轴（0/1）
+        std::uint32_t stride{1U};           // 每 stride 拍录一条；1 = 1 kHz
+        CaptureStats stats{};
+    };
+
     struct Config
     {
         std::array<device::Joint *, AXIS_COUNT> joints{};
         Parameters parameters{};
+        CaptureSample *capture_buffer{nullptr}; // 录制缓冲；nullptr 或容量 0 表示不录
+        std::size_t capture_capacity{0U};       // 缓冲能放多少条
     };
 
     [[nodiscard]] bool init(const Config &config) noexcept;
@@ -130,6 +171,19 @@ class MotorBench final
 
     /** 测试用：直接换参数（调试器走 tuning_ + sequence）。 */
     [[nodiscard]] bool request_tuning(const Parameters &parameters) noexcept;
+
+    /** 测试用：请求录 count 条（板上是调试器直接写 `capture().request`）。没有存储时无效。 */
+    void request_capture(std::uint32_t count) noexcept;
+
+    [[nodiscard]] Capture &capture() noexcept
+    {
+        return capture_;
+    }
+
+    [[nodiscard]] const Capture &capture() const noexcept
+    {
+        return capture_;
+    }
 
     [[nodiscard]] const Report &report() const noexcept
     {
@@ -155,12 +209,14 @@ class MotorBench final
 
     [[nodiscard]] bool parameters_valid(const Parameters &parameters) const noexcept;
     [[nodiscard]] bool command_valid(const Command &command) const noexcept;
-    [[nodiscard]] control::PID::Config pid_config(const Gains &gains, const Parameters &parameters) const noexcept;
+    [[nodiscard]] control::PID::Config pid_config(const Gains &gains, float default_dt) const noexcept;
     [[nodiscard]] bool init_pids(const Parameters &parameters) noexcept;
     [[nodiscard]] bool retune_pids(const Parameters &parameters) noexcept;
     [[nodiscard]] bool apply_tuning() noexcept;
     void disable_axes() noexcept;
     [[nodiscard]] float axis_output(std::size_t index, Mode mode, float target, float dt) noexcept;
+    void record() noexcept;
+    void compute_stats() noexcept;
 
     std::array<device::Joint *, AXIS_COUNT> joints_{};
     Parameters parameters_{};
@@ -168,6 +224,10 @@ class MotorBench final
     Command applied_{};
     Tuning tuning_{};
     Report report_{};
+    Capture capture_{};
+    CaptureSample *capture_buffer_{nullptr};
+    std::size_t capture_capacity_{0U};
+    std::uint32_t capture_divider_{0U};
     std::array<control::PID, AXIS_COUNT> speed_pid_{};
     std::array<control::PID, AXIS_COUNT> position_pid_{};
     std::array<AxisState, AXIS_COUNT> axes_{};

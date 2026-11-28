@@ -55,7 +55,11 @@ class DjiMotor final
         {
             return {protocol::DjiEsc::c620(), 20.0F, 0.3F, true};
         }
-        /** M3508 换 268:17 减速箱（转子直连，原 19.2 已换）：输出轴 Kt = 0.3 × (268/17) / 19.2。 */
+        /**
+         * M3508 换 268:17 减速箱（转子直连，原 19.2 已换）：输出轴 Kt = 0.3 × (268/17) / 19.2 = 0.2463 N·m/A，
+         * 与厂家手册 V1.2 的额定点一致（2.46 N·m / 10 A）。满量程 20 A 对应的 4.93 N·m 是电气外推；
+         * 机械侧连续额定 2.46 N·m、堵转 3.69 N·m（15 A），应用层限幅不要超过机械能力。
+         */
         [[nodiscard]] static constexpr Profile c620_268_17() noexcept
         {
             return {protocol::DjiEsc::c620(), 20.0F, 0.3F * 268.0F / (17.0F * 19.2F), true};

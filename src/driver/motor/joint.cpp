@@ -55,6 +55,17 @@ bool Joint::set_torque(float newton_meter) noexcept
     {
         return false;
     }
+    if (maximum_torque_newton_meter_ > 0.0F)
+    {
+        if (newton_meter > maximum_torque_newton_meter_)
+        {
+            newton_meter = maximum_torque_newton_meter_;
+        }
+        else if (newton_meter < -maximum_torque_newton_meter_)
+        {
+            newton_meter = -maximum_torque_newton_meter_;
+        }
+    }
     command_ = JointCommand{};
     command_.torque_newton_meter = newton_meter;
     command_stamp_us_ = hal::os::now_us();
@@ -109,6 +120,7 @@ bool JointLink::bind(Joint &joint, const Binding &binding) noexcept
     const JointMechanics &mechanics = binding.mechanics;
     if (joint.bound_ || (mechanics.direction != 1 && mechanics.direction != -1) || !finite(mechanics.gear_ratio) ||
         mechanics.gear_ratio <= 0.0F || !finite(mechanics.zero_offset_rad) ||
+        !finite(mechanics.maximum_torque_newton_meter) || mechanics.maximum_torque_newton_meter < 0.0F ||
         (binding.modes & Joint::mode_bit(JointMode::TORQUE)) == 0U ||
         !finite(binding.motor_maximum_torque_newton_meter) || binding.motor_maximum_torque_newton_meter < 0.0F)
     {
@@ -116,7 +128,11 @@ bool JointLink::bind(Joint &joint, const Binding &binding) noexcept
     }
     joint.mechanics_ = mechanics;
     joint.modes_ = binding.modes;
-    joint.maximum_torque_newton_meter_ = binding.motor_maximum_torque_newton_meter * mechanics.gear_ratio;
+    const float electrical_maximum = binding.motor_maximum_torque_newton_meter * mechanics.gear_ratio;
+    joint.maximum_torque_newton_meter_ =
+        (mechanics.maximum_torque_newton_meter > 0.0F && mechanics.maximum_torque_newton_meter < electrical_maximum)
+            ? mechanics.maximum_torque_newton_meter
+            : electrical_maximum;
     joint.state_ = JointState{};
     joint.state_.position_absolute = binding.position_absolute;
     joint.state_.has_temperature = binding.has_temperature;
