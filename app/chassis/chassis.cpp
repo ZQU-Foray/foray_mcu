@@ -53,6 +53,8 @@ bool Chassis::init(const Config &config) noexcept
     applied_ = Command{};
     tuning_ = Tuning{};
     tuning_.parameters = config.parameters;
+    limit_ = Limit{};
+    torque_limit_newton_meter_ = limit_.torque_limit_newton_meter;
     report_ = Report{};
     axes_ = {};
     applied_sequence_ = 0U;
@@ -76,6 +78,8 @@ void Chassis::step(const hal::os::Microseconds now) noexcept
     last_step_us_ = now;
 
     (void)apply_tuning();
+    (void)apply_limit();
+    report_.torque_limit_newton_meter = torque_limit_newton_meter_;
 
     if (command_.sequence != applied_sequence_)
     {
@@ -180,6 +184,13 @@ bool Chassis::request_tuning(const Parameters &parameters) noexcept
     tuning_.parameters = parameters;
     ++tuning_.sequence;
     return apply_tuning();
+}
+
+bool Chassis::request_limit(const float torque_limit_newton_meter) noexcept
+{
+    limit_.torque_limit_newton_meter = torque_limit_newton_meter;
+    ++limit_.sequence;
+    return apply_limit();
 }
 
 bool Chassis::parameters_valid(const Parameters &parameters) const noexcept
@@ -297,6 +308,24 @@ bool Chassis::apply_tuning() noexcept
     return true;
 }
 
+bool Chassis::apply_limit() noexcept
+{
+    if (limit_.sequence == limit_.applied_sequence)
+    {
+        return true;
+    }
+    const std::uint32_t sequence = limit_.sequence;
+    limit_.applied_sequence = sequence;
+    const float value = limit_.torque_limit_newton_meter;
+    if (!std::isfinite(value) || value <= 0.0F)
+    {
+        ++limit_.rejected_count;
+        return false;
+    }
+    torque_limit_newton_meter_ = value;
+    return true;
+}
+
 void Chassis::disable_joints() noexcept
 {
     for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
@@ -311,7 +340,8 @@ float Chassis::axis_output(const std::size_t index, const Mode mode, const float
 {
     const device::JointState &state = joint_at(index)->state();
     const float maximum_speed = parameters_.maximum_speed_rad_per_second[index];
-    const float maximum_torque = parameters_.maximum_torque_newton_meter[index];
+    // 每关节的力矩上限取机械/参数上限与功率钳位的较小者
+    const float maximum_torque = std::fmin(parameters_.maximum_torque_newton_meter[index], torque_limit_newton_meter_);
     float output = 0.0F;
     switch (mode)
     {
@@ -319,14 +349,23 @@ float Chassis::axis_output(const std::size_t index, const Mode mode, const float
         output = target;
         break;
     case Mode::SPEED:
+    {
+        const float integral_before = speed_pid_[index].get_integral_error();
         if (!speed_pid_[index].calculate_loop(
                 state.velocity_rad_per_second, math::limit(target, -maximum_speed, maximum_speed), dt))
         {
             report_.axes[index].status = AxisStatus::LOOP_FAILED;
             return 0.0F;
         }
-        output = speed_pid_[index].get_out();
+        const float raw = speed_pid_[index].get_out();
+        output = math::limit(raw, -maximum_torque, maximum_torque);
+        if (output != raw)
+        {
+            // 被钳位削掉时回退这一拍的积分，避免积分饱和
+            (void)speed_pid_[index].set_integral_error(integral_before);
+        }
         break;
+    }
     case Mode::POSITION:
     {
         if (!position_pid_[index].calculate_loop(state.position_rad, target, dt))
@@ -335,12 +374,18 @@ float Chassis::axis_output(const std::size_t index, const Mode mode, const float
             return 0.0F;
         }
         const float speed_target = math::limit(position_pid_[index].get_out(), -maximum_speed, maximum_speed);
+        const float integral_before = speed_pid_[index].get_integral_error();
         if (!speed_pid_[index].calculate_loop(state.velocity_rad_per_second, speed_target, dt))
         {
             report_.axes[index].status = AxisStatus::LOOP_FAILED;
             return 0.0F;
         }
-        output = speed_pid_[index].get_out();
+        const float raw = speed_pid_[index].get_out();
+        output = math::limit(raw, -maximum_torque, maximum_torque);
+        if (output != raw)
+        {
+            (void)speed_pid_[index].set_integral_error(integral_before);
+        }
         break;
     }
     default:

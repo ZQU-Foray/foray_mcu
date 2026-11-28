@@ -3056,6 +3056,54 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
+## Decision-20261128-03（底盘功率钳位接口与速度环抗饱和，Proposed）
+
+- **Date**：2026-11-28
+- **Status**：**Proposed**（接口、抗饱和与宿主测试完成；电流计与功率模型待接）
+- **影响范围**：`app/chassis` 增加 `Limit` 块、动态力矩上限与速度环积分回退；不改接口之外的代码
+
+**Context**：
+
+- 底盘最终要做“功率计 + 力控 + 功率控制”：力矩必须在“速度环输出 → `Joint::set_torque()`”之间被限幅，不能另起任务经 topic 发力矩（多一拍、带调度抖动）。
+- 当前只有 `Parameters::maximum_torque_newton_meter` 这个**静态**上限；功率预算是运行期变化的，需要每拍/低频可改的动态上限。
+- 限幅一咬住，速度环 PID 的积分会继续累积；放开限幅时会冲出去（积分饱和），所以限幅和抗饱和必须一起做。
+- 电流计的型号/协议还没定；这一版先把“钳位通道”做出来，默认给一个很大的值（不限制），行为与现在一致。
+
+**Decision**：
+
+1. **`Chassis::Limit` 块**：`sequence`、`applied_sequence`、`rejected_count`、`torque_limit_newton_meter`（默认 `1e6`）。改完把 `sequence` 加 1，下一拍生效；非有限或 <= 0 整块拒绝，旧值继续用。
+2. **钳位位置**：每个关节的可用上限 = `min(Parameters::maximum_torque_newton_meter, Limit::torque_limit_newton_meter)`；TORQUE / SPEED / POSITION 三种模式都钳，最后 `set_torque()` 拿到的就是钳过的值。
+3. **抗饱和**：速度环计算前记下积分；输出被钳位削掉时，把积分回退到这一拍之前的值（与云台 `AxisLoop::apply()` 的做法一致）。位置环输出到速度目标的限幅保持原样。
+4. **观测**：`Report::torque_limit_newton_meter` 给这一拍实际生效的上限，`Limit::rejected_count` 记无效写入。
+
+**Reason**：
+
+- 先把通道和抗饱和做好，功率模块以后只改“上限来源”，不用再动控制链；默认 1e6 保证现在行为不变。
+- 动态上限放在 `Chassis` 内、同一拍执行，满足“1 kHz 钳位在电机任务里”的约束；功率计/链路仍然是独立能力，经 topic 提供数据。
+- 积分回退用 PID 现成的 `get_integral_error()` / `set_integral_error()`，不新增控制律代码。
+
+**Alternatives / Rejected**：
+
+- **做成独立 `app/power` 能力经 topic 下发限幅**：多一拍、调度抖动，违反“1 kHz 钳位在电机任务里”；否决（功率策略仍可独立，钳位留在 chassis）。
+- **只加静态参数**：功率预算运行期变化，改参数要整块 `Tuning`，还会把在线调参和功率限幅混在一起；否决。
+- **现在就做每关节独立限幅数组**：电流计/功率分配还没定，全局一个值够用；等功率模块确定“按轮分配”再扩，避免先拍一个用不上的接口。
+- **不加抗饱和**：放开限幅时会冲（积分饱和），等于给后面的功率控制埋雷；否决。
+
+**实现与验证（2026-11-28）**：
+
+- `app/chassis/chassis.{hpp,cpp}`：`Limit`、`request_limit()`、`apply_limit()`、`axis_output()` 的动态上限与积分回退、`Report::torque_limit_newton_meter`。
+- 宿主测试 `test_chassis` 新增：0.5 N·m 钳位（CAN 计数 1663）、无效限幅拒绝、抗饱和（限幅 0.05 跑 200 拍后放开，输出回到 ≈0.5 而不是积分饱和的 0.8）。
+- `ctest --preset host-tests` **109/109**；`format.py --check` 249 文件；`arch_check.py scan` 通过。
+- 固件 `build/arm-debug-chassis`：Flash **196904 B（18.78%）**。
+
+**待办**：
+
+- 电流计接入后由功率模块写 `Limit`（全局或按轮）；确认采样率与 1 kHz 钳位的配合。
+- 若功率预算要按轮分配，把 `Limit` 扩成每关节数组（接口变更前先登记）。
+- 力控语义、低速摩擦前馈、Kt 个体标定仍按原计划，不在本步。
+
+---
+
 ## 待登记
 
 - 分支保护的具体设置（组织规范 §6.1、§10，负责人在 GitHub 上操作后补记）。

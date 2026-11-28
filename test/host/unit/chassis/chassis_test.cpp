@@ -58,7 +58,15 @@ Chassis::Parameters parameters()
     return value;
 }
 
-bool near(float actual, float expected, float tolerance)
+Chassis::Parameters parameters_with_integral()
+{
+    Chassis::Parameters value = parameters();
+    value.speed[0].ki = 2.5F;
+    value.speed[0].integral_limit = 0.3F;
+    return value;
+}
+
+bool near(float actual, float expected, float tolerance = 1.0e-5F)
 {
     return std::fabs(actual - expected) <= tolerance;
 }
@@ -437,6 +445,78 @@ void test_per_joint_gains()
     assert(near(wheel / steer, 0.5F / 0.03F, 0.5F));
 }
 
+void test_torque_limit()
+{
+    reset();
+    Rig rig;
+    assert(rig.start());
+    rig.feedback_all();
+    rig.cycle();
+
+    assert(rig.chassis.request_limit(0.5F));
+    rig.torque(1U, 1.0F, 1.0F);
+    rig.cycle();
+    assert(near(rig.chassis.report().axes[0].output_newton_meter, 0.5F));
+    assert(near(rig.chassis.report().axes[4].output_newton_meter, 0.5F));
+    assert(near(rig.chassis.report().torque_limit_newton_meter, 0.5F));
+
+    const SentFrames frames = take_sent();
+    assert(frames.has_wheels && frames.has_steers);
+    // 0.5 N·m 轮：0.5 / 0.2463 = 2.03 A → 2.03 / 20 × 16384 = 1663
+    assert(std::abs(static_cast<int>(slot_of(frames.wheels, 0U)) - 1663) <= 1);
+}
+
+void test_limit_invalid()
+{
+    reset();
+    Rig rig;
+    assert(rig.start());
+    assert(!rig.chassis.request_limit(0.0F));
+    assert(!rig.chassis.request_limit(std::numeric_limits<float>::quiet_NaN()));
+    assert(rig.chassis.limit().rejected_count == 2U);
+
+    rig.feedback_all();
+    rig.cycle();
+    rig.torque(1U, 1.0F, 1.0F);
+    rig.cycle();
+    // 无效限幅整块拒绝，内部仍是默认的 1e6：1 N·m 不被钳
+    assert(near(rig.chassis.report().axes[0].output_newton_meter, 1.0F));
+    assert(near(rig.chassis.report().torque_limit_newton_meter, 1.0e6F));
+}
+
+void test_antiwindup()
+{
+    reset();
+    Rig rig;
+    assert(rig.start());
+    rig.feedback_all();
+    rig.cycle();
+
+    assert(rig.chassis.request_tuning(parameters_with_integral()));
+    assert(rig.chassis.request_limit(0.05F));
+
+    std::array<std::uint32_t, JOINT_COUNT> modes{};
+    std::array<float, JOINT_COUNT> targets{};
+    modes.fill(static_cast<std::uint32_t>(Chassis::Mode::TORQUE));
+    modes[0] = static_cast<std::uint32_t>(Chassis::Mode::SPEED);
+    targets[0] = 1.0F;
+    rig.command(1U, modes, targets);
+
+    for (int cycle = 0; cycle < 200; ++cycle)
+    {
+        rig.feedback_wheel(0U, 0U, 0); // 保持在线：驱动约 100 ms 没有反馈就判离线
+        rig.cycle();
+    }
+    assert(near(rig.chassis.report().axes[0].output_newton_meter, 0.05F, 1.0e-4F));
+
+    // 放开限幅：积分被回退过，输出应回到 kp × 误差 ≈ 0.5，而不是积分饱和后的 0.8
+    assert(rig.chassis.request_limit(10.0F));
+    rig.feedback_wheel(0U, 0U, 0);
+    rig.cycle();
+    const float released = rig.chassis.report().axes[0].output_newton_meter;
+    assert(released > 0.45F && released < 0.55F);
+}
+
 void test_disable()
 {
     reset();
@@ -473,6 +553,9 @@ int main()
     test_feedback_invalid();
     test_tuning();
     test_per_joint_gains();
+    test_torque_limit();
+    test_limit_invalid();
+    test_antiwindup();
     test_disable();
     return 0;
 }

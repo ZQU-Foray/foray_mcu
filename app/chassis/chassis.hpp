@@ -98,6 +98,19 @@ class Chassis final
         Parameters parameters{};
     };
 
+    /**
+     * @brief 功率钳位：每个关节的力矩上限（N·m）。改完把 sequence 加 1，下一拍生效。
+     * 默认 1e6 = 不限制；以后功率模块按预算写这里（每拍或低频更新都可以）。
+     * 无效值（非有限、<= 0）整块拒绝，rejected_count 加 1，旧值继续用。
+     */
+    struct Limit
+    {
+        std::uint32_t sequence{0U};
+        std::uint32_t applied_sequence{0U};
+        std::uint32_t rejected_count{0U};
+        float torque_limit_newton_meter{1.0e6F};
+    };
+
     struct AxisReport
     {
         AxisStatus status{AxisStatus::DISABLED};
@@ -118,6 +131,7 @@ class Chassis final
     {
         std::uint32_t applied_sequence{0U}; // 最近一条被接受的指令
         std::uint32_t rejected_count{0U};
+        float torque_limit_newton_meter{0.0F};      // 这一拍生效的每关节力矩上限
         std::array<AxisReport, JOINT_COUNT> axes{}; // 0–3 车轮、4–7 舵
     };
 
@@ -138,6 +152,14 @@ class Chassis final
 
     /** 测试用：直接换参数（调试器走 tuning_ + sequence）。 */
     [[nodiscard]] bool request_tuning(const Parameters &parameters) noexcept;
+
+    /** 测试/功率模块用：设置每关节的力矩上限（调试器走 limit_ + sequence）。 */
+    [[nodiscard]] bool request_limit(float torque_limit_newton_meter) noexcept;
+
+    [[nodiscard]] const Limit &limit() const noexcept
+    {
+        return limit_;
+    }
 
     [[nodiscard]] const Report &report() const noexcept
     {
@@ -168,6 +190,7 @@ class Chassis final
     [[nodiscard]] bool init_pids(const Parameters &parameters) noexcept;
     [[nodiscard]] bool retune_pids(const Parameters &parameters) noexcept;
     [[nodiscard]] bool apply_tuning() noexcept;
+    [[nodiscard]] bool apply_limit() noexcept;
     void disable_joints() noexcept;
     [[nodiscard]] float axis_output(std::size_t index, Mode mode, float target, float dt) noexcept;
 
@@ -177,7 +200,9 @@ class Chassis final
     Command command_{};
     Command applied_{};
     Tuning tuning_{};
+    Limit limit_{};
     Report report_{};
+    float torque_limit_newton_meter_{1.0e6F};
     std::array<control::PID, JOINT_COUNT> speed_pid_{};
     std::array<control::PID, JOINT_COUNT> position_pid_{};
     std::array<AxisState, JOINT_COUNT> axes_{};
