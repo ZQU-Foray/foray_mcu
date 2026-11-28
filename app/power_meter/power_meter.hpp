@@ -49,7 +49,9 @@ class PowerMeter final
         std::uint8_t last_flags{0U};
         std::uint8_t last_count{0U};
         std::uint8_t last_valid_mask{0U};
-        std::array<float, WHEEL_COUNT> last_power_w{}; // 最近一帧按轮序的功率，调试器可读
+        std::array<float, WHEEL_COUNT> last_power_w{};   // 最近一帧按轮序的功率，调试器可读
+        std::array<float, WHEEL_COUNT> last_voltage_v{}; // flags 带电压时有效
+        std::array<float, WHEEL_COUNT> last_current_a{}; // flags 带电流时有效
         bool has_frame{false};
     };
 

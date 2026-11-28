@@ -55,6 +55,7 @@ void test_frame_and_mapping(PowerMeter &meter, topic::Subscriber<topics::power::
     assert(meter.report().last_valid_mask == 0x01U);
     assert(near(meter.report().last_power_w[0], 1.221F));
     assert(meter.report().last_power_w[1] == 0.0F && meter.report().last_power_w[2] == 0.0F);
+    assert(meter.report().last_voltage_v[0] == 0.0F && meter.report().last_current_a[0] == 0.0F); // 0x04 没有 V/I
 
     // 没有新字节：不发布
     meter.step(3000U);

@@ -3147,6 +3147,13 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - **上板（2026-11-28，sha `fd4611be…`）**：USART1 收到 2133 帧、rejected 0、`flags=0x04`、`count=4`、`valid_mask=0x0F`；M3 = **1.221 W**（映射到轮 2），与实抓一致。
 - **启动时的一次 UART 错误**：`error_event_count=1`、`restart_failure_count=1`，port 的 `receiving` 被置 0、接收停住（`received_byte_count=0`）。修复：`Uart::read` 在任务里发现 `receiving=false` 时重开接收（必要时先 `HAL_UART_AbortReceive`）；修复后连续 2000+ 帧无丢失。
 
+**补充（2026-11-28，分电板改 0x07）**：
+
+- 分电板改 `flags=0x07`（V+I+P）、`count=4` 后，本仓不改代码：`last_flags=7`、`last_count=4`、`rejected=0`、`valid_mask=0x0F`；57 B/帧仍稳定在 100 Hz。
+- 实读轮 0：**23.008 V、56.31 mA、1.293 W**，`V×I = 1.295 W`，与功率字段一致（0.2% 内）；其余三路约 23.01 V、0 A、4–8 mW 噪声。
+- 注意：0x04 抓取时 3508 在 M3（轮 2），0x07 下 1.293 W 出现在 M1（轮 0）；接线或分电板通道顺序变了，`POWER_METER.channel_of_wheel` 待按实际接线确认。
+- `PowerMeter::Report` 增加 `last_voltage_v` / `last_current_a`，调试器可直接看。
+
 **待办**：
 
 - 分电板改 `flags=0x07`、`count=4`；确认后本仓不用改代码。

@@ -88,6 +88,8 @@ void PowerMeter::handle_frame(const protocol::PowerMeterFrameParser::Frame &fram
     for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
     {
         report_.last_power_w[index] = message.wheels[index].power_w;
+        report_.last_voltage_v[index] = message.wheels[index].voltage_v;
+        report_.last_current_a[index] = message.wheels[index].current_a;
     }
     report_.has_frame = true;
     ++report_.frames;
