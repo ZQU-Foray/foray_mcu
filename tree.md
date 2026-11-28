@@ -26,7 +26,7 @@ foray_mcu/
 │   ├── boot/                 boot.h：生成区唯一调用的启动入口（F2）
 │   ├── utils/                math、crc（F1 第 1 步由 lib 移入）、concurrency（spsc_queue、latest_value，F1 第 2 步）
 │   ├── middleware/           fsm（F1 第 1 步由 lib 移入）、topic（topic.hpp，F1 第 4 步）、robolink（上位机链路协议，阶段 A）
-│   ├── lib/                  control（pid、slope、heater_control、state_feedback）、estimate（vqf、四元数 EKF、零偏标定、bias_store、eso）、filter、kinematics、component（目录名即命名空间名）
+│   ├── lib/                  control（pid、slope、heater_control、state_feedback）、estimate（vqf、四元数 EKF、零偏标定、bias_store、eso）、filter、kinematics（omni/mecanum 的 Kinematics、四舵轮的 Swerve）、component（目录名即命名空间名）
 │   └── driver/               can_bus（CAN 总线分发）、motor（joint.hpp 关节；dji/、dm/ 品牌驱动与型号常量，Decision-20261102-03）、bmi088、buzzer、ws2812、protocol/{dji,dm,sbus}（构造时接收 hal 句柄，F2 第 5 步）、protocol/referee（裁判系统帧层、命令表与接收解码，Decision-20261126-01）
 ├── app/                      产品（include 根：#include "topics/bringup.hpp"）；固件与宿主构建都加入
 │   ├── CMakeLists.txt        产品的全部 target：app_topics、app_actuator、app_imu、app_pc_link、app_referee、app_gimbal、app_remote、app_command、app_bringup、app_motor_bench、app_chassis、app_common（只在固件构建中）

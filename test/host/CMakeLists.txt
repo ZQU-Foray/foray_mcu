@@ -48,6 +48,10 @@ host_test(dm_motor
 host_test(motor_bench
     SOURCES unit/motor_bench/motor_bench_test.cpp
     LINK app_motor_bench driver_motor_dji platform_mock)
+# 舵轮运动学：逆解/正解、就近展开、±π 翻转换向、零速保持与饱和缩放
+host_test(swerve
+    SOURCES unit/kinematics/swerve_test.cpp
+    LINK lib_kinematics)
 # 底盘电机组：4 轮 + 4 舵经 DjiMotor 与 mock CAN，闭环只经关节 Joint。
 host_test(chassis
     SOURCES unit/chassis/chassis_test.cpp

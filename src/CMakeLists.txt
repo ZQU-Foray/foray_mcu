@@ -153,7 +153,9 @@ set_source_files_properties(lib/estimate/vqf.cpp PROPERTIES COMPILE_OPTIONS "-Wn
 
 framework_library(lib_kinematics
     lib/kinematics/kinematics.cpp
-    lib/kinematics/kinematics.hpp)
+    lib/kinematics/kinematics.hpp
+    lib/kinematics/swerve.cpp
+    lib/kinematics/swerve.hpp)
 
 framework_interface(lib_component
     lib/component/axis_controller.hpp)
