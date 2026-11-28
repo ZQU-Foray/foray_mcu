@@ -143,3 +143,4 @@ POSITION : 目标 rad → 角度环（rad → rad/s）→ 转速环（rad/s → 
 2. 3508 个体抽检：杠杆法测 10 A 点（应 2.46 N·m），见 [手册记录](../2026-11-27-M3508减速箱手册与力矩上限/README.md) §7。
 3. ~~加 1 kHz 录制缓冲~~ 已加（2026-11-27，`MotorBench::Capture`，4096 条 / 4 s）；待电机上电后补速度阶跃、位置阶跃的波形。
 4. 台架验证通过后，底盘能力直接加在 `infantry_chassis_dm_mc02` 这条节点线上；台架能力保留作以后新电机/新参数的回归台。
+5. **台架从 profile 退役（2026-11-28）**：底盘节点 `infantry_chassis_dm_mc02` 改为 4 轮 + 4 舵的电机组（`app/chassis`），`app/motor_bench` 不再进固件；代码与宿主测试保留，作新电机/新参数的回归台。板上的单电机测试改由底盘的逐关节手动模式（`g_chassis.command_`）承担，见 [Decision-20261128-01](../../../decision.md)。

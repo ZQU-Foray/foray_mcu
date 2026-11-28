@@ -48,6 +48,10 @@ host_test(dm_motor
 host_test(motor_bench
     SOURCES unit/motor_bench/motor_bench_test.cpp
     LINK app_motor_bench driver_motor_dji platform_mock)
+# 底盘电机组：4 轮 + 4 舵经 DjiMotor 与 mock CAN，闭环只经关节 Joint。
+host_test(chassis
+    SOURCES unit/chassis/chassis_test.cpp
+    LINK app_chassis driver_motor_dji platform_mock)
 # 关节与 CAN 总线分发
 host_test(joint
     SOURCES unit/motor/joint_test.cpp
@@ -249,7 +253,8 @@ host_test(axis_loop
 set(MOTOR_BOUNDARY_FILES
     "${PROJECT_SOURCE_DIR}/src/driver/motor/joint.hpp"
     "${PROJECT_SOURCE_DIR}/app/gimbal/gimbal.hpp"
-    "${PROJECT_SOURCE_DIR}/app/motor_bench/motor_bench.hpp")
+    "${PROJECT_SOURCE_DIR}/app/motor_bench/motor_bench.hpp"
+    "${PROJECT_SOURCE_DIR}/app/chassis/chassis.hpp")
 foreach(source IN LISTS MOTOR_BOUNDARY_FILES)
     if(NOT EXISTS "${source}")
         message(FATAL_ERROR "边界检查清单中的文件不存在：${source}")

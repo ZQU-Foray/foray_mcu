@@ -49,6 +49,18 @@ target_link_libraries(app_motor_bench PUBLIC
     hal_os
     utils_math)
 
+# app_chassis：底盘能力（当前是 4 轮 + 4 舵的电机组：力矩/转速/位置闭环，逐关节手动指令）。
+# 关节由组合根注入；能力不认识电机品牌，也不依赖 topic。
+app_library(app_chassis
+    chassis/chassis.cpp
+    chassis/chassis.hpp)
+target_link_libraries(app_chassis PUBLIC
+    driver_motor
+    lib_control
+    hal
+    hal_os
+    utils_math)
+
 # app_imu：板载 BMI088 → 云台姿态 imu.attitude；上电零偏标定（SETTLING/READY/DEGRADED）与 yaw 归零。
 # 由 bringup::ImuCheck 改写。
 app_library(app_imu
