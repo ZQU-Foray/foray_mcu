@@ -1,10 +1,13 @@
-// 组合根：infantry_chassis_dm_mc02（步兵底盘节点 × DM-MC02；当前是 4 轮 + 4 舵的电机组 + 裁判系统）。
+// 组合根：infantry_chassis_dm_mc02（步兵底盘节点 × DM-MC02；当前是 4 轮 + 4 舵的电机组 + 裁判系统 + 板间链路）。
 // CAN1 的 4 台 M3508（C620）与 CAN2 的 4 台 GM6020（电流模式）各一条总线、一个驱动；1 kHz 收发，
-// 指令与增益由 EmberProbe 写 g_chassis。
+// 指令与增益由 EmberProbe 写 g_chassis。8 个关节归安全门管：云台板经板间链路放开之前不能出力。
 #include "actuator/power_outputs.hpp"
+#include "actuator/safety_gate.hpp"
 #include "board.hpp"
+#include "board_link/chassis_node.hpp"
 #include "boot/boot.h"
 #include "chassis/chassis.hpp"
+#include "chassis/status.hpp"
 #include "common/task_runner.hpp"
 #include "driver/can_bus/can_bus.hpp"
 #include "driver/motor/dji/dji_models.hpp"
@@ -77,9 +80,18 @@ device::DjiMotor g_dji_can_2{g_can_2, steer_motors()};
 constexpr std::array POWER_RAILS{board::POWER_24V_0, board::POWER_24V_1, board::POWER_5V};
 actuator::PowerOutputs g_power_outputs;
 chassis::Chassis g_chassis;
+chassis::Status g_chassis_status;
 referee::Referee g_referee{board::UART_10};
 
 power_meter::PowerMeter g_power_meter;
+
+// 板间链路（USART2 RS485）：云台的指令 → command.chassis 与 safety.stop；chassis.state 与裁判系统 → 应答
+board_link::ChassisNode g_board_link;
+
+// 安全门管全部 8 个关节：上电锁住，云台板经链路放开（arm_sequence 变化）才能出力
+constexpr std::array<device::Joint *, chassis::Chassis::JOINT_COUNT> CHASSIS_JOINTS{
+    &g_wheels[0], &g_wheels[1], &g_wheels[2], &g_wheels[3], &g_steers[0], &g_steers[1], &g_steers[2], &g_steers[3]};
+actuator::SafetyGate g_safety_gate;
 
 void can_receive(hal::os::Microseconds)
 {
@@ -90,6 +102,23 @@ void can_receive(hal::os::Microseconds)
 void chassis_step(hal::os::Microseconds now)
 {
     g_chassis.step(now);
+}
+
+// 状态在底盘之后：发布的是这一轮的关节状态
+void chassis_status_step(hal::os::Microseconds now)
+{
+    g_chassis_status.step(now);
+}
+
+// 安全门排在底盘之后、CAN 发之前：急停当轮就生效
+void safety_step(hal::os::Microseconds now)
+{
+    g_safety_gate.step(now);
+}
+
+void board_link_step(hal::os::Microseconds now)
+{
+    g_board_link.step(now);
 }
 
 void referee_step(hal::os::Microseconds now)
@@ -108,13 +137,19 @@ void can_transmit(hal::os::Microseconds now)
     g_can_2.transmit(now);
 }
 
-// 1 kHz：两条总线各收反馈 → 算一拍 → 各发控制帧。两条总线都只归这一个任务。
-constexpr std::array<common::TaskSpec, 3> TASKS{{
-    {"chassis", 1024U, 27U, common::every_ms(1U), {can_receive, chassis_step, can_transmit}},
+// 1 kHz：两条总线各收反馈 → 算一拍 → 发布状态 → 安全门 → 各发控制帧。两条总线都只归这一个任务。
+// 板间链路 1 ms 一轮、仅次于底盘：收到指令的同一轮回应答（云台等 4 ms），加在最后，前三个任务的序号不变。
+constexpr std::array<common::TaskSpec, 4> TASKS{{
+    {"chassis",
+     1024U,
+     27U,
+     common::every_ms(1U),
+     {can_receive, chassis_step, chassis_status_step, safety_step, can_transmit}},
     // 裁判系统不参与控制，低优先级、2 ms 轮询；1 kB/s 对 115200 有足够余量。
     {"referee", 512U, 23U, common::every_ms(2U), {referee_step}},
     // 电流计 2 ms 轮询：100 帧/s、每帧 25–57 B，端口队列 256 B 够用。
     {"power_meter", 512U, 22U, common::every_ms(2U), {power_meter_step}},
+    {"board_link", 768U, 26U, common::every_ms(1U), {board_link_step}},
 }};
 
 common::TaskRunner<TASKS> g_runner;
@@ -127,11 +162,16 @@ bool boot_init(void)
            g_power_outputs.init(actuator::PowerOutputs::Config{
                POWER_RAILS.data(), POWER_RAILS.size(), hal::Gpio::Level::HIGH, params::POWER_OUTPUTS}) &&
            g_can_1.init() && g_can_2.init() && g_dji_can_1.init() && g_dji_can_2.init() &&
+           g_safety_gate.init(
+               actuator::SafetyGate::Config{CHASSIS_JOINTS.data(), CHASSIS_JOINTS.size(), params::SAFETY}) &&
            g_chassis.init(chassis::Chassis::Config{{&g_wheels[0], &g_wheels[1], &g_wheels[2], &g_wheels[3]},
                                                    {&g_steers[0], &g_steers[1], &g_steers[2], &g_steers[3]},
                                                    params::CHASSIS}) &&
+           g_chassis_status.init(chassis::Status::Config{{&g_wheels[0], &g_wheels[1], &g_wheels[2], &g_wheels[3]},
+                                                         {&g_steers[0], &g_steers[1], &g_steers[2], &g_steers[3]}}) &&
            g_power_meter.init(power_meter::PowerMeter::Config{board::UART_METER, params::POWER_METER}) &&
-           g_referee.init(params::REFEREE) && g_runner.init();
+           g_referee.init(params::REFEREE) &&
+           g_board_link.init(board_link::ChassisNode::Config{board::UART_LINK, params::BOARD_LINK}) && g_runner.init();
 }
 
 bool boot_init_rtos(void)

@@ -56,6 +56,10 @@ host_test(swerve
 host_test(chassis
     SOURCES unit/chassis/chassis_test.cpp
     LINK app_chassis driver_motor_dji platform_mock)
+# 底盘的 chassis.state（L3 的最小版本）：关节由测试经 JointLink 扮演驱动。
+host_test(chassis_status
+    SOURCES unit/chassis/status_test.cpp
+    LINK app_chassis platform_mock)
 # 关节与 CAN 总线分发
 host_test(joint
     SOURCES unit/motor/joint_test.cpp
@@ -240,6 +244,15 @@ target_compile_definitions(test_board_link_messages PRIVATE
 host_test(board_link_ends
     SOURCES unit/board_link/ends_test.cpp
     LINK app_board_link platform_mock utils_crc)
+# 板间链路 L3：接 topic 的两端，对面用 L2 的类扮另一块板。topic 只能有一个发布者，场景按参数分进程运行。
+host_test(board_link_nodes NO_TEST
+    SOURCES unit/board_link/nodes_test.cpp
+    LINK app_board_link platform_mock)
+foreach(scenario
+        gimbal_power_on gimbal_forward gimbal_input_timeout gimbal_clamp gimbal_injection gimbal_mirror
+        chassis_forward chassis_silent chassis_state chassis_groups reject)
+    add_test(NAME board_link_nodes_${scenario} COMMAND test_board_link_nodes ${scenario})
+endforeach()
 # 遥控最小版：SBUS → safety.stop。topic 只能有一个发布者，场景按参数分进程运行。
 host_test(remote NO_TEST
     SOURCES unit/remote/remote_test.cpp

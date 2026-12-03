@@ -3,6 +3,7 @@
 
 #include "actuator/power_outputs.hpp"
 #include "actuator/safety_gate.hpp"
+#include "board_link/gimbal_node.hpp"
 #include "command/arbiter.hpp"
 #include "gimbal/gimbal.hpp"
 #include "imu/imu.hpp"
@@ -101,6 +102,13 @@ inline constexpr gimbal::Gimbal::Parameters GIMBAL{
 
 // 安全门：仲裁每轮（1 kHz）发布一次 safety.stop，50 ms 收不到就当发布者挂了
 inline constexpr actuator::SafetyGate::Parameters SAFETY{50000U};
+
+// 板间链路（USART2 RS485，云台发起）：2 ms 一帧指令，等应答 4 ms，20 ms 没有有效状态帧判底盘离线（只告警）；
+// safety.stop、command.chassis 由仲裁每轮（1 kHz）发布，20 ms 没更新就发急停
+inline constexpr board_link::GimbalNode::Parameters BOARD_LINK{
+    board_link::GimbalEnd::Parameters{2000U, 4000U, 20000U},
+    20000U, // input_timeout_us
+};
 
 // 仲裁：拨杆 → 功能。每个功能最多两条绑定（以后一条给遥控、一条给键鼠），任一条成立功能就成立。
 // 自瞄开着并按住开火、PC 目标有效时，云台由 PC 接管。

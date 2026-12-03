@@ -3,6 +3,7 @@
 #include "actuator/power_outputs.hpp"
 #include "actuator/safety_gate.hpp"
 #include "board.hpp"
+#include "board_link/gimbal_node.hpp"
 #include "boot/boot.h"
 #include "command/arbiter.hpp"
 #include "common/task_runner.hpp"
@@ -64,6 +65,8 @@ __attribute__((section(".axi_bss"))) std::array<gimbal::Gimbal::CaptureSample, G
 pc_link::PcLink g_pc_link{board::USB_CDC};
 remote::Remote g_remote{board::UART_SBUS};
 command::Arbiter g_command;
+// 板间链路（USART2 RS485）：safety.stop、command.chassis → 底盘；底盘的状态 → chassis.state
+board_link::GimbalNode g_board_link;
 
 // 安全门管的关节：云台的两个。上电锁住，遥控确认过才放开
 constexpr std::array<device::Joint *, 2> GIMBAL_JOINTS{&g_yaw, &g_pitch};
@@ -106,6 +109,11 @@ void remote_step(hal::os::Microseconds now)
     g_remote.step(now);
 }
 
+void board_link_step(hal::os::Microseconds now)
+{
+    g_board_link.step(now);
+}
+
 // 安全门排在云台之后、CAN1 发之前：急停当轮就生效
 void safety_step(hal::os::Microseconds now)
 {
@@ -115,9 +123,10 @@ void safety_step(hal::os::Microseconds now)
 // 优先级：IMU 最高（数据就绪 2 kHz，按中断发布的 imu.event 触发；1 ms 超时让驱动初始化按时间推进）；
 // 云台按 imu.attitude 触发，CAN1 的收、云台、安全门、CAN1 的发在同一个任务里（一条总线只归一个任务），
 // 2 ms 超时保证没有姿态时总线照常收发；链路低于云台，同一份姿态先算控制、再发给上位机；
-// 遥控最低，每 5 ms 发一次 safety.stop。
-// CubeMX 的默认任务是 24，只调 boot_run。
-constexpr std::array<common::TaskSpec, 4> TASKS{{
+// 遥控每 5 ms 发一次 remote.input。CubeMX 的默认任务是 24，只调 boot_run。
+// 板间链路 1 ms 一轮（2 ms 的时间格发指令、收应答），加在最后、低于默认任务：前四个任务的序号不变，
+// 每轮只有几十微秒，晚一点发不影响（底盘 50 ms 才判超时）。
+constexpr std::array<common::TaskSpec, 5> TASKS{{
     {"imu", 1024U, 28U, common::on_topic(topics::imu::event, 1U), {imu_step}},
     {"gimbal",
      1024U,
@@ -126,6 +135,7 @@ constexpr std::array<common::TaskSpec, 4> TASKS{{
      {gimbal_receive, command_step, gimbal_step, safety_step, gimbal_transmit}},
     {"pc_link", 1024U, 26U, common::on_topic(topics::imu::attitude, 1U), {pc_link_step}},
     {"remote", 512U, 25U, common::every_ms(5U), {remote_step}},
+    {"board_link", 768U, 23U, common::every_ms(1U), {board_link_step}},
 }};
 
 common::TaskRunner<TASKS> g_runner;
@@ -150,7 +160,7 @@ bool boot_init(void)
            g_gimbal.init(gimbal::Gimbal::Config{
                &g_yaw, &g_pitch, params::GIMBAL, g_gimbal_capture.data(), g_gimbal_capture.size()}) &&
            g_remote.init(params::REMOTE) && g_command.init(params::COMMAND) && g_pc_link.init(params::PC_LINK) &&
-           g_runner.init();
+           g_board_link.init(board_link::GimbalNode::Config{board::UART_LINK, params::BOARD_LINK}) && g_runner.init();
 }
 
 bool boot_init_rtos(void)

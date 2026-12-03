@@ -53,11 +53,15 @@ target_link_libraries(app_motor_bench PUBLIC
     utils_math)
 
 # app_chassis：底盘能力（当前是 4 轮 + 4 舵的电机组：力矩/转速/位置闭环，逐关节手动指令）。
-# 关节由组合根注入；能力不认识电机品牌，也不依赖 topic。
+# 关节由组合根注入；能力不认识电机品牌。Status 发布最小的 chassis.state。
 app_library(app_chassis
     chassis/chassis.cpp
-    chassis/chassis.hpp)
+    chassis/chassis.hpp
+    chassis/status.cpp
+    chassis/status.hpp)
 target_link_libraries(app_chassis PUBLIC
+    app_topics
+    middleware_topic
     driver_motor
     lib_control
     hal
@@ -114,17 +118,23 @@ target_link_libraries(app_power_meter PUBLIC
     hal_os
     driver_protocol_power_meter)
 
-# app_board_link：板间链路（RS485）：消息编解码、附加组与两端的收发；L3 起接 topic。
+# app_board_link：板间链路（RS485）：消息编解码、附加组与两端的收发（*_end），两个节点上接 topic 的能力（*_node）。
 app_library(app_board_link
     board_link/chassis_end.cpp
     board_link/chassis_end.hpp
+    board_link/chassis_node.cpp
+    board_link/chassis_node.hpp
     board_link/gimbal_end.cpp
     board_link/gimbal_end.hpp
+    board_link/gimbal_node.cpp
+    board_link/gimbal_node.hpp
     board_link/group_rotation.cpp
     board_link/group_rotation.hpp
     board_link/messages.cpp
     board_link/messages.hpp)
 target_link_libraries(app_board_link PUBLIC
+    app_topics
+    middleware_topic
     hal
     hal_os
     driver_protocol_board_link)

@@ -2,6 +2,8 @@
 #define PARAMS_HPP
 
 #include "actuator/power_outputs.hpp"
+#include "actuator/safety_gate.hpp"
+#include "board_link/chassis_node.hpp"
 #include "chassis/chassis.hpp"
 #include "power_meter/power_meter.hpp"
 #include "referee/referee.hpp"
@@ -78,6 +80,16 @@ inline constexpr referee::Referee::Parameters REFEREE{
     10U,
     500000U,
 };
+
+// 板间链路（USART2 RS485，底盘应答）：50 ms 没有有效指令判离线（只是报告，停车靠安全门）；
+// chassis.state 20 ms 没更新（底盘任务 1 kHz 发布）就按默认状态应答
+inline constexpr board_link::ChassisNode::Parameters BOARD_LINK{
+    board_link::ChassisEnd::Parameters{50000U},
+    20000U, // state_timeout_us
+};
+
+// 安全门：板间链路每收到一帧有效指令（2 ms 一帧）发布一次 safety.stop，50 ms 收不到就锁住
+inline constexpr actuator::SafetyGate::Parameters SAFETY{50000U};
 
 } // namespace params
 
