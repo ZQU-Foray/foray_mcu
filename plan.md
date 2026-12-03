@@ -168,7 +168,7 @@
 - [x] 功率钳位接口与速度环抗饱和（2026-11-28）：`Chassis::Limit`（默认 1e6 = 不限制）、`min(静态上限, 限幅)`、被钳回退速度环积分；宿主测试覆盖钳位/无效拒绝/放开不超调（Decision-20261128-03）
 - [x] 电流计分电板接入（2026-11-28）：`driver_protocol_power_meter` + `app_power_meter`（USART1 115200、2 ms）、`topics::power::measurement`（4 轮、有效位、总功率）；通道→轮映射在 profile 参数；实抓 81 帧 CRC 全过（Decision-20261128-04）
 - [ ] 功率控制策略：并入下节的 S4（功率模型 + 缩放，只管 4 个轮；Decision-20261202-01）；分电板已改 0x07（Decision-20261128-04 补充），通道映射在 S1 确认
-- [ ] 板间链路：并入下节的 L1–L3（RS485，USART2/3，1 Mbps；Decision-20261202-02）
+- [ ] 板间链路：并入下节的 L1–L3（RS485，1 Mbps；负责人 2026-12-03 定只用 USART2；Decision-20261202-02）
 
 #### 底盘整车控制与板间链路（负责人 2026-12-02 同意，Decision-20261202-01、Decision-20261202-02）
 
@@ -177,7 +177,7 @@
 > 前提（负责人 2026-12-02）：舵向无限旋转；6020 不受功率限制，电流计只测 4 个轮。
 > 顺序（负责人 2026-12-02 调整）：**板间链路先行**，L1 → L2 → L3a → L3 在台架上做（两块板、不接 24 V 与电机，调试器 `Vllink.Basic2.8D86347A76` 接云台板、`Vllink.Basic2.72000F4A76` 接底盘板，两板 USART2 对 USART2）；之后 S1 → S2 → S3 → S4 → S5 → S6，上车后链路经滑环复测。每步一个分支，验证后快进合入 `dev`、分支即删。
 
-- [x] L1 板间物理层（`feat/board-link-phy`，2026-12-03）：`board.hpp` 与 `port/uart.cpp` 加 USART2/3（不动生成区）；bringup 固件加链路自检 `LinkCheck`（一问一答，统计字节、坏帧、丢失、回声、数据核对与往返时间）与双板探测 `tool/debug/link_check_probe.py`。台架验收：确认 485 收发器在无 24 V 时能工作、哪个座子是哪个口、有没有回声，1 Mbps 连续 10 min 零错误，拔线与 A/B 反接后自行恢复——**USART2 全部通过**（无 24 V 能工作，A 口对 A 口，没有回声，10 min 30 万个来回零错误，往返最长 3.2 ms，拔线、反接后不复位恢复）；途中修了接收 DMA 的 FIFO 卡死（Decision-20261203-01）与自检的越界中止（Decision-20261203-02），记录见 [L1 台架记录](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L1-台架记录.md)。余项：B 口（USART3）、终端电阻与失效保护、电流计（USART1）复测；上车后经滑环、电机全速运行时复测
+- [x] L1 板间物理层（`feat/board-link-phy`，2026-12-03）：`board.hpp` 与 `port/uart.cpp` 加 USART2/3（不动生成区）；bringup 固件加链路自检 `LinkCheck`（一问一答，统计字节、坏帧、丢失、回声、数据核对与往返时间）与双板探测 `tool/debug/link_check_probe.py`。台架验收：确认 485 收发器在无 24 V 时能工作、哪个座子是哪个口、有没有回声，1 Mbps 连续 10 min 零错误，拔线与 A/B 反接后自行恢复——**USART2 全部通过**（无 24 V 能工作，A 口对 A 口，没有回声，10 min 30 万个来回零错误，往返最长 3.2 ms，拔线、反接后不复位恢复）；途中修了接收 DMA 的 FIFO 卡死（Decision-20261203-01）与自检的越界中止（Decision-20261203-02），记录见 [L1 台架记录](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L1-台架记录.md)。负责人 2026-12-03：只用 USART2，USART3 不测；终端电阻与失效保护不核对；上车后经滑环、电机全速运行时的复测与电流计（USART1）复测等有实物再做
 - [ ] L2 板间协议（`feat/board-link-protocol`）：`src/driver/protocol/board_link` 帧层（CRC-16）、`app/board_link` 消息编解码、`tool/board_link/make_golden.py` 标准帧；app 白名单加 `board_link`。验收：宿主上两端经 mock UART 对接，标准帧逐字节一致，覆盖坏帧、半帧、粘包、噪声重同步、超时、版本不符、回声
 - [ ] L3a 底盘指令 topic（`feat/command-chassis`）：`app/topics` 加 `command.chassis` 与 `chassis.state`；云台仲裁发布 `command.chassis`（摇杆 → vx、vy、wz，模式与 `arm_sequence`）。验收：仲裁的宿主测试
 - [ ] L3 两端接入与双板联调（`feat/board-link-nodes`）：云台端每 2 ms 发指令、收应答、测往返延迟、镜像发布 `chassis.state`；底盘端收指令 → `command.chassis` 与 `safety.stop` → 安全门（组合根新增），回应答；底盘能力发布最小的 `chassis.state`；云台端留调试器注入测试指令的入口；`tool/debug/board_link_probe.py` 同时读两块板并判定。台架验收：收发各约 500 帧/s、10 min CRC 错与跳号为 0、往返延迟；注入的指令在底盘端逐字段一致；拔线 50 ms 内停车且要 `arm_sequence` 变化才放开；复位任一块板、版本不符的处理；链路任务耗时与底盘 1 ms 任务不错过周期。上车后：遥控开车，拔线刹停并锁定
