@@ -1,11 +1,12 @@
 # 调试工具（tool/debug）
 
-通过 SWD 读取运行中的固件，不停核、不复位、不写入目标。需要 OpenOCD 0.12 与 CMSIS-DAP 调试器（默认配置：`interface/cmsis-dap.cfg` + `target/stm32h7x.cfg`）；Python 3.10+，只用标准库。
+通过 SWD 读取运行中的固件，不停核、不复位、不写入目标（`board_link_probe.py` 的 `--inject`、`--reset`、`--cut` 除外，见下表）。需要 OpenOCD 0.12 与 CMSIS-DAP 调试器（默认配置：`interface/cmsis-dap.cfg` + `target/stm32h7x.cfg`）；Python 3.10+，只用标准库。
 
 | 工具 | 用途 |
 |---|---|
 | `bringup_probe.py` | bringup 固件的上板检查：从 ELF 算出各能力统计的地址（gdb，不连目标），隔 1 s 读两次，打印增量与判定（Decision-20261101-03，清单见 `docs/ai/decisions/2026-11-01-F2-外设上板检查清单.md`）；需要 arm-none-eabi-gdb |
 | `gimbal_probe.py` | 云台固件（`infantry_gimbal_dm_mc02`）的上板调参：读云台的模式、目标、力矩与补偿力矩，安全门与遥控的状态，达妙统计与 gimbal 任务的轮数/耗时（Decision-20261105-01）；与 `bringup_probe.py` 共用读内存的代码 |
+| `board_link_probe.py` | 板间链路（L3）的双板探测：云台、底盘两个固件同时读，按调试器序列号区分两块板（Decision-20261203-04）。默认隔 10 s 读两次并判定（帧率、应答、往返、错误合计、链路与底盘任务的周期）；`--watch N` 逐秒列出；`--inject` 写云台的 `g_board_link.injection_` 注入一条指令（含 stop 与 arm_sequence，全是对齐的 32 位量），再读底盘端发布的指令逐字段核对；`--reset` 配合 `--watch` 复位一块板；`--cut` 停住一块板的内核 1.5 s 再放开（对另一块板就是拔线），连续读另一块板，夹出安全门锁住、链路判离线离最后一次收到的时间。与 `bringup_probe.py`、`link_check_probe.py` 共用读内存的代码 |
 | `swd_poll.py` | 周期读取若干内存区域写成文本日志；可先等目标断电、上电后立即开始（记录冷启动过程）；结束后可整块转储内存 |
 | `imu_capture_decode.py` | 解码 `ImuDiagnostics` 的陀螺采集结构（Capture 版本 2），输出统计摘要、原始样本 CSV 与原始结构体 |
 | `heater_log_decode.py` | 解析 `swd_poll.py` 记录的 BMI088 加热器日志，输出逐行 CSV 与升温指标（到温时间、过冲、稳定时间、稳态波动） |
@@ -21,6 +22,17 @@ python3 tool/debug/bringup_probe.py --elf build/arm-debug/firmware_bringup_dm_mc
 python3 tool/debug/gimbal_probe.py --elf build/arm-debug-gimbal/firmware_infantry_gimbal_dm_mc02.elf \
     --gdb /opt/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-gdb --interval 0.5
 ```
+
+```sh
+# 板间链路：两块板同时读（云台板、底盘板的调试器序列号）；底盘的安全门要 arm 变化才放开，台架上用注入
+P="python3 tool/debug/board_link_probe.py --gimbal Vllink.Basic2.8D86347A76 --chassis Vllink.Basic2.72000F4A76"
+$P --inject mode=1,stop=0,arm=2,vx=0.5,vy=-0.25,wz=0,joint=0.3,rate=1
+$P --interval 600 --log board_link.log          # 10 分钟长测
+$P --cut gimbal                                 # 停住云台 1.5 s：底盘安全门几 ms 锁住、恢复后仍锁住
+$P --watch 10 --reset chassis --reset-at 3      # 第 3 s 复位底盘板
+```
+
+底盘节点从 L3 起有安全门：底盘单板用 EmberProbe 调电机时，要云台板连着、并且放开过安全门（云台 PC 直控时上电后自动放开；底盘板后复位的，要 arm_sequence 再变一次，用上面的注入）。
 
 在 WSL 中调用 Windows 版 OpenOCD 时，用 `--openocd` 指向 `openocd.exe`，并用 `--cwd /mnt/c` 让它在 Windows 路径下运行。
 

@@ -3323,10 +3323,12 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - 记录：[L1 台架记录](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L1-台架记录.md)。
 - **L1 收口（2026-12-03，`feat/board-link-usart2-only`）**：按负责人"只用 USART2"去掉 USART3：`board.hpp` 只留 `UART_LINK`（USART2，`UART_COUNT` 5 → 4），`port/uart.cpp` 删 USART3 的映射与 DMA 缓冲区；`LinkCheck` 改单口，帧去掉发送口与请求方口两个字段（数据 17 → 19 字节），报告不再分口；探测脚本与宿主测试相应改写（"两口"换成"没接线"）。宿主 116/116；两板重新烧录后复位互发 10 次全部通过，见 L1 台架记录 §3.1。
 - **L2 板间协议（2026-12-03，`feat/board-link-protocol`；负责人照 AI 的指引实现，AI 验收）**：帧层 `src/driver/protocol/board_link`（`BoardLinkFrameParser`、`encode_board_link_frame`）；`app/board_link` 的消息与附加组（`messages`）、组轮换（`GroupRotation`）、云台端 `GimbalEnd` 与底盘端 `ChassisEnd`（不接 topic，指令与状态由调用方给）；标准帧生成器 `tool/board_link/make_golden.py`（31 条，`test/data/board_link/golden_v1.txt`）；app 白名单加 `board_link`。宿主测试 `board_link_frame`、`board_link_messages`、`board_link_ends`，`ctest` 119/119；`make_golden.py --check` 一致，31 条的 CRC 与帧长另用独立实现复核；format、arch_check、naming、black、ruff 通过，`framework`、`framework-m0plus` 构建通过；三个固件的 `.bin` 与 `6c3023f` 逐字节相同（L2 不进固件）。故意改坏 12 处（组帧 CRC 少算一字节、CRC 错时跳整帧、去掉长度上限、范围边界、去掉有限检查、检查顺序、底盘回显填错、版本不符不应答、迟到的应答结束等待、版本不符的状态算在线、轮换从头找、序号差不转回 u16）全部被测试抓到。
+- **L3 两端接入与双板联调（2026-12-03，`feat/board-link-nodes`）**：云台端 `GimbalNode`、底盘端 `ChassisNode`、底盘的 `chassis::Status`，底盘节点加安全门（Decision-20261203-04）；台架上 10 min 零错误、注入逐字段一致、断线 50 ms 内锁住且要 arm 变化才放开、复位任一块板能恢复，见 [L3 台架记录](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L3-台架记录.md)。台架上发现并修复复位底盘板时 UART 上溢出导致 `boot_init()` 失败（Decision-20261203-05）。第 4 条的断线阈值 50 ms、云台 20 ms 判离线、应答超时 4 ms 按台架结果不改（往返最长 3.59 ms）。
 
 **待办**：
 
 - L1 余项：上车后经滑环、电机全速运行时复测（有实物再做）。USART3 不用、不测，终端电阻与失效保护不核对，滑环只需一对信号线（均为负责人 2026-12-03 所定）。
+- L3（台架部分已完成，见实现与验证）：上车后遥控开车，拔线刹停并锁定。
 - L3a（已完成）：`command.chassis` 与 `chassis.state` 的字段、仲裁的底盘输入见 Decision-20261203-03。
 - L2（已完成，见实现与验证）：协议 v1 已审定（2026-12-03，见上面第 3 条与 [L2 协议说明](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L2-协议说明.md) §6）：底盘模式 DISABLED/FOLLOW/SPIN/FREE；指令用云台系、反馈用底盘系；状态帧带四个裁判附加组，图传（键鼠）接在云台板、不过链路；指令帧现在就留附加组（HUD，R3 定内容）；底盘断线 50 ms 锁住、云台 20 ms 判离线、应答超时 4 ms，L3 台架再定。断线时底盘停发 `safety.stop`、由安全门超时锁住并在恢复时重取基线（云台复位后 arm_sequence 从 0 重数，见协议说明 §4）。两端的收发类提前到 L2 做（不接 topic），L3 只接 topic、组合根与台架。实现由负责人照 AI 的指引写，AI 验收。
 
@@ -3444,9 +3446,61 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 **待办**：
 
 - 大小 yaw：现在 θ 只是小 yaw 的关节角（台架只有小 yaw）。大 yaw 加进来后 θ = 大 yaw + 小 yaw，由云台能力在 `gimbal.state` 里给，仲裁不变。
-- SPIN、FREE 的绑定，摇杆满量程与小陀螺转速：上车（S2）时负责人定。
+- SPIN、FREE 的绑定，摇杆满量程与小陀螺转速：上车（S2）时负责人定（负责人 2026-12-03：绑定后期再做）。
+- 负责人 2026-12-03：云台节点现在用 PC 直控，是为了让视觉的同学直接调小云台，L3 不动它；L3 台架联调靠调试器注入指令，上车开车前改回遥控。
 
 **回退**：回退本分支的提交；协议与 L2 代码不受影响。
+
+---
+
+## Decision-20261203-04（板间链路 L3：两端接 topic、底盘节点加安全门，Proposed）
+
+- **Date**：2026-12-03
+- **Status**：**Proposed**（负责人 2026-12-03 让 AI 开始 L3；台架验收已做，见实现与验证；设计待负责人审阅）
+- **影响范围**：`app/board_link` 加 `GimbalNode`、`ChassisNode`（接 topic 的两端，内部各用 L2 的 `GimbalEnd`、`ChassisEnd`）；`app/chassis` 加 `Status`（发布 `chassis.state`）；两个节点的 profile、组合根与任务表；**底盘节点加 `SafetyGate`，管 8 个关节**；`tool/debug/board_link_probe.py`。协议 v1 与 L2 的类不变。
+- **设计说明**：Decision-20261202-02 第 4、5 条，[L2 协议说明](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L2-协议说明.md) §3、§4
+
+**Decision**：
+
+1. **云台端 `GimbalNode`**（云台节点，1 ms 任务）：
+   - 指令由 `safety.stop` 与 `command.chassis` 组成。`safety.stop` 没收到过或超过 `input_timeout_us` 没更新 → stop=1；`command.chassis` 同样 → DISABLED、速度为 0。arm_sequence 用最后一次收到的值（没收到过是 0）。
+   - 发之前把速度、角速度、θ 钳到协议的范围（不合格的范围不该让整帧被拒、看起来像断线），钳过计数；非有限值仍交给 `set_command()` 改发急停。
+   - **调试器注入**：`Injection` 块（改完字段把 `sequence` 加 1），`enable` 为 1 时用它代替上面组成的指令，**包括 stop 与 arm_sequence**——台架上要用它测“拔线后要 arm_sequence 变化才放开”。内容不合格整块拒绝、计数，沿用上一份。
+   - 收到的状态帧镜像发布 `chassis.state`（时刻为收到的时刻）；附加组解码后放在报告里给调试器看，**不发布 topic**：云台上还没有用它们的能力（发射、HUD、R4 的门控），到时候按用法再定 topic。
+2. **底盘端 `ChassisNode`**（底盘节点，1 ms 任务，优先级仅次于底盘控制）：
+   - 每收到一帧有效指令发布一次 `command.chassis` 与 `safety.stop`（stop 位与 arm_sequence 原样转发），收不到就不发布，由安全门按超时锁住。
+   - 应答的状态来自 `chassis.state`；没收到过或超过 `state_timeout_us` 没更新 → 发默认状态（DISABLED、安全门锁住、关节全按故障），云台看得出底盘能力停了。
+   - 附加组由裁判系统与电流计的 topic 组成（对应见协议说明 §3.3），某组的来源收到过才放进轮换；浮点不是有限值时发 0。
+3. **`chassis::Status`**（底盘能力里的一个小类，在底盘任务里、底盘之后调用）：发布最小的 `chassis.state`——phase 固定 DISABLED（状态机在 S2）、安全门锁住（任一关节被禁止）、裁判系统在线（`referee.link`）、电流计在线（50 ms 内收到过 `power.measurement`）、功率受限为假（S4）、关节故障（离线或报故障）、速度为 0（里程计在 S2）。不改 `Chassis` 类：它的参数块给 EmberProbe 用，S2 重写时再合并。
+4. **规则 17 的“一个发布者”指一个固件之内**：`safety.stop`、`command.chassis` 在云台节点由仲裁发布、在底盘节点由 `ChassisNode` 发布，`chassis.state` 在底盘节点由 `chassis::Status`、在云台节点由 `GimbalNode` 发布。`arch_check.py` 的文本扫描按文件看不出哪个固件装了谁（`board_link` 一个能力里有两端），所以把这几处列进 `NODE_PUBLISHERS`，其他 topic 仍要求全仓只有一处；运行时第二个 `claim_publisher()` 失败、`boot_init()` 随之失败。architecture 的规则 17 相应改写。
+5. **底盘节点加安全门**（plan 的 L3 本来就有）：管 4 轮 4 舵，`stop_timeout_us` 50 ms，排在底盘之后、CAN 发送之前。**底盘单板用 EmberProbe 调电机时，要云台板连着、并且放开过安全门**（云台 PC 直控时上电 100 ms 自动放开；底盘板后复位要 arm_sequence 再变一次，台架上用注入）。
+
+**Reason**：
+
+- 云台端在输入超时时主动发 stop：云台任务挂了而链路任务还活着时，底盘不会一直照最后一条“放开”的指令走；比等底盘 50 ms 超时快。
+- 注入覆盖 stop 与 arm_sequence 只在调试器写了 `enable` 之后才生效，上电默认关闭。
+
+**Alternatives / Rejected**：
+
+- **云台节点把附加组发布成 `referee.*` topic**：类型字段多、链路只带子集，填不满会让订阅方误用；没有用户之前不定；否决。
+- **`chassis.state` 由 `Chassis` 类直接发布**：要在参数块与测试里多占一个 topic 发布者，S2 反正要重写；否决。
+- **底盘节点保留“无安全门”的调试方式**：与 1202-02 第 4 条冲突；需要时再加一个类似 PC 直控的调试开关（先登记）。
+
+**实现与验证**（2026-12-03，`feat/board-link-nodes`）：
+
+- 代码：`app/board_link/gimbal_node.*`、`chassis_node.*`，`app/chassis/status.*`；两个节点的 profile 加 `board_link` 能力与参数（云台 `GimbalEnd` 2/4/20 ms、输入过期 20 ms；底盘断线 50 ms、`chassis.state` 过期 20 ms、安全门 50 ms），组合根加任务 `board_link`（1 ms；云台优先级 23、底盘 26），底盘任务加 `Status` 与安全门；`arch_check.py` 加 `NODE_PUBLISHERS`，architecture 规则 17 改写。
+- 宿主测试：`board_link_nodes` 11 个场景、`chassis_status`，`ctest` 136/136；format、arch_check、naming、black、ruff 通过。故意改坏 19 处全被抓到（云台端：stop 与 `command.chassis` 不看新鲜度、不钳位、注入不覆盖 stop、不合格的注入也生效、拒绝后反复计数、过期每轮计数、镜像的标志位拆错、不认识的组号不计数；底盘端：每轮都发布 `safety.stop`、`chassis.state` 不看新鲜度、状态不钳位、没有来源也放进轮换、发射组冷却取错来源、浮点不清零、急停位不转发；`Status`：舵的故障位移错、电流计超时差一拍、只看轮的禁止）。
+- 固件（Debug，与 `4c57032` 比）：云台 text +14 576 B、data +908 B、bss +3208 B；底盘 text +30 956 B、data +1300 B、bss +3216 B；bringup 的 `.bin` 逐字节相同。
+- 台架（两板不接 24 V 与电机，云台 PC 直控，指令靠注入）：10 min 294 060 个来回、两端各类错误全为 0，往返最长 3.59 ms，帧率平均约 490/s（逐秒 435–502，随两板任务的相位）；注入的三组指令在底盘端逐字段一致；停住云台（当作拔线）后底盘安全门 47.6–50.8 ms 锁住、恢复后要 arm 变化才放开；停住底盘后云台 17.9–19.9 ms 判离线；复位任一块板都能恢复；版本不符时两端计数、判离线，底盘照样应答、不发布指令；两块板的链路任务与底盘 1 ms 任务不错过周期。记录：[L3 台架记录](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L3-台架记录.md)。
+- 台架上发现：复位底盘板时约 15% 停在 `Error_Handler`（对端照发时 UART 开始接收前上溢出），修复单独登记为 Decision-20261203-05、先合入 `dev`。
+
+**待办**：
+
+- 上车后：遥控开车，拔线刹停并锁定（plan L3 的上车项）。
+- 帧率随两板 1 ms 任务的相位变化（约每 2.5 min 有一段降到 460 左右，平均约 490/s，见台架记录 §4.1）；要稳定 500 就让底盘在收帧中断里应答，或放宽时间格，先不改。
+- 附加组：台架上底盘没接裁判系统与电流计，状态帧不带附加组；有实物后核对云台端解出的值。
+
+**回退**：回退本分支的提交；两个节点回到 L3a 的样子（链路不进固件）。
 
 ---
 

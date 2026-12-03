@@ -207,7 +207,7 @@ void boot_run(void);        // 默认任务：留给 assembly 的周期工作（
 | 项 | 规定 |
 |---|---|
 | 数据 | 每个 topic 一种消息类型；发布覆盖旧值，订阅者读最新一份。不排队，不保证每条都收到；丢了几次可以观测 |
-| 发布者 | 每个 topic 只有一个发布者。`claim_publisher()` 每个 topic 只能成功一次，在初始化阶段调用，返回无效句柄则 `boot_init()` 失败；句柄可移动、不可拷贝 |
+| 发布者 | 每个 topic 只有一个发布者（指一个固件之内：板间链路两端转发的 `safety.stop`、`command.chassis`、`chassis.state` 在两个节点上由不同的能力发布，允许的位置列在 `arch_check.py` 的 `NODE_PUBLISHERS`，Decision-20261203-04）。`claim_publisher()` 每个 topic 只能成功一次，在初始化阶段调用，返回无效句柄则 `boot_init()` 失败；句柄可移动、不可拷贝 |
 | 中断 | 框架中断里可以发布、可以 `update()`，不能 `wait()`；框架线以上的中断不得使用 topic（§3.2，见下方"读写竞态"） |
 | 订阅 | `Subscriber` 记住自己读到的版本，一个上下文一个。`update(msg) -> bool`：有没读过的新数据才拷贝；`wait(msg, timeout) -> bool`：有没读过的就立即返回，否则睡到下一次发布或超时，只在任务里用；用 `wait()` 的先在初始化阶段 `enable_wait()` 占一个等待槽 |
 | 消息 | 可平凡拷贝，不超过 `topic::MAX_MESSAGE_SIZE`（暂定 64 字节），都由 `static_assert` 检查；只用标准整数、浮点、`bool` 与定长数组 |
@@ -394,7 +394,7 @@ EXECUTABLE  firmware_<profile>
 | 14 | 框架与能力开启 `-Wdouble-promotion`，豁免清单见 X-06 | 编译选项（`framework_library`、`utils_library`、`app_library`） | 已执行（F3，Decision-20261101-02） |
 | 15 | 框架（`src/`、`platform/`、`cmake/`）不得引用产品的路径或 target | 文本扫描 + 框架独立构建 | 已执行 |
 | 16 | C 链接只允许 §9.3 列出的几处；覆盖 HAL 弱符号的 `.cpp` 必须 include 对应 HAL 头 | `nm` 检查 `HAL_*Callback`：port 定义的回调都是强符号，没有被 C++ 改名的回调；文本扫描：`extern "C"` 只出现在 §9.3 的位置 | 已执行（回调自 F2 第 1 步，C 链接位置自 F2 第 5 步） |
-| 17 | topic 只在 `app/topics` 定义；每个 topic 一个发布者；消息可平凡拷贝，只用标准标量与定长数组 | `static_assert` + 初始化检查 + 文本扫描（定义位置、发布句柄只在一处取得、清单头的 include） | 已执行（F1） |
+| 17 | topic 只在 `app/topics` 定义；每个 topic 一个发布者（一个固件之内，跨节点的见 `NODE_PUBLISHERS`）；消息可平凡拷贝，只用标准标量与定长数组 | `static_assert` + 初始化检查 + 文本扫描（定义位置、发布句柄只在一处取得、清单头的 include） | 已执行（F1） |
 | 18 | 能力之间只经 topic 通信：`app_<capability>` 不得依赖其他 `app_<capability>` | 依赖图（能力层只能依赖 `app_topics`，不能依赖能力层自己） | 已执行（F2 第 4 步，旧 app 归档后不再有放行） |
 
 ### 5.3 CI 检查

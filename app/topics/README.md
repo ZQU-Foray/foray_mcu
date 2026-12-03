@@ -8,13 +8,13 @@
 |---|---|---|
 | `bringup.heartbeat`、`bringup.imu_event`、`bringup.imu`、`bringup.sbus` | `bringup.hpp` | bringup 的各外设检查（框架验证用，Decision-20261031-12、Decision-20261101-03） |
 | `imu.event`（中断里发布）、`imu.attitude` | `imu.hpp` | `imu::Imu` → 云台、链路、任务运行器 |
-| `safety.stop` | `safety.hpp` | 仲裁 `command::Arbiter` → `actuator::SafetyGate`（Decision-20261105-03） |
+| `safety.stop` | `safety.hpp` | 云台节点：仲裁 `command::Arbiter` → `actuator::SafetyGate`、板间链路（Decision-20261105-03）；底盘节点：板间链路 `board_link::ChassisNode` → `actuator::SafetyGate`（每帧有效指令一次，Decision-20261203-04） |
 | `pc_link.control` | `pc_link.hpp` | `pc_link::PcLink` → 仲裁（自瞄目标） |
 | `remote.input` | `remote.hpp` | `remote::Remote` → 仲裁（Decision-20261105-03）；消息类型在 `operator_input.hpp` |
 | `command.gimbal` | `command.hpp` | 仲裁 → `gimbal::Gimbal` |
-| `command.chassis` | `command.hpp` | 云台节点：仲裁 → 板间链路（L3）；底盘节点：板间链路 → 底盘能力（Decision-20261203-03） |
+| `command.chassis` | `command.hpp` | 云台节点：仲裁 → 板间链路 `board_link::GimbalNode`；底盘节点：`board_link::ChassisNode` → 底盘能力（S2 起订阅；Decision-20261203-03、Decision-20261203-04） |
 | `gimbal.state` | `gimbal.hpp` | `gimbal::Gimbal` → 仲裁（接管范围；yaw 关节角随 `command.chassis` 发给底盘） |
-| `chassis.state` | `chassis.hpp` | 底盘节点：底盘能力 → 板间链路；云台节点：板间链路镜像 → HUD、诊断（L3 起有发布者，Decision-20261203-03） |
+| `chassis.state` | `chassis.hpp` | 底盘节点：`chassis::Status` → 板间链路；云台节点：`board_link::GimbalNode` 镜像 → HUD、诊断（还没有订阅者；Decision-20261203-03、Decision-20261203-04） |
 | `referee.match`、`referee.self`、`referee.power`、`referee.ammo`、`referee.team`、`referee.field`、`referee.events`、`referee.link`、`referee.map_command` | `referee.hpp` | `referee::Referee`（裁判系统常规链路）→ 仲裁、以后的底盘/发射、诊断（Decision-20261126-01） |
 | `power.measurement` | `power.hpp` | `power_meter::PowerMeter`（电流计分电板）→ 底盘（功率限制）、诊断（Decision-20261128-04） |
 
@@ -22,7 +22,7 @@
 
 第二部分（图传与键鼠）再加 `referee.operator_input`，与 `remote.input` 同一种消息类型。
 
-`command.chassis` 与 `chassis.state` 在两个节点上由不同的能力发布（每个节点仍只有一个发布者），类型与含义两边相同，板间链路原样转发。
+`safety.stop`、`command.chassis` 与 `chassis.state` 在两个节点上由不同的能力发布（每个节点仍只有一个发布者；`arch_check.py` 的 `NODE_PUBLISHERS` 列出允许的位置），类型与含义两边相同，板间链路原样转发。
 
 ## 约定
 

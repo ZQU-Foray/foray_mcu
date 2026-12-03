@@ -35,9 +35,9 @@ foray_mcu/
 │   ├── pc_link/              上位机链路能力 PcLink：RoboLink v0.2 经 USB，姿态上传、控制快照发布到 pc_link.control（Decision-20261103-01）；快照的角加速度前馈见 Decision-20261126-02
 │   ├── referee/              裁判系统常规链路能力 Referee：帧层定界、20 条命令解码、快照与派生量、0x0303/0x0206 去重、链路判活，发布 referee.* 9 个 topic（先只收，Decision-20261126-01）
 │   ├── actuator/             安全门 SafetyGate：按 safety.stop 集中禁止关节出力（Decision-20261102-03）；PowerOutputs：板上可控 24 V 输出，从 bringup 移入（Decision-20261105-01）
-│   ├── chassis/              底盘能力 Chassis：4 轮（M3508，CAN1）+ 4 舵（GM6020，CAN2）电机组，逐关节力矩/转速/位置闭环与在线调参（Decision-20261128-01）；舵轮运动学与底盘速度闭环在后续步骤加入
+│   ├── chassis/              底盘能力 Chassis：4 轮（M3508，CAN1）+ 4 舵（GM6020，CAN2）电机组，逐关节力矩/转速/位置闭环与在线调参（Decision-20261128-01）；Status 发布最小的 chassis.state（Decision-20261203-04）；舵轮运动学与底盘速度闭环在后续步骤加入
 │   ├── power_meter/          电流计分电板 PowerMeter：USART1 私有协议 → power.measurement（4 轮功率/电压/电流、有效位、总功率；通道映射在 profile）（Decision-20261128-04）
-│   ├── board_link/           板间链路（RS485，USART2）：协议 v1 的消息与附加组、组轮换、云台端 GimbalEnd 与底盘端 ChassisEnd（L2 只做收发，不接 topic；Decision-20261202-02）
+│   ├── board_link/           板间链路（RS485，USART2）：协议 v1 的消息与附加组、组轮换、云台端 GimbalEnd 与底盘端 ChassisEnd（收发，不接 topic；Decision-20261202-02）；接 topic 的两端 GimbalNode、ChassisNode（含调试器注入，Decision-20261203-04）
 │   ├── motor_bench/          电机台架 MotorBench：两轴力矩/转速/位置闭环，EmberProbe 写指令与增益、读报告；3508/6020 上板验证用（Decision-20261126-03）；2026-11-28 起从底盘 profile 退役，保留作宿主回归
 │   ├── gimbal/               云台能力 Gimbal：IMU 闭环双轴串级、力矩模式、DISABLED/ENABLING/HOLD/TRACK、安全门（Decision-20261105-01）；axis_loop.hpp 是单轴控制律；调试接口：录制与在线调参（Decision-20261106-01）
 │   ├── remote/               遥控能力 Remote：SBUS → 统一的操作输入 remote.input（Decision-20261105-03）
@@ -59,14 +59,14 @@ foray_mcu/
 ├── legacy/                   迁移源的 README 与既有架构图（源码已在 P2、P2.5 全部搬出）
 │   ├── .docs/images/         既有架构图
 │   └── README.md
-├── test/host/                宿主测试（由根工程 host-tests preset 引入，124 项 ctest；来源 fd1edbb 与 F1–F4 新增，见 test/host/README.md）
+├── test/host/                宿主测试（由根工程 host-tests preset 引入，136 项 ctest；来源 fd1edbb 与 F1–F4 新增，见 test/host/README.md）
 ├── test/host_sim/            宿主后端的联调测试（由 host-sim preset 引入）：自建 PTY 扮上位机，验握手、判活与断开（Decision-20261113-01）
 ├── test/framework/           框架独立构建用：template_check.cpp 显式实例化只有头文件的模板（F1，Decision-20261031-06）
 ├── test/data/imu/            真实 IMU 数据（原固件静态陀螺采集 ×2）
 ├── test/data/heater/         加热冷启动曲线：原固件（L6 的验收下限）、2026-11-01 旧 PI 与模型预测的对照
 ├── test/data/referee/        裁判系统标准帧 golden_v1_0_0.txt（39 条，由 tool/referee/make_golden.py 生成）
 ├── test/data/board_link/     板间链路标准帧 golden_v1.txt（31 条，由 tool/board_link/make_golden.py 生成）
-├── tool/debug/               SWD 只读轮询、bringup 上板探测（bringup_probe.py）、板间 RS485 双板探测（link_check_probe.py）、云台调参探测（gimbal_probe.py）、IMU 采集与加热日志解码（Python）
+├── tool/debug/               SWD 只读轮询、bringup 上板探测（bringup_probe.py）、板间 RS485 双板探测（L1 自检 link_check_probe.py、L3 两个节点 board_link_probe.py）、云台调参探测（gimbal_probe.py）、IMU 采集与加热日志解码（Python）
 ├── tool/control/             控制律的设计与辨识工具（lqr_design.py、identify_axis.py、models.py；Decision-20261106-01）
 ├── tool/robolink/            上位机链路的 PC 端探测与标准帧生成（link_probe.py、make_golden.py）
 ├── tool/referee/             裁判系统标准帧生成与串口回放（make_golden.py、replay.py；Decision-20261126-01）
@@ -194,7 +194,7 @@ foray_mcu/
 | 组织合规件 | `.foray-layer`、`CODEOWNERS`、`.github/workflows/ci.yml` | ✅ 已落地 |
 | 链路协议 RoboLink v0.2 | `src/middleware/robolink/`、标准帧 `test/data/robolink/`、生成器与 PC 端核对 `tool/robolink/` | 🚧 阶段 A：编解码完成（Decision-20261103-01）；会话、IMU 与链路能力进行中 |
 | 裁判系统接入（2027 协议） | `src/driver/protocol/referee/`、`app/referee/`、`app/topics/referee.hpp`、标准帧 `test/data/referee/`、生成器与回放 `tool/referee/` | 🚧 R1、R2 完成（帧层、接收、9 个 topic、底盘节点 profile；2026-11-26，Decision-20261126-01）；HUD/发送与图传待做 |
-| 板间链路（RS485） | `src/driver/protocol/board_link/`、`app/board_link/`、标准帧 `test/data/board_link/`、生成器 `tool/board_link/`、协议说明 `docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L2-协议说明.md` | 🚧 L1 物理层、L2 协议 v1、L3a 底盘指令 topic（`command.chassis`、`chassis.state`，仲裁发布底盘指令）完成（2026-12-03，Decision-20261202-02、Decision-20261203-03）；L3 接 topic 与双板联调待做 |
+| 板间链路（RS485） | `src/driver/protocol/board_link/`、`app/board_link/`、标准帧 `test/data/board_link/`、生成器 `tool/board_link/`、协议说明 `docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L2-协议说明.md` | 🚧 L1 物理层、L2 协议 v1、L3a 底盘指令 topic（`command.chassis`、`chassis.state`，仲裁发布底盘指令）、L3 两端接 topic 与双板联调（`GimbalNode`、`ChassisNode`，底盘节点加安全门；探测 `tool/debug/board_link_probe.py`）台架部分完成（2026-12-03，Decision-20261202-02、Decision-20261203-03、Decision-20261203-04）；上车复测待做 |
 | 架构判据 | `docs/ai/architecture.md` | 📄 v2（2026-10-27，待审阅） |
 | 架构评审 | `docs/ai/reviews/`（v1.0；旧版在 `archive/`） | 📄 历史记录，与 v2 冲突处以 v2 为准 |
 | 迁移基线证据 | `docs/ai/decisions/2026-10-25-迁移基线与对照.md`、`docs/ai/decisions/baseline-a2cfd16/`、`docs/ai/assets/controller_code-固件恢复可行性评估.md` | ✅ P0 已复核 |
