@@ -37,11 +37,9 @@ ANON = "'(anonymous namespace)::{}'"
 LINK = ANON.format("g_link_check")
 ITEMS = [
     ("link", LINK + ".report_"),
-    ("port", LINK + ".report_.ports._M_elems[]"),
     ("runner", ANON.format("g_runner") + ".status_._M_elems[]"),
 ]
 LINK_TASK = probe.TASKS.index("link")
-PORT_NAMES = ["A（USART2）", "B（USART3）"]
 ROLES = {0: "应答端", 1: "发起端"}
 EXPECTED_RATE = 500.0  # 发起端 2 ms 一帧
 
@@ -146,43 +144,32 @@ ERROR_FIELDS = [
 ]
 
 
-def port_delta(first, second, port: int, field: str) -> int:
-    return (
-        int(second[f"port[{port}].{field}"]) - int(first[f"port[{port}].{field}"])
-    ) & 0xFFFFFFFF
+def field_delta(first, second, field: str) -> int:
+    return (int(second[f"link.{field}"]) - int(first[f"link.{field}"])) & 0xFFFFFFFF
 
 
 def watch(boards, decoded: dict[str, list], log) -> list[tuple[bool, str]]:
-    """逐秒列出两块板两个口的有效帧、错误与丢弃字节；最后 5 s 没有错误、A 口约 500 帧/s 算已恢复。"""
+    """逐秒列出两块板的有效帧、错误与丢弃字节；最后 5 s 没有错误、约 500 帧/s 算已恢复。"""
     count = min(len(samples) for samples in decoded.values())
-    header = "  t/s " + "".join(
-        f" | {label}{PORT_NAMES[port][0]} 帧/s 错 弃"
-        for label in boards
-        for port in range(2)
-    )
-    log(header)
+    log("  t/s " + "".join(f" | {label} 帧/s 错 弃" for label in boards))
     tail: list[tuple[float, int]] = []
-    totals = {label: [0] * 2 for label in boards}
+    totals = {label: 0 for label in boards}
     for index in range(1, count):
         cells = []
-        a_frames, a_errors = 0.0, 0  # A 口：发起端收到的应答，两端的错误
+        round_trips, errors_total = 0.0, 0  # 发起端收到的应答；两端的错误
         for label in boards:
             first, second = decoded[label][index - 1], decoded[label][index]
             seconds = (
                 (int(second["TIM2"]) - int(first["TIM2"])) & 0xFFFFFFFF
             ) / 1e6 or 1.0
-            for port in range(2):
-                frames = port_delta(first, second, port, "frames") / seconds
-                errors = sum(
-                    port_delta(first, second, port, field) for field in ERROR_FIELDS
-                )
-                discarded = port_delta(first, second, port, "discarded_bytes")
-                totals[label][port] += errors
-                cells.append(f" | {frames:13.0f} {errors:3d} {discarded:3d}")
-                if port == 0:
-                    a_frames = frames if label == "发起端" else a_frames
-                    a_errors += errors
-        tail.append((a_frames, a_errors))
+            frames = field_delta(first, second, "frames") / seconds
+            errors = sum(field_delta(first, second, field) for field in ERROR_FIELDS)
+            discarded = field_delta(first, second, "discarded_bytes")
+            totals[label] += errors
+            cells.append(f" | {frames:11.0f} {errors:3d} {discarded:3d}")
+            round_trips = frames if label == "发起端" else round_trips
+            errors_total += errors
+        tail.append((round_trips, errors_total))
         log(f"  {index:4d} " + "".join(cells))
     recent = tail[-5:]
     recovered = len(recent) == 5 and all(
@@ -191,15 +178,13 @@ def watch(boards, decoded: dict[str, list], log) -> list[tuple[bool, str]]:
     log()
     log(
         "  整段的错误合计（坏帧、丢失、意外、数据错、写失败、UART 错误与丢字节）："
-        + "，".join(
-            f"{label} A {totals[label][0]}、B {totals[label][1]}" for label in boards
-        )
+        + "，".join(f"{label} {totals[label]}" for label in boards)
     )
     return [
         (
             recovered,
             (
-                f"最后 5 s：A 口每秒 {', '.join(f'{frames:.0f}' for frames, _ in recent)} 个来回，"
+                f"最后 5 s：每秒 {', '.join(f'{frames:.0f}' for frames, _ in recent)} 个来回，"
                 f"错误 {sum(errors for _, errors in recent)}（{'已恢复' if recovered else '没有恢复'}）"
             ),
         )
@@ -306,55 +291,41 @@ def summarize(
             )
         )
 
-    def delta(port: int, field: str) -> int:
-        return int(second[f"port[{port}].{field}"]) - int(
-            first[f"port[{port}].{field}"]
-        )
+    def delta(field: str) -> int:
+        return int(second[f"link.{field}"]) - int(first[f"link.{field}"])
 
-    rates: dict[str, object] = {"role": role, "seconds": seconds}
+    def rate(field: str) -> float:
+        return delta(field) / seconds if seconds > 0.0 else 0.0
+
     log(
         f"  {label}（{ROLES.get(role, role)}，统计已清零 {second['link.clear_count']} 次）"
     )
     log(
-        "    口           收字节/s  有效帧/s  回声/s  发出/s  坏帧  丢弃字节  丢失  意外  数据错  忙  写失败  "
-        "UART错误  UART丢字节  对端口  往返(末/最大)µs"
+        "    收字节/s  有效帧/s  回声/s  发出/s  坏帧  丢弃字节  丢失  意外  数据错  忙  写失败  "
+        "UART错误  UART丢字节  往返(末/最大)µs"
     )
-
-    def rate(port: int, field: str) -> float:
-        return delta(port, field) / seconds if seconds > 0.0 else 0.0
-
-    for port in range(2):
-        peer = int(second[f"port[{port}].peer_port"])
-        log(
-            f"    {PORT_NAMES[port]:<11} {rate(port, 'rx_bytes'):9.0f} {rate(port, 'frames'):9.1f} "
-            f"{rate(port, 'echo_frames'):7.1f} {rate(port, 'sent'):7.1f} {delta(port, 'bad_frames'):5d} "
-            f"{delta(port, 'discarded_bytes'):9d} {delta(port, 'lost'):5d} {delta(port, 'unexpected'):5d} "
-            f"{delta(port, 'payload_errors'):6d} {delta(port, 'write_busy'):3d} {delta(port, 'write_failed'):6d} "
-            f"{delta(port, 'uart.error_event_count'):9d} {delta(port, 'uart.dropped_byte_count'):11d} "
-            f"{chr(peer) if peer else '-':>6}  {second[f'port[{port}].rtt_last_us']}/{second[f'port[{port}].rtt_max_us']}"
-        )
-        log(
-            f"    {'':<11} 清零以来累计：有效帧 {second[f'port[{port}].frames']}、回声 {second[f'port[{port}].echo_frames']}、"
-            f"坏帧 {second[f'port[{port}].bad_frames']}、丢弃字节 {second[f'port[{port}].discarded_bytes']}、"
-            f"丢失 {second[f'port[{port}].lost']}、意外 {second[f'port[{port}].unexpected']}、"
-            f"数据错 {second[f'port[{port}].payload_errors']}；UART 上电以来：错误 {second[f'port[{port}].uart.error_event_count']}、"
-            f"丢字节 {second[f'port[{port}].uart.dropped_byte_count']}"
-        )
-        rates[f"{port}.frames"] = rate(port, "frames")
-        rates[f"{port}.echo"] = rate(port, "echo_frames")
-        rates[f"{port}.sent"] = rate(port, "sent")
-        rates[f"{port}.errors"] = (
-            delta(port, "bad_frames")
-            + delta(port, "lost")
-            + delta(port, "unexpected")
-            + delta(port, "payload_errors")
-            + delta(port, "write_failed")
-            + delta(port, "uart.error_event_count")
-            + delta(port, "uart.dropped_byte_count")
-        )
-        rates[f"{port}.ready"] = bool(second[f"port[{port}].port_ready"])
-        rates[f"{port}.peer"] = chr(peer) if peer else ""
-        rates[f"{port}.rtt_max"] = int(second[f"port[{port}].rtt_max_us"])
+    log(
+        f"    {rate('rx_bytes'):8.0f} {rate('frames'):9.1f} {rate('echo_frames'):7.1f} {rate('sent'):7.1f} "
+        f"{delta('bad_frames'):5d} {delta('discarded_bytes'):9d} {delta('lost'):5d} {delta('unexpected'):5d} "
+        f"{delta('payload_errors'):6d} {delta('write_busy'):3d} {delta('write_failed'):6d} "
+        f"{delta('uart.error_event_count'):9d} {delta('uart.dropped_byte_count'):11d}  "
+        f"{second['link.rtt_last_us']}/{second['link.rtt_max_us']}"
+    )
+    log(
+        f"    清零以来累计：有效帧 {second['link.frames']}、回声 {second['link.echo_frames']}、"
+        f"坏帧 {second['link.bad_frames']}、丢弃字节 {second['link.discarded_bytes']}、"
+        f"丢失 {second['link.lost']}、意外 {second['link.unexpected']}、"
+        f"数据错 {second['link.payload_errors']}；UART 上电以来：错误 {second['link.uart.error_event_count']}、"
+        f"丢字节 {second['link.uart.dropped_byte_count']}"
+    )
+    rates: dict[str, object] = {
+        "role": role,
+        "seconds": seconds,
+        "frames": rate("frames"),
+        "echo": rate("echo_frames"),
+        "errors": sum(delta(field) for field in ERROR_FIELDS),
+        "rtt_max": int(second["link.rtt_max_us"]),
+    }
     return checks, rates
 
 
@@ -488,41 +459,37 @@ def main() -> int:
                 "角色：一块发起、一块应答",
             )
         )
-        for port in range(2):
-            name = PORT_NAMES[port]
-            linked = float(initiator[f"{port}.frames"]) > 0.0
-            if not linked:
-                checks.append(
-                    (
-                        port == 1,
-                        (
-                            f"{name}：发起端收不到应答（{'本次没接线' if port == 1 else '检查接线、A/B 线序与收发器供电'}）"
-                            f"，应答端每秒收到 {float(responder[f'{port}.frames']):.1f} 帧"
-                        ),
-                    )
-                )
-                continue
-            rate = float(initiator[f"{port}.frames"])
+        round_trips = float(initiator["frames"])
+        if round_trips <= 0.0:
             checks.append(
                 (
-                    0.9 * EXPECTED_RATE <= rate <= 1.05 * EXPECTED_RATE,
-                    f"{name}：每秒 {rate:.1f} 个来回（应约 {EXPECTED_RATE:.0f}），往返最长 {initiator[f'{port}.rtt_max']} µs",
+                    False,
+                    (
+                        "发起端收不到应答（检查接线、A/B 线序与收发器供电），"
+                        f"应答端每秒收到 {float(responder['frames']):.1f} 帧"
+                    ),
                 )
             )
-            errors = int(initiator[f"{port}.errors"]) + int(responder[f"{port}.errors"])
+        else:
+            checks.append(
+                (
+                    0.9 * EXPECTED_RATE <= round_trips <= 1.05 * EXPECTED_RATE,
+                    f"每秒 {round_trips:.1f} 个来回（应约 {EXPECTED_RATE:.0f}），往返最长 {initiator['rtt_max']} µs",
+                )
+            )
+            errors = int(initiator["errors"]) + int(responder["errors"])
             checks.append(
                 (
                     errors == 0,
-                    f"{name}：坏帧、丢失、意外、数据错、写失败与 UART 错误合计 {errors}",
+                    f"坏帧、丢失、意外、数据错、写失败与 UART 错误合计 {errors}",
                 )
             )
             checks.append(
                 (
                     True,
                     (
-                        f"{name}：发起端 {name[0]} 口 ↔ 应答端 {initiator[f'{port}.peer']} 口；回声：发起端每秒 "
-                        f"{float(initiator[f'{port}.echo']):.1f} 帧、应答端每秒 {float(responder[f'{port}.echo']):.1f} 帧"
-                        f"（{'收发器发送时不关接收' if float(initiator[f'{port}.echo']) > 0.0 else '没有回声'}）"
+                        f"回声：发起端每秒 {float(initiator['echo']):.1f} 帧、应答端每秒 {float(responder['echo']):.1f} 帧"
+                        f"（{'收发器发送时不关接收' if float(initiator['echo']) > 0.0 else '没有回声'}）"
                     ),
                 )
             )

@@ -14,11 +14,10 @@ namespace
 using Frame = std::array<std::uint8_t, LinkCheck::FRAME_LENGTH>;
 
 constexpr std::size_t KIND_OFFSET{2U};
-constexpr std::size_t PORT_OFFSET{3U};
-constexpr std::size_t SEQUENCE_OFFSET{4U};
-constexpr std::size_t COUNT_OFFSET{8U};
-constexpr std::size_t REQUEST_PORT_OFFSET{12U};
+constexpr std::size_t SEQUENCE_OFFSET{3U};
+constexpr std::size_t COUNT_OFFSET{7U};
 constexpr std::size_t CRC_OFFSET{30U};
+static_assert(COUNT_OFFSET + 4U == LinkCheck::PAYLOAD_OFFSET, "应答计数之后是数据");
 static_assert(LinkCheck::PAYLOAD_OFFSET + LinkCheck::PAYLOAD_LENGTH == CRC_OFFSET, "数据之后紧跟 CRC");
 static_assert(CRC_OFFSET + 2U == LinkCheck::FRAME_LENGTH, "CRC 是最后两个字节");
 
@@ -42,18 +41,15 @@ std::uint32_t get_u32(const std::uint8_t *data) noexcept
     return value;
 }
 
-Frame make_frame(std::uint8_t kind, std::uint8_t port, std::uint32_t sequence, std::uint32_t count,
-                 std::uint8_t request_port, const std::uint8_t *payload) noexcept
+Frame make_frame(std::uint8_t kind, std::uint32_t sequence, std::uint32_t count, const std::uint8_t *payload) noexcept
 {
     Frame frame{};
     frame[0] = LinkCheck::HEADER_0;
     frame[1] = LinkCheck::HEADER_1;
     frame[KIND_OFFSET] = kind;
-    frame[PORT_OFFSET] = port;
-    put_u32(&frame[SEQUENCE_OFFSET], sequence);
-    put_u32(&frame[COUNT_OFFSET], count);
-    frame[REQUEST_PORT_OFFSET] = request_port;
-    std::memcpy(&frame[LinkCheck::PAYLOAD_OFFSET], payload, LinkCheck::PAYLOAD_LENGTH);
+    put_u32(frame.data() + SEQUENCE_OFFSET, sequence);
+    put_u32(frame.data() + COUNT_OFFSET, count);
+    std::memcpy(frame.data() + LinkCheck::PAYLOAD_OFFSET, payload, LinkCheck::PAYLOAD_LENGTH);
     const std::uint16_t crc = crc::crc16_calc(frame.data(), CRC_OFFSET);
     frame[CRC_OFFSET] = static_cast<std::uint8_t>(crc & 0xFFU);
     frame[CRC_OFFSET + 1U] = static_cast<std::uint8_t>(crc >> 8U);
@@ -93,12 +89,14 @@ bool LinkCheck::init(const Config &config) noexcept
     {
         return false;
     }
+    port_ = config.port;
     parameters_ = config.parameters;
-    ports_ = {};
-    ports_[0].port = config.port_a;
-    ports_[0].tag = static_cast<std::uint8_t>('A');
-    ports_[1].port = config.port_b;
-    ports_[1].tag = static_cast<std::uint8_t>('B');
+    length_ = 0U;
+    next_sequence_ = 0U;
+    outstanding_ = false;
+    has_request_ = false;
+    has_peer_ = false;
+    reply_count_ = 0U;
     request_ = Request{Role::RESPONDER, 0U};
     applied_ = request_;
     report_ = Report{};
@@ -114,17 +112,13 @@ void LinkCheck::step(hal::os::Microseconds now) noexcept
         return;
     }
     apply_request();
-    for (std::size_t index = 0U; index < PORT_COUNT; ++index)
+    receive(now);
+    if (report_.role == Role::INITIATOR)
     {
-        receive(index, now);
-        if (report_.role == Role::INITIATOR)
-        {
-            run_initiator(index, now);
-        }
-        PortReport &report = report_.ports[index];
-        report.port_ready = ports_[index].port.is_ready();
-        report.uart = ports_[index].port.statistics();
+        run_initiator(now);
     }
+    report_.port_ready = port_.is_ready();
+    report_.uart = port_.statistics();
 }
 
 void LinkCheck::apply_request() noexcept
@@ -137,51 +131,46 @@ void LinkCheck::apply_request() noexcept
     // 统计从头开始。只是清零时收发状态不动：在等的应答照常收下、按原来的时间格发，
     // 不会马上再发一帧去和路上的应答相撞；序号继续往上数，应答端不会误判跳号。换角色时收发状态也从头开始
     const Role role = request.role == Role::INITIATOR ? Role::INITIATOR : Role::RESPONDER;
-    for (std::size_t index = 0U; index < PORT_COUNT; ++index)
+    if (role != report_.role)
     {
-        if (role != report_.role)
-        {
-            PortState &state = ports_[index];
-            state.length = 0U;
-            state.outstanding = false;
-            state.has_request = false;
-            state.has_peer = false;
-        }
-        report_.ports[index] = PortReport{};
+        length_ = 0U;
+        outstanding_ = false;
+        has_request_ = false;
+        has_peer_ = false;
     }
-    applied_ = request; // 记原样的请求：调试器写了不认识的角色也只清零一次
+    const std::uint32_t clear_count = report_.clear_count + 1U;
+    report_ = Report{};
     report_.role = role;
-    ++report_.clear_count;
+    report_.clear_count = clear_count;
+    applied_ = request; // 记原样的请求：调试器写了不认识的角色也只清零一次
 }
 
-void LinkCheck::receive(std::size_t index, hal::os::Microseconds now) noexcept
+void LinkCheck::receive(hal::os::Microseconds now) noexcept
 {
-    PortState &state = ports_[index];
-    PortReport &report = report_.ports[index];
     std::array<std::uint8_t, READ_CHUNK> chunk{};
-    for (std::size_t length = state.port.read(chunk.data(), chunk.size()); length > 0U;
-         length = state.port.read(chunk.data(), chunk.size()))
+    for (std::size_t length = port_.read(chunk.data(), chunk.size()); length > 0U;
+         length = port_.read(chunk.data(), chunk.size()))
     {
-        report.rx_bytes += static_cast<std::uint32_t>(length);
+        report_.rx_bytes += static_cast<std::uint32_t>(length);
         std::size_t offset = 0U;
         while (offset < length)
         {
             // 用 data() 加偏移取地址：偏移可以等于长度（缓冲区正好装满、或两帧都处理完），下标运算符会越界
-            const std::size_t count = std::min(state.buffer.size() - state.length, length - offset);
-            std::memcpy(state.buffer.data() + state.length, chunk.data() + offset, count);
-            state.length += count;
+            const std::size_t count = std::min(buffer_.size() - length_, length - offset);
+            std::memcpy(buffer_.data() + length_, chunk.data() + offset, count);
+            length_ += count;
             offset += count;
 
             // 找帧头、凑满一帧、核对 CRC；不对就丢一个字节重新找。循环结束时缓冲区里不足一帧
             std::size_t start = 0U;
-            while (start < state.length)
+            while (start < length_)
             {
-                const std::uint8_t *candidate = state.buffer.data() + start;
-                const std::size_t available = state.length - start;
+                const std::uint8_t *candidate = buffer_.data() + start;
+                const std::size_t available = length_ - start;
                 if (candidate[0] != HEADER_0 || (available >= 2U && candidate[1] != HEADER_1))
                 {
                     ++start;
-                    ++report.discarded_bytes;
+                    ++report_.discarded_bytes;
                     continue;
                 }
                 if (available < FRAME_LENGTH)
@@ -190,153 +179,142 @@ void LinkCheck::receive(std::size_t index, hal::os::Microseconds now) noexcept
                 }
                 if (!crc_valid(candidate))
                 {
-                    ++report.bad_frames;
+                    ++report_.bad_frames;
                     ++start;
-                    ++report.discarded_bytes;
+                    ++report_.discarded_bytes;
                     continue;
                 }
-                handle_frame(index, candidate, now);
+                handle_frame(candidate, now);
                 start += FRAME_LENGTH;
             }
-            std::memmove(state.buffer.data(), state.buffer.data() + start, state.length - start);
-            state.length -= start;
+            std::memmove(buffer_.data(), buffer_.data() + start, length_ - start);
+            length_ -= start;
         }
     }
 }
 
-void LinkCheck::handle_frame(std::size_t index, const std::uint8_t *frame, hal::os::Microseconds now) noexcept
+void LinkCheck::handle_frame(const std::uint8_t *frame, hal::os::Microseconds now) noexcept
 {
-    PortReport &report = report_.ports[index];
     const std::uint8_t kind = frame[KIND_OFFSET];
     if (kind != KIND_REQUEST && kind != KIND_REPLY)
     {
-        ++report.bad_frames;
+        ++report_.bad_frames;
         return;
     }
     const bool initiator = report_.role == Role::INITIATOR;
     if (kind == (initiator ? KIND_REQUEST : KIND_REPLY))
     {
-        ++report.echo_frames; // 自己这一端发的那类帧：收发器的回声
+        ++report_.echo_frames; // 自己这一端发的那类帧：收发器的回声
         return;
     }
-    ++report.frames;
-    report.peer_port = frame[PORT_OFFSET];
-    report.last_frame_us = now;
+    ++report_.frames;
+    report_.last_frame_us = now;
     if (initiator)
     {
-        handle_reply(index, frame, now);
+        handle_reply(frame, now);
     }
     else
     {
-        handle_request(index, frame);
+        handle_request(frame);
     }
-    report.last_sequence = get_u32(&frame[SEQUENCE_OFFSET]);
+    report_.last_sequence = get_u32(frame + SEQUENCE_OFFSET);
 }
 
-void LinkCheck::handle_reply(std::size_t index, const std::uint8_t *frame, hal::os::Microseconds now) noexcept
+void LinkCheck::handle_reply(const std::uint8_t *frame, hal::os::Microseconds now) noexcept
 {
-    PortState &state = ports_[index];
-    PortReport &report = report_.ports[index];
-    const std::uint32_t sequence = get_u32(&frame[SEQUENCE_OFFSET]);
-    if (!state.outstanding || sequence != state.outstanding_sequence)
+    const std::uint32_t sequence = get_u32(frame + SEQUENCE_OFFSET);
+    if (!outstanding_ || sequence != outstanding_sequence_)
     {
-        ++report.unexpected;
+        ++report_.unexpected;
         return;
     }
-    state.outstanding = false;
+    outstanding_ = false;
     const std::array<std::uint8_t, PAYLOAD_LENGTH> expected = payload_of(sequence);
-    if (std::memcmp(&frame[PAYLOAD_OFFSET], expected.data(), PAYLOAD_LENGTH) != 0 ||
-        frame[REQUEST_PORT_OFFSET] != state.tag)
+    if (std::memcmp(frame + PAYLOAD_OFFSET, expected.data(), PAYLOAD_LENGTH) != 0)
     {
-        ++report.payload_errors;
+        ++report_.payload_errors;
     }
-    const hal::os::Microseconds rtt = now - state.sent_us;
-    report.rtt_last_us = rtt;
-    report.rtt_max_us = std::max(report.rtt_max_us, rtt);
+    const hal::os::Microseconds rtt = now - sent_us_;
+    report_.rtt_last_us = rtt;
+    report_.rtt_max_us = std::max(report_.rtt_max_us, rtt);
 }
 
-void LinkCheck::handle_request(std::size_t index, const std::uint8_t *frame) noexcept
+void LinkCheck::handle_request(const std::uint8_t *frame) noexcept
 {
-    PortState &state = ports_[index];
-    PortReport &report = report_.ports[index];
-    const std::uint32_t sequence = get_u32(&frame[SEQUENCE_OFFSET]);
-    if (state.has_peer)
+    const std::uint32_t sequence = get_u32(frame + SEQUENCE_OFFSET);
+    if (has_peer_)
     {
-        if (sequence > state.peer_sequence)
+        if (sequence > peer_sequence_)
         {
-            report.lost += sequence - state.peer_sequence - 1U;
+            report_.lost += sequence - peer_sequence_ - 1U;
         }
         else
         {
-            ++report.unexpected; // 序号倒退：发起端重启或清零过
+            ++report_.unexpected; // 序号倒退：发起端重启或换过角色
         }
     }
-    state.has_peer = true;
-    state.peer_sequence = sequence;
+    has_peer_ = true;
+    peer_sequence_ = sequence;
 
-    ++state.reply_count;
-    const Frame reply = make_frame(KIND_REPLY, state.tag, sequence, state.reply_count, frame[PORT_OFFSET],
-                                   &frame[PAYLOAD_OFFSET]);
-    if (send(index, reply))
+    ++reply_count_;
+    const Frame reply = make_frame(KIND_REPLY, sequence, reply_count_, frame + PAYLOAD_OFFSET);
+    if (send(reply))
     {
-        ++report.sent;
+        ++report_.sent;
     }
 }
 
-void LinkCheck::run_initiator(std::size_t index, hal::os::Microseconds now) noexcept
+void LinkCheck::run_initiator(hal::os::Microseconds now) noexcept
 {
-    PortState &state = ports_[index];
-    PortReport &report = report_.ports[index];
-    if (state.outstanding)
+    if (outstanding_)
     {
-        if (!hal::os::has_elapsed(state.sent_us, parameters_.reply_timeout_us, now))
+        if (!hal::os::has_elapsed(sent_us_, parameters_.reply_timeout_us, now))
         {
             return; // 还在等应答：总线上可能正在回，不能发
         }
-        state.outstanding = false;
-        ++report.lost;
+        outstanding_ = false;
+        ++report_.lost;
     }
     // 按固定的时间格发：任务每轮的起始时刻有抖动，用"距上次发送满一个周期"会把一部分周期拖长一轮
-    if (state.has_request && static_cast<std::int32_t>(now - state.next_request_us) < 0)
+    if (has_request_ && static_cast<std::int32_t>(now - next_request_us_) < 0)
     {
         return;
     }
-    const std::uint32_t sequence = state.next_sequence;
+    const std::uint32_t sequence = next_sequence_;
     const std::array<std::uint8_t, PAYLOAD_LENGTH> payload = payload_of(sequence);
-    const Frame request = make_frame(KIND_REQUEST, state.tag, sequence, 0U, 0U, payload.data());
-    if (!send(index, request))
+    const Frame request = make_frame(KIND_REQUEST, sequence, 0U, payload.data());
+    if (!send(request))
     {
         return;
     }
-    ++state.next_sequence;
-    state.outstanding = true;
-    state.outstanding_sequence = sequence;
-    state.sent_us = now;
-    state.next_request_us = state.has_request ? state.next_request_us + parameters_.request_period_us
-                                              : now + parameters_.request_period_us;
-    if (static_cast<std::int32_t>(now - state.next_request_us) >= 0)
+    ++next_sequence_;
+    outstanding_ = true;
+    outstanding_sequence_ = sequence;
+    sent_us_ = now;
+    next_request_us_ =
+        has_request_ ? next_request_us_ + parameters_.request_period_us : now + parameters_.request_period_us;
+    if (static_cast<std::int32_t>(now - next_request_us_) >= 0)
     {
-        state.next_request_us = now + parameters_.request_period_us; // 落后一整格以上（等过超时）：从现在重新排
+        next_request_us_ = now + parameters_.request_period_us; // 落后一整格以上（等过超时）：从现在重新排
     }
-    state.has_request = true;
-    ++report.sent;
+    has_request_ = true;
+    ++report_.sent;
 }
 
-bool LinkCheck::send(std::size_t index, const std::array<std::uint8_t, FRAME_LENGTH> &frame) noexcept
+bool LinkCheck::send(const std::array<std::uint8_t, FRAME_LENGTH> &frame) noexcept
 {
-    PortReport &report = report_.ports[index];
-    const hal::Uart::WriteResult result = ports_[index].port.write(frame.data(), frame.size());
+    const hal::Uart::WriteResult result = port_.write(frame.data(), frame.size());
     if (result == hal::Uart::WriteResult::STARTED)
     {
         return true;
     }
     if (result == hal::Uart::WriteResult::BUSY)
     {
-        ++report.write_busy;
+        ++report_.write_busy;
     }
     else
     {
-        ++report.write_failed;
+        ++report_.write_failed;
     }
     return false;
 }

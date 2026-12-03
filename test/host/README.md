@@ -61,7 +61,7 @@ CI 的 `host-tests` 作业（`.github/workflows/ci.yml`）在 GitHub Actions 的
 | `bringup_imu` | `unit/bringup/imu_check_test.cpp` | `app_bringup` + `platform_mock`（ImuCheck：中断里发布 `bringup.imu_event`、驱动初始化、样本换算与 VQF、限频发布、加热、延迟超限） |
 | `bringup_io` | `unit/bringup/io_checks_test.cpp` | `app_bringup` + `platform_mock`（CanCheck 只收、SbusCheck 跨段拼帧与失控保护、UsbReport 状态行与回显、Indicator 两声与灯的状态、TextLine 定点格式化） |
 | `bringup_dm` | `unit/bringup/dm_check_test.cpp` | `app_bringup` + `platform_mock`（达妙电机检查，Decision-20261102-02：整个流程、跳过转动、没有电机、核对不符、使能失败；模拟电机含通讯超时与按指令的转速） |
-| `bringup_link` | `unit/bringup/link_check_test.cpp` | `app_bringup` + `platform_mock`（板间 RS485 自检 LinkCheck，Decision-20261202-02 L1：两个 LinkCheck 经替身 UART 对接——往返与时间格、两口、回声、应答或请求丢失、坏帧与跨段重同步、一轮收到两帧、数据错、只清零时在等的应答照收、角色切换与发送忙） |
+| `bringup_link` | `unit/bringup/link_check_test.cpp` | `app_bringup` + `platform_mock`（板间 RS485 自检 LinkCheck，Decision-20261202-02 L1：两个 LinkCheck 经替身 UART 对接——往返与时间格、没接线、回声、应答或请求丢失、坏帧与跨段重同步、一轮收到两帧、数据错、只清零时在等的应答照收、角色切换与发送忙） |
 | `safety_gate` | `unit/actuator/safety_gate_test.cpp` | `app_actuator` + `platform_mock`（安全门：上电锁住、确认后放开、急停锁住、解除后要再确认、发布者超时锁住，Decision-20261102-03） |
 | `power_outputs` | `unit/actuator/power_outputs_test.cpp` | `app_actuator` + `platform_mock`（电源输出：按参数打开、低电平打开的板、有一路不是输出引脚、空参数；从 bringup 移入 `app/actuator`，Decision-20261105-01） |
 | `basic_math` | `unit/math/basic_math_test.cpp` | `utils_math`（`wrap_pi`：±π 边界与右开区间、几圈以外的角度、整段扫描、非有限值；`AngleUnwrapper`：正反两个方向跨 ±π、复位、非法值，以及一直朝一个方向转 60 万拍与 double 真值的偏差 < 1e-3 rad，Decision-20261105-01、Decision-20261105-02） |
