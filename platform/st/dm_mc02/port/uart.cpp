@@ -107,6 +107,14 @@ bool start_receive(const Mapping &mapping) noexcept
     {
         SCB_CleanInvalidateDCache_by_Addr(mapping.receive_buffer, RECEIVE_DMA_CAPACITY);
     }
+    // 接收停着的时候对端可能还在发（比如本板刚复位、另一块板照常发帧）：没有硬件 FIFO，接收寄存器满了再来一个
+    // 字节就置上溢出标志。HAL 先启动 DMA、开错误中断，最后才置 DMAR；带着上溢出标志开中断，错误中断就在这两步
+    // 之间进来，HAL 当作非 DMA 接收直接调错误回调，那时 DMA 还在忙，重新开接收失败，HAL 随后照样置上 DMAR，
+    // 端口从此收不到数据（上电时 init_uart() 因此失败）。所以先清错误标志、丢掉已收到的数据，并在临界区里
+    // 开始接收：屏蔽期间约 1 µs，1 Mbps 下两个字节要 20 µs，等不到上溢出。
+    const hal::os::CriticalSection guard;
+    __HAL_UART_CLEAR_FLAG(handle, UART_CLEAR_OREF | UART_CLEAR_NEF | UART_CLEAR_PEF | UART_CLEAR_FEF);
+    __HAL_UART_SEND_REQ(handle, UART_RXDATA_FLUSH_REQUEST);
     if (HAL_UARTEx_ReceiveToIdle_DMA(handle, mapping.receive_buffer, RECEIVE_DMA_CAPACITY) != HAL_OK)
     {
         return false;
