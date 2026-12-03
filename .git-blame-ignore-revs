@@ -47,3 +47,6 @@ b91eaa9b8bcb7d9e797e55bb9de8dab442ddfb3f
 
 # 补上裁判系统命令表与帧解析的 clang-format（style: 7a5c5d5）
 7a5c5d5a64a492d630dbc21b4f38daf8637dec9f
+
+# 裁判系统能力与 topic 补 clang-format（style: d6cacf8）
+d6cacf83672c0d5b95e4fea616cf619b188ce90f
