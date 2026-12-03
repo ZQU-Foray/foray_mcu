@@ -164,11 +164,29 @@
 
 - [x] 4+4 组合根与底盘能力骨架：CAN1 的 4 台 M3508（C620，ID 1–4）+ CAN2 的 4 台 GM6020（电流模式，ID 1–4），两条总线各一个 `CanBus` + `DjiMotor`；`app/chassis` 逐关节力矩/转速/位置闭环、在线调参、状态报告；宿主测试 `chassis`；Debug 固件 196264 B Flash（18.72%）
 - [x] 舵轮运动学（`src/lib/kinematics/swerve.{hpp,cpp}`）：逆解/正解、就近展开、±π 翻转换向、零速保持、饱和缩放；宿主测试 `swerve`；ctest 109/109（Decision-20261128-02）
-- [ ] 底盘速度闭环与状态机：速度指令 topic、每轮速度环 + 每舵位置环、上电对齐、安全门
+- [ ] 底盘速度闭环与状态机：并入下节"底盘整车控制与板间链路"的 S2（Decision-20261202-01）
 - [x] 功率钳位接口与速度环抗饱和（2026-11-28）：`Chassis::Limit`（默认 1e6 = 不限制）、`min(静态上限, 限幅)`、被钳回退速度环积分；宿主测试覆盖钳位/无效拒绝/放开不超调（Decision-20261128-03）
 - [x] 电流计分电板接入（2026-11-28）：`driver_protocol_power_meter` + `app_power_meter`（USART1 115200、2 ms）、`topics::power::measurement`（4 轮、有效位、总功率）；通道→轮映射在 profile 参数；实抓 81 帧 CRC 全过（Decision-20261128-04）
-- [ ] 功率控制策略：总功率 → 力矩上限（`Chassis::Limit` 已就绪；等分电板改 0x07 与映射确认）
-- [ ] 板间链路改串口（端口待定）：底盘 ↔ 云台的裁判子集与状态
+- [ ] 功率控制策略：并入下节的 S4（功率模型 + 缩放，只管 4 个轮；Decision-20261202-01）；分电板已改 0x07（Decision-20261128-04 补充），通道映射在 S1 确认
+- [ ] 板间链路：并入下节的 L1–L3（RS485，USART2/3，1 Mbps；Decision-20261202-02）
+
+#### 底盘整车控制与板间链路（负责人 2026-12-02 同意，Decision-20261202-01、Decision-20261202-02）
+
+> 目标：舵轮底盘整车力控，最终上 MPC（车体合力输入）；板间链路（RS485）一起做，双板联调。
+> 设计、MPC 方案的介绍、链路消息草案与风险见 [docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/README.md)。
+> 前提（负责人 2026-12-02）：舵向无限旋转；6020 不受功率限制，电流计只测 4 个轮。
+> 顺序（负责人 2026-12-02 调整）：**板间链路先行**，L1 → L2 → L3a → L3 在台架上做（两块板、不接 24 V 与电机，调试器 `Vllink.Basic2.8D86347A76` 接云台板、`Vllink.Basic2.72000F4A76` 接底盘板，两板 USART2 对 USART2）；之后 S1 → S2 → S3 → S4 → S5 → S6，上车后链路经滑环复测。每步一个分支，验证后快进合入 `dev`、分支即删。
+
+- [ ] L1 板间物理层（`feat/board-link-phy`）：`board.hpp` 与 `port/uart.cpp` 加 USART2/3（不动生成区）；bringup 固件加链路自检（两口各发计数帧，统计字节、错帧、丢帧、回声）。台架验收：确认 485 收发器在无 24 V 时能工作、哪个座子是哪个口、有没有回声，1 Mbps 连续 10 min 零错误，拔线与 A/B 反接后自行恢复；上车后经滑环、电机全速运行时复测
+- [ ] L2 板间协议（`feat/board-link-protocol`）：`src/driver/protocol/board_link` 帧层（CRC-16）、`app/board_link` 消息编解码、`tool/board_link/make_golden.py` 标准帧；app 白名单加 `board_link`。验收：宿主上两端经 mock UART 对接，标准帧逐字节一致，覆盖坏帧、半帧、粘包、噪声重同步、超时、版本不符、回声
+- [ ] L3a 底盘指令 topic（`feat/command-chassis`）：`app/topics` 加 `command.chassis` 与 `chassis.state`；云台仲裁发布 `command.chassis`（摇杆 → vx、vy、wz，模式与 `arm_sequence`）。验收：仲裁的宿主测试
+- [ ] L3 两端接入与双板联调（`feat/board-link-nodes`）：云台端每 2 ms 发指令、收应答、测往返延迟、镜像发布 `chassis.state`；底盘端收指令 → `command.chassis` 与 `safety.stop` → 安全门（组合根新增），回应答；底盘能力发布最小的 `chassis.state`；云台端留调试器注入测试指令的入口；`tool/debug/board_link_probe.py` 同时读两块板并判定。台架验收：收发各约 500 帧/s、10 min CRC 错与跳号为 0、往返延迟；注入的指令在底盘端逐字段一致；拔线 50 ms 内停车且要 `arm_sequence` 变化才放开；复位任一块板、版本不符的处理；链路任务耗时与底盘 1 ms 任务不错过周期。上车后：遥控开车，拔线刹停并锁定
+- [ ] S1 装车标定（`params/chassis-calibration`，负责人上板）：8 个关节的方向与舵零位、电流计通道映射、轮径与模块坐标、3508 逐台 10 A 抽检、舵向环在机构上重新整定（记录 90° 阶跃作为基线）
+- [ ] S2 速度闭环与状态机（`feat/chassis-velocity`）：整车速度模式（`Swerve` 逆解 → 轮速度环 + 舵位置环）、DISABLED → ALIGN（舵到位前轮不出力）→ RUN、安全门、舵角 wrap 到 ±π、录制缓冲、底盘节点加 IMU；指令来自板间链路的 `command.chassis`。验收：宿主车体仿真与整车场景（直行、横移、自旋、平移 + 自旋、对齐、指令超时停车）；上板先架空轮、再落地低速
+- [ ] S3 整车辨识（`feat/chassis-identify`）：直线加速与滑行、原地自转、阶跃；等效质量、Iz、滚动摩擦、延迟、功率模型系数；数据入 `test/data/chassis/`，`tool/control` 加车体模型与辨识
+- [ ] S4 力控与功率（`feat/chassis-force`）：车体层 PI + 加速度前馈 → 合力 → 分配（最小范数、投影到实际轮向）→ 轮力矩与摩擦/惯量前馈；功率模型缩放取代单一力矩上限（`Chassis::Limit` 接口变更先登记）；预算由裁判功率上限与缓冲能量给。验收：整车场景；上板不超功率、缓冲能量不耗尽，记录加速时间等基线
+- [ ] S5 MPC 离线评估（`feat/chassis-mpc-sim`）：同一辨识模型与场景下比较 S4 与 MPC（方案 A）；指标：加速时间、超功率次数、缓冲能量最低值、小陀螺平移的轨迹误差、打滑；生成 QP 标准解；给出 go/no-go
+- [ ] S6 MPC 上板（`feat/chassis-mpc`）：`src/lib/control` 手写求解器（无堆、固定迭代、热启动），底盘任务每 10 拍解一次，超时或不收敛回退 S4；宿主与标准解逐项核对、整车场景；上板测耗时并与 S4 对比
 
 #### 上位机链路 RoboLink v0.2（负责人 2026-11-02 提出、2026-11-03 指示开始，Decision-20261103-01）
 
@@ -407,3 +425,4 @@ Q1–Q18 已全部确认（见评审报告 v1.0 §11.1 与 decision.md）。仍�
 | 2026-11-03 | 整理 | 仓库整理（Decision-20261103-05）：本地分支链快进合入 `dev`（提交号不变），删除 49 个远端与 50 个本地功能分支，stash 存为补丁后丢弃，整理前的引用打包存档 | 完成 |
 | 2026-11-03 | 整理 | 代码注释删掉决策号（Decision-20261103-06）：头文件 55 个、其余代码与配置文件 76 个，文档不动；四个固件逐字节相同，两个提交登记到 `.git-blame-ignore-revs` | 完成 |
 | 2026-11-13 | A（链路） | 仿真宿主后端 `platform/host_sim`（Decision-20261113-01）：`hal::UsbCdc` 换到 PTY、`hal/os` 换到 `steady_clock`/递归锁/条件变量，QEMU/Renode 不做；新增 `host-sim` preset 与 `firmware_sim`，宿主回归 `test_host_sim_link` 14 项断言通过、`host-tests` 91/91，`arch_check.py scan` 与 `format.py --check` 通过；与仿真仓 `virtual_cdc.py` 冒烟联调进入 USB_CONNECTED | 第 1–3 步完成；`graph/atomics/callbacks` 与 `naming.py` 待 arm 工具链与 clang-tidy 18 |
+| 2026-12-02 | A（底盘） | 登记底盘整车控制路线（S1–S6，MPC 方案 A，Decision-20261202-01）与板间链路（RS485 USART2/3、云台发起/底盘应答，Decision-20261202-02）；设计说明入 `docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/`；负责人定板间链路先行（L1–L3 在台架上做）。只改文档 | 已登记，待实施 |
