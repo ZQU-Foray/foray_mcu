@@ -77,6 +77,7 @@ foray_mcu/
         ├── architecture.md          分层判据、依赖规则、例外登记表（v2.10）
         ├── guide/框架使用指南.md     怎样新增外设、驱动、topic、能力、profile、板（F4）
         ├── guide/云台无遥控调试模式.md  无遥控 PC 直控（临时调试；行为、验证与回退步骤，Decision-20261129-01）
+        ├── guide/PCAN_USB-CAN调试DM电机.md  用 PCAN-USB 兼容模块调试 DM 电机（SocketCAN/PCAN-Basic、帧格式、零点与上位机结构）
         ├── assets/controller_code-固件恢复可行性评估.md      迁移源基线证据（未入 git 的工作区文件转存）
         ├── reviews/2026-10-25-foray_mcu-架构评审报告.md      v1.0（已确认）
         ├── reviews/archive/                                  v0.1–v0.4 原文存档
