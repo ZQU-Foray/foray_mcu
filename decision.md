@@ -3315,14 +3315,84 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - **复用 RoboLink 的帧层**：它是对上位机的外部契约（`foray_interfaces`），板间链路不应绑在上面；否决。
 - **两端各自定时发、不应答**：半双工会冲突，只适合两对线；否决。
 
-**实现与验证**：按步补记。
+**实现与验证**：
+
+- **L1 板间物理层（2026-12-03，`feat/board-link-phy`）**：`board.hpp` 加 `UART_LINK_A`（USART2）、`UART_LINK_B`（USART3），`port/uart.cpp` 加两路映射与 DMA 缓冲区，生成区不动；bringup 固件加 `bringup::LinkCheck`（一问一答的自检：发起端按 2 ms 的时间格发 32 字节请求、等应答 4 ms，应答端收到即回；统计字节、有效帧、回声、坏帧、丢失、序号与数据核对、往返时间）与第 6 个任务 `link`（1 ms）；探测脚本 `tool/debug/link_check_probe.py` 经调试器设角色、两板同时读数并判定。宿主测试 `bringup_link`（两个 LinkCheck 经替身 UART 对接：往返、两口、回声、丢失、坏帧重同步、数据错、角色与清零），`ctest` 116/116。
+- 台架（两板不接 24 V，USART2 对 USART2，云台板发起）：收发器无 24 V 能工作；接的座子是 A 口（USART2），两端 A 对 A；**没有回声**；**1 Mbps 连续 10 min 30 万个来回零错误**，往返最长 3.18 ms；负责人拔线、A/B 反接后不复位自行恢复（期间丢失约 2 万帧，CRC 拦下 2 帧坏帧，没有数据错）。A/B 反接时收不到有效帧，线序必须 A 对 A、B 对 B。
+- 发现并修复：FIFO 模式的接收 DMA 在空闲中断里停流偶尔卡死整块板，改直接模式（Decision-20261203-01）；自检代码在一轮收到两帧时越界中止（GCC 15 `-O0` 的 libstdc++ 断言），修复并让宿主 Debug 构建也开断言（Decision-20261203-02）；只清零统计时不再清掉"在等应答"的状态，免得清零后马上再发一帧和路上的应答相撞。修复后复位互发 30 次全部通过。
+- 记录：[L1 台架记录](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L1-台架记录.md)。
 
 **待办**：
 
-- L1：核对 DM-MC02 上 485 座子对应哪个 USART、A/B 线序、收发器发送时是否回声、板上是否带 120 Ω 终端电阻、收发器是否有失效保护（没有就加偏置电阻）；滑环能给几对信号线。
-- L2：消息与超时阈值定稿。
+- L1 余项：B 口（USART3）没接线、没测；板上是否带 120 Ω 终端电阻、收发器有无失效保护（没有就加偏置电阻）未核对；上车后经滑环、电机全速运行时复测；滑环能给几对信号线。
+- L2：消息与超时阈值定稿。往返按两端 1 ms 的任务轮次通常 1–2 ms，台架上最长 3.2 ms：底盘应答若放在 1 ms 的任务里，云台端的应答超时与"每 2 ms 一个来回"的假设要按这个定。
 
 **回退**：本条只登记方案。
+
+---
+
+## Decision-20261203-01（UART 接收 DMA 改用直接模式：port 初始化时覆盖 CubeMX 的 FIFO 设置，Accepted）
+
+- **Date**：2026-12-03
+- **Status**：**Accepted**（L1 台架上发现并验证）
+- **影响范围**：`platform/st/dm_mc02/port/uart.cpp`；不改生成区。端口表里的全部 UART 都生效：USART1（底盘节点的电流计）、USART2/3（板间链路）原来是 FIFO 模式，UART5（SBUS）、USART10 本来就是直接模式，不变。
+
+**Context**：
+
+- L1 两板经 USART2 以 1 Mbps 一问一答时，约五分之一的上电后整块板卡死：`ICSR.VECTACTIVE` 为 54（USART2 中断），PC 停在 `HAL_DMA_Abort` 等流的 EN 清零的循环里，接收流 `DMA1_Stream1` 的 CR 里 EN 仍为 1、中断使能全已清掉。
+- 来由：接收用 ReceiveToIdle + 普通模式 DMA，空闲事件时 HAL 在 UART 中断里清 `DMAR`、调用阻塞的 `HAL_DMA_Abort` 停流。CubeMX 给 USART1/2/3 的接收 DMA 开了 FIFO（阈值满）；FIFO 模式下停流偶尔等不到 EN 清零。`HAL_DMA_Abort` 的超时靠 `HAL_GetTick`，而 HAL 节拍（TIM1，优先级 15）抢不了 UART 中断（优先级 5），超时永不触发，板子就卡死在中断里。
+
+**Decision**：
+
+1. `port::init_uart()` 在开始接收前，把端口表里各 UART 的接收 DMA 改成直接模式（`FIFOMode = DMA_FIFOMODE_DISABLE`，再 `HAL_DMA_Init`）；已是直接模式的不动。
+2. 生成区不改。以后重新生成 CubeMX 时顺手把这几路接收 DMA 的 FIFO 关掉（`.ioc` 的 `Dma.USARTx_RX.*.FIFOMode`），届时 port 里的覆盖自然不起作用，可删可留。
+
+**Reason**：
+
+- 直接模式下每个字节立刻写进内存，停流不用等 FIFO 排空；ReceiveToIdle 读到的长度与内存里的数据也始终一致（FIFO 模式下 NDTR 计的是外设侧，数据可能还在 FIFO 里）。
+- 验证：改前复位后互发，5 次里卡死 1 次（另有一次是改前的第一次长测里卡死）；改后反复复位互发 100 次没有再卡在中断里，连续 10 min 30 万个来回零错误，A/B 反接时应答端 5920 次 UART 错误事件后都恢复了接收（记录见 [L1 台架记录](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L1-台架记录.md) §4.1）。
+
+**Alternatives / Rejected**：
+
+- **改 `.ioc` 重新生成**：生成区变更要能复现、单独登记，L1 不为这一处重新生成；留到下次重新生成时一起做（见 Decision 第 2 点）。
+- **接收改循环 DMA**：空闲事件时 HAL 不再停流，中断里没有阻塞，是更彻底的做法；但要改 port 的接收逻辑（按位置取数、处理回绕），且循环模式同样要求直接模式；留作后续。
+- **只改 USART2/3**：USART1 的配置与它们相同，同样会卡；否决。
+
+**待办**：USART1 改直接模式后，底盘节点的电流计还没上板复测。
+
+**回退**：删掉 `use_direct_receive` 的调用。
+
+---
+
+## Decision-20261203-02（宿主 Debug 构建定义 `_GLIBCXX_ASSERTIONS`，与固件的 GCC 15 `-O0` 一致，Accepted）
+
+- **Date**：2026-12-03
+- **Status**：**Accepted**（L1 台架上发现）
+- **影响范围**：`cmake/toolchains/host.cmake`：用它的 `host-tests`、`host-sim`、`framework` 三个 preset（都是 Debug）给 C++ 加 `-D_GLIBCXX_ASSERTIONS`。固件构建不变。已有的宿主构建目录要 `cmake --preset <名> --fresh` 才会带上（编译选项在缓存里）。
+
+**Context**：
+
+- L1 台架上，应答端的 `link` 任务偶尔停住、更低优先级的 `io` 任务跟着饿死，PC 采样多数落在 `_exit`。原因是 `LinkCheck::receive()` 用 `&buffer[start]` 取地址，一轮收到两帧（正好 64 字节）时 `start` 等于 64；固件的 `arm-debug` 用 GCC 15、`-O0` 编译，GCC 15 起 libstdc++ 在不优化时默认打开断言，于是 `__glibcxx_assert_fail` → `abort` → `_exit` 原地空转。
+- 宿主测试用的 GCC 13 不会默认打开断言，同样的越界在宿主上悄无声息地通过。
+
+**Decision**：
+
+1. 宿主工具链在 Debug 构建里定义 `_GLIBCXX_ASSERTIONS`（`string(APPEND CMAKE_CXX_FLAGS_DEBUG_INIT ...)`），让宿主测试与固件的调试构建在越界这类问题上表现一致。libc++ 不认这个宏，Clang + libc++ 不受影响。
+2. LinkCheck 的修复（`data()` 加偏移；只清零时不动收发状态）随 L1 提交，宿主测试加"一轮收到两帧""只清零时在等的应答照收"两项。
+
+**Reason**：
+
+- 验证：开断言的宿主构建里，新测试在修复前的代码上中止（`std::array::operator[]` 的 `__n < this->size()`），修复后通过；其余 115 项开断言后照常通过（`ctest` 116/116）；`framework` 构建通过。
+- 修复后两板复位互发 30 次全部通过（之前 70 次里有 6–7 次停住）。
+
+**Alternatives / Rejected**：
+
+- **只修代码、不改构建**：宿主测试照样抓不到下一处同类越界；否决。
+- **宿主测试开 AddressSanitizer**：能抓到更多问题，但改动面大、要逐项排查现有测试，留作后续。
+
+**待办**：固件里 `abort`/`_exit` 现在只会原地空转，要靠"任务每秒 0 轮"和 PC 采样才看得出来；以后让它进 `Error_Handler`（或 `bkpt`），探测脚本的"停在故障处理函数里"就能直接报出来。
+
+**回退**：删掉 `host.cmake` 里那一行，重新配置。
 
 ---
 

@@ -17,7 +17,7 @@ foray_mcu/
 ├── .clangd                    clangd 设置（P2 从迁移源的 DM_MC02 移来）
 ├── CMakeLists.txt / CMakePresets.json   根工程（P1）：固件唯一开关 -DPROFILE；preset arm-debug、arm-release、host-tests、framework、framework-m0plus（框架独立构建，-DFRAMEWORK_ONLY=ON，F1）
 ├── cmake/
-│   ├── toolchains/           arm-gcc-cortex-m7、arm-gcc-cortex-m4f、arm-gcc-cortex-m0plus、host（-m4f 阶段 B 用；-m0plus 现只用于框架独立构建）
+│   ├── toolchains/           arm-gcc-cortex-m7、arm-gcc-cortex-m4f、arm-gcc-cortex-m0plus、host（-m4f 阶段 B 用；-m0plus 现只用于框架独立构建；host 的 Debug 构建开 libstdc++ 断言）
 │   └── targets.cmake         严格告警、OBJECT 库目标文件传递、固件产物、烧录目标
 ├── src/                      框架（include 根：#include "hal/can.hpp"）
 │   ├── CMakeLists.txt        框架的全部 target：hal、hal_os、boot、utils_*、middleware_*、lib_*、driver_*（框架库带 -Wdouble-promotion）
@@ -42,7 +42,7 @@ foray_mcu/
 │   ├── remote/               遥控能力 Remote：SBUS → 统一的操作输入 remote.input（Decision-20261105-03）
 │   ├── command/              仲裁 Arbiter：操作输入 → 功能（RUN/AUTO_AIM/FIRE）与安全；发布 safety.stop 与 command.gimbal（Decision-20261105-03）
 │   ├── host_sim/             宿主下位机的组合点（host-sim preset）：main.cpp 组装 app/pc_link 与 platform/host_sim，可执行目标 firmware_sim 在根 CMakeLists（Decision-20261113-01）
-│   ├── bringup/              框架验证用的能力：Heartbeat、Monitor（F2）；ImuCheck、CanCheck、SbusCheck、UsbReport、Indicator（外设检查，Decision-20261101-03）；DmCheck（CAN1 上的达妙电机，Decision-20261102-02）
+│   ├── bringup/              框架验证用的能力：Heartbeat、Monitor（F2）；ImuCheck、CanCheck、SbusCheck、UsbReport、Indicator（外设检查，Decision-20261101-03）；DmCheck（CAN1 上的达妙电机，Decision-20261102-02）；LinkCheck（板间 RS485 一问一答的自检，Decision-20261202-02 L1）
 │   └── common/               task_runner.hpp：任务运行器（F2）
 ├── config/
 │   ├── CMakeLists.txt        profile_<名称>、assembly_<名称>：组合根 assembly/<profile>.cpp，链接 CAPABILITIES 与 DRIVERS（组合根直接构造、能力不链接的驱动）
@@ -64,7 +64,7 @@ foray_mcu/
 ├── test/data/imu/            真实 IMU 数据（原固件静态陀螺采集 ×2）
 ├── test/data/heater/         加热冷启动曲线：原固件（L6 的验收下限）、2026-11-01 旧 PI 与模型预测的对照
 ├── test/data/referee/        裁判系统标准帧 golden_v1_0_0.txt（39 条，由 tool/referee/make_golden.py 生成）
-├── tool/debug/               SWD 只读轮询、bringup 上板探测（bringup_probe.py）、云台调参探测（gimbal_probe.py）、IMU 采集与加热日志解码（Python）
+├── tool/debug/               SWD 只读轮询、bringup 上板探测（bringup_probe.py）、板间 RS485 双板探测（link_check_probe.py）、云台调参探测（gimbal_probe.py）、IMU 采集与加热日志解码（Python）
 ├── tool/control/             控制律的设计与辨识工具（lqr_design.py、identify_axis.py、models.py；Decision-20261106-01）
 ├── tool/robolink/            上位机链路的 PC 端探测与标准帧生成（link_probe.py、make_golden.py）
 ├── tool/referee/             裁判系统标准帧生成与串口回放（make_golden.py、replay.py；Decision-20261126-01）
