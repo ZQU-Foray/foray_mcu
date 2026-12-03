@@ -236,6 +236,10 @@ host_test(board_link_messages
     LINK app_board_link driver_protocol_board_link utils_crc)
 target_compile_definitions(test_board_link_messages PRIVATE
     BOARD_LINK_GOLDEN_PATH="${PROJECT_SOURCE_DIR}/test/data/board_link/golden_v1.txt")
+# 板间链路的两端：云台端与底盘端经替身 UART 对接（往返、超时、丢帧、迟到的应答、回声、版本不符、序号回绕）。
+host_test(board_link_ends
+    SOURCES unit/board_link/ends_test.cpp
+    LINK app_board_link platform_mock utils_crc)
 # 遥控最小版：SBUS → safety.stop。topic 只能有一个发布者，场景按参数分进程运行。
 host_test(remote NO_TEST
     SOURCES unit/remote/remote_test.cpp

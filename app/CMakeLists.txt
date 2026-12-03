@@ -113,6 +113,10 @@ target_link_libraries(app_power_meter PUBLIC
 
 # app_board_link：板间链路（RS485）：消息编解码、附加组与两端的收发；L3 起接 topic。
 app_library(app_board_link
+    board_link/chassis_end.cpp
+    board_link/chassis_end.hpp
+    board_link/gimbal_end.cpp
+    board_link/gimbal_end.hpp
     board_link/group_rotation.cpp
     board_link/group_rotation.hpp
     board_link/messages.cpp
