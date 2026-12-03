@@ -104,6 +104,9 @@ inline constexpr actuator::SafetyGate::Parameters SAFETY{50000U};
 
 // 仲裁：拨杆 → 功能。每个功能最多两条绑定（以后一条给遥控、一条给键鼠），任一条成立功能就成立。
 // 自瞄开着并按住开火、PC 目标有效时，云台由 PC 接管。
+// **2026-11-29 调试**：input_policy 是 PC_DIRECT、engage_range_rad 是 0——遥控被短路，上电 100 ms 后
+// 直接吃上位机指令。恢复遥控安全门要改回 InputPolicy::REMOTE 与 0.2F，步骤见
+// docs/ai/guide/云台无遥控调试模式.md。
 inline constexpr command::Parameters COMMAND{
     std::array<command::Bindings, command::FUNCTION_COUNT>{
         // RUN（放开安全门）：拨杆 0（总开关）在上档
@@ -119,10 +122,14 @@ inline constexpr command::Parameters COMMAND{
     // 手动瞄准：右摇杆 x 管 yaw、右摇杆 y 管 pitch。摇杆向右、向上为正，而 yaw 左转、pitch 低头为正，
     // 所以两个满量程都是负的（往右推 → yaw 往右转，往上推 → 抬头）；上限 6 rad/s
     command::ManualAim{topics::STICK_RIGHT_X, topics::STICK_RIGHT_Y, -3.0F, -3.0F, 6.0F},
-    0.2F,    // engage_range_rad：PC 目标离瞄准方向超过 0.2 rad 就不接管（0 表示不限制）
+    // 调试时 0 = 不限制接管范围（PC 给多远的目标就转多远）；恢复遥控时改回 0.2F。
+    // 原值 0.2：PC 目标离瞄准方向超过 0.2 rad 就不接管
+    0.0F,    // engage_range_rad
     50000U,  // input_timeout_us：50 ms 收不到操作输入就当遥控断了
     100000U, // target_timeout_us：PC 目标的默认有效期。PC 按 100 Hz 发（10 ms 一帧），取 10 倍；
     // 太短的话 USB 抖一下就会"接管 → 放开 → 再接"来回闪（上限见仲裁里的 200 ms）
+    // 调试：遥控短路（PC 直控）；恢复遥控安全门时改回 command::InputPolicy::REMOTE
+    command::InputPolicy::PC_DIRECT,
 };
 
 // 遥控：摇杆与拨杆的标定，2026-11-06 上板实测（负责人在遥控器上设好通道后，经 SWD 读 SBUS 原始帧）。
