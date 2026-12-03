@@ -43,7 +43,7 @@ class BoardLinkFrameParser final
     struct Statistics final
     {
         std::uint32_t received_bytes{0U};  // push() 接受的字节
-        std::uint32_t discarded_bytes{0U}; // 找帧头、CRC 错、长度越界时丢掉的字节
+        std::uint32_t discarded_bytes{0U}; // 找帧头、CRC 错、长度越界、缓冲溢出时丢掉的字节
         std::uint32_t overflow_bytes{0U};  // 缓冲满丢掉的最旧字节（正常用法不会发生）
         std::uint32_t accepted_frames{0U}; // 通过全部校验的帧
         std::uint32_t rejected_crc{0U};    // 帧尾 CRC 不符

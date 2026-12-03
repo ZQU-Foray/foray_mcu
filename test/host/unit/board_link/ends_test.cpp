@@ -502,7 +502,7 @@ void test_gimbal_rejects_invalid_command()
     Command taken{};
     Group group{};
     require(rig.chassis.take_command(taken, group), "底盘该收到一帧");
-    require(same_command(taken, Command{}), "不合约的指令该改发 Command{}（急停）");
+    require(same_command(taken, Command{}), "不合格的指令该改发 Command{}（急停）");
 }
 
 void test_chassis_keeps_last_state()
