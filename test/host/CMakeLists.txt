@@ -224,6 +224,12 @@ host_test(bringup_dm
 host_test(bringup_link
     SOURCES unit/bringup/link_check_test.cpp
     LINK app_bringup platform_mock)
+# 板间链路 L2：帧层对照 tool/board_link/make_golden.py 独立生成的标准帧。
+host_test(board_link_frame
+    SOURCES unit/board_link/frame_test.cpp
+    LINK driver_protocol_board_link utils_crc)
+target_compile_definitions(test_board_link_frame PRIVATE
+    BOARD_LINK_GOLDEN_PATH="${PROJECT_SOURCE_DIR}/test/data/board_link/golden_v1.txt")
 # 遥控最小版：SBUS → safety.stop。topic 只能有一个发布者，场景按参数分进程运行。
 host_test(remote NO_TEST
     SOURCES unit/remote/remote_test.cpp

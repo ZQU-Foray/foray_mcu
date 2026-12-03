@@ -186,6 +186,13 @@ framework_library(driver_protocol_referee
     driver/protocol/referee/referee_messages.hpp)
 target_link_libraries(driver_protocol_referee PRIVATE utils_crc)
 
+# 板间链路（RS485）：帧头 5A A5、版本/类型/长度/u16 序号、CRC-16/MCRF4XX 帧尾，定界与组帧。
+# 只处理字节，不碰 hal；版本与类型原样交出，由 app/board_link 的消息层判。
+framework_library(driver_protocol_board_link
+    driver/protocol/board_link/board_link_frame.cpp
+    driver/protocol/board_link/board_link_frame.hpp)
+target_link_libraries(driver_protocol_board_link PRIVATE utils_crc)
+
 # 电流计分电板：AA 55 帧头、每路状态 + 电压/电流/功率、CRC-8。
 framework_library(driver_protocol_power_meter
     driver/protocol/power_meter/power_meter_frame.cpp
