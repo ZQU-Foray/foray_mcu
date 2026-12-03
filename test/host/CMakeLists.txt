@@ -230,6 +230,12 @@ host_test(board_link_frame
     LINK driver_protocol_board_link utils_crc)
 target_compile_definitions(test_board_link_frame PRIVATE
     BOARD_LINK_GOLDEN_PATH="${PROJECT_SOURCE_DIR}/test/data/board_link/golden_v1.txt")
+# 板间链路的消息与附加组：指令、状态、四个状态组、未知组号、组里的浮点不合格、组轮换。
+host_test(board_link_messages
+    SOURCES unit/board_link/messages_test.cpp
+    LINK app_board_link driver_protocol_board_link utils_crc)
+target_compile_definitions(test_board_link_messages PRIVATE
+    BOARD_LINK_GOLDEN_PATH="${PROJECT_SOURCE_DIR}/test/data/board_link/golden_v1.txt")
 # 遥控最小版：SBUS → safety.stop。topic 只能有一个发布者，场景按参数分进程运行。
 host_test(remote NO_TEST
     SOURCES unit/remote/remote_test.cpp

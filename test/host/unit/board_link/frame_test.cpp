@@ -36,10 +36,21 @@ void assert_frame_matches(const golden::Table &table, const char *name, const st
     }
 }
 
+// 帧层只核对自己这几条向量：消息向量是 CRC 正确的整帧，由 messages_test 按名字取用
+const char *const FRAME_VECTORS[] = {
+    "frame_empty",
+    "frame_max",
+    "frame_fake_magic",
+    "frame_too_long",
+    "frame_bad_crc",
+    "frame_bad_payload",
+};
+
 void every_vector_is_classified(const golden::Table &table)
 {
-    for (const auto &[name, vector] : table)
+    for (const char *name : FRAME_VECTORS)
     {
+        const golden::Vector &vector = golden::get(table, name);
         BoardLinkFrameParser parser;
         parser.push(vector.bytes.data(), vector.bytes.size());
         BoardLinkFrameParser::Frame frame{};
@@ -53,7 +64,7 @@ void every_vector_is_classified(const golden::Table &table)
         {
             if (accepted != 1U)
             {
-                std::fprintf(stderr, "%s：期望 1 帧，实际 %zu\n", name.c_str(), accepted);
+                std::fprintf(stderr, "%s：期望 1 帧，实际 %zu\n", name, accepted);
                 assert(false);
             }
             assert(parser.statistics().accepted_frames == 1U);
@@ -67,7 +78,7 @@ void every_vector_is_classified(const golden::Table &table)
         {
             if (accepted != 0U)
             {
-                std::fprintf(stderr, "%s：期望被拒，实际取到 %zu 帧\n", name.c_str(), accepted);
+                std::fprintf(stderr, "%s：期望被拒，实际取到 %zu 帧\n", name, accepted);
                 assert(false);
             }
             assert(parser.statistics().accepted_frames == 0U);
@@ -81,7 +92,7 @@ void every_vector_is_classified(const golden::Table &table)
             }
             else
             {
-                std::fprintf(stderr, "%s：未知的期望 %s\n", name.c_str(), vector.expect.c_str());
+                std::fprintf(stderr, "%s：未知的期望 %s\n", name, vector.expect.c_str());
                 assert(false);
             }
         }

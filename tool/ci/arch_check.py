@@ -341,6 +341,7 @@ WHITELIST = {
         "pc_link",  # 上位机链路；不叫 link：与 POSIX 的 link() 重名
         "referee",  # 裁判系统常规链路
         "power_meter",  # 电流计分电板（USART1，功率/电压/电流）
+        "board_link",  # 板间链路（RS485）：消息、附加组与两端的收发
         "command",  # 仲裁：功能映射与安全
         "launch",
         "motor_bench",  # 电机台架：3508/6020 的力矩/转速/位置闭环

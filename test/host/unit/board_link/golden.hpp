@@ -54,7 +54,7 @@ inline Table load()
         assert(inserted);
         (void)inserted;
     }
-    assert(table.size() >= 6U);
+    assert(table.size() >= 31U);
     return table;
 }
 
