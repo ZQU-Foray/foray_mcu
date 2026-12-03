@@ -648,16 +648,24 @@ int scenario_absolute_rate_limit(Publishers &publishers)
     return 0;
 }
 
-// gimbal.state 与 Report 一致；模式是这一轮的指令模式
+// gimbal.state 与 Report 一致；模式是这一轮的指令模式；yaw 关节有反馈之前关节角不可信
 int scenario_state(Publishers &publishers)
 {
     Rig rig{publishers.attitude, publishers.stop, publishers.command};
+    topic::Subscriber<topics::gimbal::State> early{topics::gimbal::state};
     assert(rig.init());
+    rig.tick_alive(); // 第一轮在电机回第一帧反馈之前
+    topics::gimbal::State first{};
+    assert(early.update(first));
+    assert(!first.yaw_joint_valid);
     assert(rig.run_until_ready());
     rig.release_gate();
     assert(rig.run_until_holding());
 
     topic::Subscriber<topics::gimbal::State> state{topics::gimbal::state};
+    // yaw 电机报一个角速度：gimbal.state 的 yaw_joint_rate 应该就是关节反馈的这个值
+    const float velocity_max = rig.yaw_motor().velocity_max;
+    rig.yaw_motor().velocity = Dm::to_unsigned(1.2F, -velocity_max, velocity_max, 12U);
     for (std::size_t round = 0U; round < 5U; ++round)
     {
         rig.publish_attitude(0.0F, 0.0F, topics::imu::State::READY, true);
@@ -674,6 +682,10 @@ int scenario_state(Publishers &publishers)
     assert(near(message.yaw_target_rad, report.yaw_target_rad, 1.0e-6F));
     assert(near(message.pitch_target_rad, report.pitch_target_rad, 1.0e-6F));
     assert(near(message.yaw_joint_rad, report.yaw_joint_rad, 1.0e-6F));
+    // 两台达妙在线、位置是绝对的：关节角可信，角速度是关节反馈
+    assert(message.yaw_joint_valid);
+    assert(near(message.yaw_joint_rate, rig.yaw().state().velocity_rad_per_second, 1.0e-6F));
+    assert(near(std::fabs(message.yaw_joint_rate), 1.2F, 0.05F));
     return 0;
 }
 

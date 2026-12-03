@@ -3327,6 +3327,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 **待办**：
 
 - L1 余项：上车后经滑环、电机全速运行时复测（有实物再做）。USART3 不用、不测，终端电阻与失效保护不核对，滑环只需一对信号线（均为负责人 2026-12-03 所定）。
+- L3a（已完成）：`command.chassis` 与 `chassis.state` 的字段、仲裁的底盘输入见 Decision-20261203-03。
 - L2（已完成，见实现与验证）：协议 v1 已审定（2026-12-03，见上面第 3 条与 [L2 协议说明](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L2-协议说明.md) §6）：底盘模式 DISABLED/FOLLOW/SPIN/FREE；指令用云台系、反馈用底盘系；状态帧带四个裁判附加组，图传（键鼠）接在云台板、不过链路；指令帧现在就留附加组（HUD，R3 定内容）；底盘断线 50 ms 锁住、云台 20 ms 判离线、应答超时 4 ms，L3 台架再定。断线时底盘停发 `safety.stop`、由安全门超时锁住并在恢复时重取基线（云台复位后 arm_sequence 从 0 重数，见协议说明 §4）。两端的收发类提前到 L2 做（不接 topic），L3 只接 topic、组合根与台架。实现由负责人照 AI 的指引写，AI 验收。
 
 **回退**：本条只登记方案。
@@ -3395,6 +3396,57 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 **待办**：固件里 `abort`/`_exit` 现在只会原地空转，要靠"任务每秒 0 轮"和 PC 采样才看得出来；以后让它进 `Error_Handler`（或 `bkpt`），探测脚本的"停在故障处理函数里"就能直接报出来。
 
 **回退**：删掉 `host.cmake` 里那一行，重新配置。
+
+---
+
+## Decision-20261203-03（底盘指令 topic 与仲裁的底盘输入：`command.chassis`、`chassis.state`，Proposed）
+
+- **Date**：2026-12-03
+- **Status**：**Proposed**（负责人 2026-12-03 让 AI 直接写 L3a；字段与仲裁的做法待负责人审阅，摇杆满量程、小陀螺转速与 SPIN/FREE 的绑定上车（S2）再定）
+- **影响范围**：`app/topics`（新增 `command.chassis` 与 `chassis.state`，`gimbal.state` 加 yaw 关节角速度与有效位）；`app/command` 的 `Arbiter`（`Function` 加 `SPIN`、`FREE`，`FUNCTION_COUNT` 3 → 5；`Parameters` 在 `manual` 之后加 `chassis`——**破坏性接口变更**，按位置初始化的 profile 要跟着改）；`app/gimbal` 填两个新字段；云台节点的 profile。板间协议 v1 不变。
+- **设计说明**：Decision-20261202-02 第 5 条；[L2 协议说明](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L2-协议说明.md) §3.1、§3.2
+
+**Context**：
+
+- L3 要把板间链路接上 topic：云台节点由仲裁发布 `command.chassis`、底盘节点由 `board_link` 发布；`chassis.state` 在底盘节点由底盘能力发布、云台节点由 `board_link` 镜像发布（1202-02 第 5 条）。同一个 topic 在两个节点上的类型与含义必须一样。
+- 指令帧带 θ、θ̇（云台相对底盘的 yaw 关节角与角速度）：底盘要用 θ 把云台系的速度转到底盘系。θ 只在云台节点有（`gimbal.state.yaw_joint_rad`），没有角速度、也不知道关节读数可不可信。
+- 遥控只设了三个开关（总开关、三档、弹性），两根摇杆：右摇杆已经给了手动瞄准。
+
+**Decision**：
+
+1. **`command.chassis`**（`app/topics/command.hpp`，与 `command.gimbal` 同一个头）：`mode`（DISABLED/FOLLOW/SPIN/FREE，取值与协议 v1 的 mode 相同）、`vx`、`vy`（m/s，云台系）、`wz`（rad/s）、`yaw_joint_rad`（θ，回绕到 (−π, π]）、`yaw_joint_rate`（θ̇）、`timestamp_us`。θ 放在指令里：云台系的速度离开这个角就没有意义，两个节点上的同一条消息自洽，L3 的云台端只要订阅 `safety.stop` 与 `command.chassis`。
+2. **`chassis.state`**（`app/topics/chassis.hpp`）：`phase`（DISABLED/ALIGN/RUN，即协议的 state）、安全门锁住、裁判系统在线、电流计在线、功率受限中（协议 flags 的四位拆成 `bool`）、`joint_fault`（位序同协议）、`vx`、`vy`、`wz`（底盘系实测）、`timestamp_us`。L3a 只定义，L3 才有发布者。
+3. **`gimbal.state`** 加 `yaw_joint_rate`（关节反馈的角速度）与 `yaw_joint_valid`（关节在线、有过有效反馈、位置是绝对的）。
+4. **仲裁发布 `command.chassis`**，与 `command.gimbal` 同一轮：
+   - 功能加 `SPIN`（小陀螺）与 `FREE`（不跟随），绑定方式与已有功能相同；没在运行 → DISABLED；运行中 SPIN 优先，其次 FREE，都不成立是 FOLLOW。
+   - 速度：参数 `ChassisDrive` 给前后、左右两根摇杆与带符号的满量程；合速度超过 `maximum_speed` 时等比例缩（不按轴各自钳位，方向不变）。wz：SPIN 用参数 `spin_rate`，FOLLOW 与 FREE 为 0（遥控没有空出的摇杆，键鼠接入后再给 FREE 的转向）。
+   - **θ 不可信时发 DISABLED**：没收到过 `gimbal.state` 或 `yaw_joint_valid` 为假。不知道云台朝哪，就不知道“前”是哪个方向。
+   - **PC 直控（`PC_DIRECT`）时发 DISABLED**：它只给云台台架调试用。
+5. 云台节点的 profile：左摇杆管速度，台架值（满量程与上限 1.5 m/s、小陀螺 4 rad/s）；SPIN、FREE 暂不绑定（操作者布局由负责人定），所以运行时只有 FOLLOW。
+
+**Reason**：
+
+- θ 和速度来自同一轮，L3 不用在云台端再对齐两个 topic；仲裁本来就订阅 `gimbal.state`（接管范围）。
+- 不可信的 θ 会让底盘朝错误的方向走，停下更安全，也看得出来（报告里有 `chassis_mode` 与 `yaw_joint_valid`）。
+
+**Alternatives / Rejected**：
+
+- **θ 不进 `command.chassis`，L3 的云台端直接读 `gimbal.state`**：θ 新一个周期（1 ms），但底盘节点上没有 `gimbal.state`，要么再加一个 topic，要么同一类型的字段在两个节点上含义不同；否决（θ̇ 足够把这 1 ms 外推掉）。
+- **合速度按轴各自钳位**：斜着推满会偏向 45°；否决。
+- **模式用一个三档开关直接选**：只有三档开关空着中档、下档，而它的上档是自瞄；绑定机制已经能表达，以后键鼠用 TOGGLE；否决。
+
+**实现与验证**（2026-12-03，`feat/command-chassis`）：
+
+- 宿主测试：仲裁加 5 个场景（`chassis_drive`、`chassis_modes`、`chassis_clamp`、`chassis_disabled`、`chassis_pc_direct`）与参数检查，`gimbal_state` 核对 yaw 关节角速度与有效位（电机回第一帧反馈之前不可信）；`topics::ALL` 21 → 23。`ctest` 124/124，format、arch_check、naming 通过。
+- 故意改坏 9 处全被抓到：合速度按轴钳位、不看有效位、PC 直控时底盘照走、FREE 优先于 SPIN、θ 不回绕、不在运行时照给速度、参数不查小陀螺转速、云台不填关节角速度、有效位不看在线。
+- 固件：云台节点 Debug 构建 text +2264 B、data +152 B（两个 topic 实例），bss 不变；bringup 与底盘节点的 `.bin` 与改动前逐字节相同。
+
+**待办**：
+
+- 大小 yaw：现在 θ 只是小 yaw 的关节角（台架只有小 yaw）。大 yaw 加进来后 θ = 大 yaw + 小 yaw，由云台能力在 `gimbal.state` 里给，仲裁不变。
+- SPIN、FREE 的绑定，摇杆满量程与小陀螺转速：上车（S2）时负责人定。
+
+**回退**：回退本分支的提交；协议与 L2 代码不受影响。
 
 ---
 

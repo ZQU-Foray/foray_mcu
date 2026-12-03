@@ -52,7 +52,7 @@ int main()
     assert(monitor.report().last_latency_us == 0x20U);
 
     // 清单列出全部 topic
-    assert(topics::ALL.size() == 21U);
+    assert(topics::ALL.size() == 23U);
     assert(topics::ALL[0] == &topics::bringup::heartbeat);
     assert(topics::ALL[4] == &topics::safety::stop);     // 安全门订阅的急停
     assert(topics::ALL[7] == &topics::pc_link::control); // 上位机链路
@@ -61,6 +61,8 @@ int main()
     assert(topics::ALL[10] == &topics::gimbal::state);   // 云台的当前状态
     assert(topics::ALL[11] == &topics::referee::match);  // 裁判系统
     assert(topics::ALL[19] == &topics::referee::map_command);
+    assert(topics::ALL[21] == &topics::command::chassis); // 底盘指令（板间链路）
+    assert(topics::ALL[22] == &topics::chassis::state);   // 底盘状态
     assert(topics::ALL[5] == &topics::imu::event && topics::ALL[6] == &topics::imu::attitude); // IMU 能力
     assert(topics::bringup::heartbeat.publish_count() == 4U);
     return 0;

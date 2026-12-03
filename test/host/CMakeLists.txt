@@ -247,7 +247,7 @@ host_test(remote NO_TEST
 foreach(scenario input reject)
     add_test(NAME remote_${scenario} COMMAND test_remote ${scenario})
 endforeach()
-# 仲裁：remote.input 与 pc_link.control 由测试发布，订阅 safety.stop 与 command.gimbal。
+# 仲裁：remote.input、pc_link.control 与 gimbal.state 由测试发布，订阅 safety.stop、command.gimbal 与 command.chassis。
 # topic 只能有一个发布者，场景按参数分进程运行。
 host_test(arbiter NO_TEST
     SOURCES unit/command/arbiter_test.cpp
@@ -255,7 +255,7 @@ host_test(arbiter NO_TEST
 foreach(scenario
         run_baseline pc_direct_arm pc_direct_engage pc_direct_estop failsafe input_timeout auto_aim no_engage
         pc_invalid manual engage_range engage_wrap engage_jump toggle toggle_initial manual_clamp idle extrapolate
-        reject)
+        chassis_drive chassis_modes chassis_clamp chassis_disabled chassis_pc_direct reject)
     add_test(NAME arbiter_${scenario} COMMAND test_arbiter ${scenario})
 endforeach()
 # PC 直控（调试）：没有遥控输入时仲裁也能在 100 ms 后放开安全门，关节随即可使能；关节由测试经 JointLink 扮演驱动。

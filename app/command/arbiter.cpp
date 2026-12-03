@@ -79,6 +79,16 @@ bool parameters_valid(const Parameters &parameters) noexcept
     {
         return false;
     }
+    const ChassisDrive &chassis = parameters.chassis;
+    if (chassis.vx_stick >= topics::STICK_COUNT || chassis.vy_stick >= topics::STICK_COUNT)
+    {
+        return false;
+    }
+    if (!std::isfinite(chassis.vx_full_scale) || !std::isfinite(chassis.vy_full_scale) ||
+        !std::isfinite(chassis.maximum_speed) || chassis.maximum_speed <= 0.0F || !std::isfinite(chassis.spin_rate))
+    {
+        return false;
+    }
     if (!std::isfinite(parameters.engage_range_rad) || parameters.engage_range_rad < 0.0F)
     {
         return false;
@@ -123,7 +133,8 @@ bool Arbiter::init(const Parameters &parameters) noexcept
     function_active_ = {};
     stop_publisher_ = topics::safety::stop.claim_publisher();
     command_publisher_ = topics::command::gimbal.claim_publisher();
-    if (!stop_publisher_ || !command_publisher_)
+    chassis_publisher_ = topics::command::chassis.claim_publisher();
+    if (!stop_publisher_ || !command_publisher_ || !chassis_publisher_)
     {
         return false;
     }
@@ -169,6 +180,7 @@ void Arbiter::step(hal::os::Microseconds now) noexcept
         // 遥控被短路：上电先保持"没运行"，让安全门取到 arm_sequence 的基线；之后三个功能一起成立，
         // RUN 的上升沿由下面的现有逻辑产生一次 arm_sequence 变化（相当于人工确认一次）。
         // PC 的 flags bit3 在这个模式下当急停：RUN 掉线、安全门锁住；清除后重新产生上升沿再放开。
+        // 底盘的 SPIN、FREE 也跟着成立，但这个模式下底盘指令总是 DISABLED（见 publish_chassis）。
         const bool armed = hal::os::has_elapsed(init_us_, PC_DIRECT_ARM_DELAY_US, now);
         const bool estop = has_control_ && (control_message_.flags & ESTOP_REQUEST_FLAG) != 0U;
         function_active_.fill(armed && !estop);
@@ -206,6 +218,7 @@ void Arbiter::step(hal::os::Microseconds now) noexcept
 
     publish_stop(now);
     publish_command(now);
+    publish_chassis(now);
 
     report_.input_connected = connected_;
     report_.input_bypassed = pc_direct;
@@ -391,6 +404,59 @@ void Arbiter::publish_command(hal::os::Microseconds now) noexcept
     report_.engage_error_rad = engage_error();
     report_.mode = command.mode;
     command_publisher_.publish(command);
+}
+
+void Arbiter::publish_chassis(hal::os::Microseconds now) noexcept
+{
+    topics::command::Chassis command{};
+    command.mode = topics::command::ChassisMode::DISABLED;
+    command.vx = 0.0F;
+    command.vy = 0.0F;
+    command.wz = 0.0F;
+    command.yaw_joint_rad = 0.0F;
+    command.yaw_joint_rate = 0.0F;
+    command.timestamp_us = now;
+
+    const bool joint_valid = has_gimbal_state_ && gimbal_state_message_.yaw_joint_valid;
+    if (joint_valid)
+    {
+        command.yaw_joint_rad = math::wrap_pi(gimbal_state_message_.yaw_joint_rad);
+        command.yaw_joint_rate = gimbal_state_message_.yaw_joint_rate;
+    }
+    const bool pc_direct = parameters_.input_policy == InputPolicy::PC_DIRECT;
+    if (run_ && !pc_direct && joint_valid)
+    {
+        const ChassisDrive &drive = parameters_.chassis;
+        if (function_active_[static_cast<std::size_t>(Function::SPIN)])
+        {
+            command.mode = topics::command::ChassisMode::SPIN;
+            command.wz = drive.spin_rate;
+        }
+        else if (function_active_[static_cast<std::size_t>(Function::FREE)])
+        {
+            command.mode = topics::command::ChassisMode::FREE;
+        }
+        else
+        {
+            command.mode = topics::command::ChassisMode::FOLLOW;
+        }
+        // run_ 为真时一定连着，摇杆可读
+        float vx = input_.sticks[drive.vx_stick] * drive.vx_full_scale;
+        float vy = input_.sticks[drive.vy_stick] * drive.vy_full_scale;
+        const float speed = std::sqrt(vx * vx + vy * vy);
+        if (speed > drive.maximum_speed)
+        {
+            // 合速度等比例缩：按轴各自钳位的话，斜着推满会偏向 45°
+            const float scale = drive.maximum_speed / speed;
+            vx *= scale;
+            vy *= scale;
+        }
+        command.vx = vx;
+        command.vy = vy;
+    }
+    report_.chassis_mode = command.mode;
+    report_.yaw_joint_valid = joint_valid;
+    chassis_publisher_.publish(command);
 }
 
 } // namespace command

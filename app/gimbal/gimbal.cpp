@@ -616,7 +616,7 @@ void Gimbal::update_report(hal::os::Microseconds now) noexcept
     report_.pitch_enabled = pitch_state.enabled;
     report_.enable_failure_count = enable_failure_count_;
 
-    // 每轮发布一次：仲裁用它判断自瞄目标离瞄准方向多远，底盘以后跟随云台也用它
+    // 每轮发布一次：仲裁用它判断自瞄目标离瞄准方向多远，并把 yaw 关节角随底盘指令发给底盘
     topics::gimbal::State state{};
     state.mode = report_.command;
     state.yaw_rad = yaw_rad_;
@@ -626,6 +626,8 @@ void Gimbal::update_report(hal::os::Microseconds now) noexcept
     state.yaw_target_rad = applied_yaw_target_rad_;
     state.pitch_target_rad = applied_pitch_target_rad_;
     state.yaw_joint_rad = yaw_state.position_rad;
+    state.yaw_joint_rate = yaw_state.velocity_rad_per_second;
+    state.yaw_joint_valid = yaw_state.online && yaw_state.feedback_valid && yaw_state.position_absolute;
     state.timestamp_us = now;
     state_publisher_.publish(state);
 

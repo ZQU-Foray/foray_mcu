@@ -12,13 +12,17 @@
 | `pc_link.control` | `pc_link.hpp` | `pc_link::PcLink` → 仲裁（自瞄目标） |
 | `remote.input` | `remote.hpp` | `remote::Remote` → 仲裁（Decision-20261105-03）；消息类型在 `operator_input.hpp` |
 | `command.gimbal` | `command.hpp` | 仲裁 → `gimbal::Gimbal` |
-| `gimbal.state` | `gimbal.hpp` | `gimbal::Gimbal` → 仲裁（接管范围），底盘以后跟随云台也用 |
+| `command.chassis` | `command.hpp` | 云台节点：仲裁 → 板间链路（L3）；底盘节点：板间链路 → 底盘能力（Decision-20261203-03） |
+| `gimbal.state` | `gimbal.hpp` | `gimbal::Gimbal` → 仲裁（接管范围；yaw 关节角随 `command.chassis` 发给底盘） |
+| `chassis.state` | `chassis.hpp` | 底盘节点：底盘能力 → 板间链路；云台节点：板间链路镜像 → HUD、诊断（L3 起有发布者，Decision-20261203-03） |
 | `referee.match`、`referee.self`、`referee.power`、`referee.ammo`、`referee.team`、`referee.field`、`referee.events`、`referee.link`、`referee.map_command` | `referee.hpp` | `referee::Referee`（裁判系统常规链路）→ 仲裁、以后的底盘/发射、诊断（Decision-20261126-01） |
 | `power.measurement` | `power.hpp` | `power_meter::PowerMeter`（电流计分电板）→ 底盘（功率限制）、诊断（Decision-20261128-04） |
 
 裁判系统的 9 个 topic 只发语义字段：原始帧（0x0301 118 B、0x0310 300 B）超过 `MAX_MESSAGE_SIZE`，留在能力的 `Snapshot` 里给调试器看。
 
 第二部分（图传与键鼠）再加 `referee.operator_input`，与 `remote.input` 同一种消息类型。
+
+`command.chassis` 与 `chassis.state` 在两个节点上由不同的能力发布（每个节点仍只有一个发布者），类型与含义两边相同，板间链路原样转发。
 
 ## 约定
 

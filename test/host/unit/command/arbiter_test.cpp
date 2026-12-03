@@ -1,7 +1,8 @@
-// command::Arbiter 在 platform/mock 上：remote.input 与 pc_link.control 由测试发布，订阅 safety.stop 与
-// command.gimbal。一个 topic 只能有一个发布者，场景按参数分进程运行（同 imu）。
+// command::Arbiter 在 platform/mock 上：remote.input、pc_link.control 与 gimbal.state 由测试发布，
+// 订阅 safety.stop、command.gimbal 与 command.chassis。一个 topic 只能有一个发布者，场景按参数分进程运行（同 imu）。
 // 覆盖：上电取基线、拨回再拨上、失控保护与超时后重连要重新拨、自瞄接管条件、手动角速度与钳位、
-// 不在运行时 HOLD、接管时的目标外推、参数检查。
+// 不在运行时 HOLD、接管时的目标外推、底盘指令（模式、速度与合速度钳位、θ 的转发与回绕、θ 不可信与
+// PC 直控时 DISABLED）、参数检查。
 #include "command/arbiter.hpp"
 #include "mock_hal.hpp"
 #include "mock_os.hpp"
@@ -28,6 +29,12 @@ constexpr hal::os::Microseconds TARGET_TIMEOUT{20000U};
 constexpr std::uint16_t GIMBAL_FLAG{0x0002U};
 constexpr std::uint16_t ESTOP_FLAG{0x0008U};
 constexpr float ENGAGE_RANGE{0.2F};
+// 底盘：左摇杆 y 前后、x 左右（向右推 → 向右走，vy 为负），满量程 2 m/s，合速度上限 2.5 m/s，小陀螺 5 rad/s
+constexpr float DRIVE_FULL_SCALE{2.0F};
+constexpr float MAXIMUM_SPEED{2.5F};
+constexpr float SPIN_RATE{5.0F};
+constexpr std::uint8_t SPIN_SWITCH{3U};
+constexpr std::uint8_t FREE_SWITCH{4U};
 
 command::Parameters parameters()
 {
@@ -39,8 +46,14 @@ command::Parameters parameters()
                           command::unbound()},
         command::Bindings{command::on_switch(command::Source::REMOTE, 2U, topics::SwitchPosition::DOWN),
                           command::unbound()},
+        command::Bindings{command::on_switch(command::Source::REMOTE, SPIN_SWITCH, topics::SwitchPosition::UP),
+                          command::unbound()},
+        command::Bindings{command::on_switch(command::Source::REMOTE, FREE_SWITCH, topics::SwitchPosition::UP),
+                          command::unbound()},
     };
     parameters.manual = command::ManualAim{topics::STICK_RIGHT_X, topics::STICK_RIGHT_Y, 3.0F, 2.0F, 6.0F};
+    parameters.chassis = command::ChassisDrive{
+        topics::STICK_LEFT_Y, topics::STICK_LEFT_X, DRIVE_FULL_SCALE, -DRIVE_FULL_SCALE, MAXIMUM_SPEED, SPIN_RATE};
     parameters.engage_range_rad = ENGAGE_RANGE;
     parameters.input_timeout_us = INPUT_TIMEOUT;
     parameters.target_timeout_us = TARGET_TIMEOUT;
@@ -73,6 +86,7 @@ struct Rig
     command::Arbiter arbiter{};
     topic::Subscriber<topics::safety::Stop> stop{topics::safety::stop};
     topic::Subscriber<topics::command::Gimbal> gimbal{topics::command::gimbal};
+    topic::Subscriber<topics::command::Chassis> chassis{topics::command::chassis};
 
     bool init()
     {
@@ -103,12 +117,15 @@ struct Rig
         publishers_.input.publish(message);
     }
 
-    /** 发布云台的当前状态：接管范围用它算。 */
-    void publish_state(float yaw, float pitch)
+    /** 发布云台的当前状态：接管范围用它算，yaw 关节角随底盘指令转发。 */
+    void publish_state(float yaw, float pitch, float joint = 0.0F, float joint_rate = 0.0F, bool joint_valid = true)
     {
         topics::gimbal::State message{};
         message.yaw_target_rad = yaw;
         message.pitch_target_rad = pitch;
+        message.yaw_joint_rad = joint;
+        message.yaw_joint_rate = joint_rate;
+        message.yaw_joint_valid = joint_valid;
         message.timestamp_us = hal::os::now_us();
         publishers_.state.publish(message);
     }
@@ -150,7 +167,32 @@ struct Rig
             command_message_ = command_message;
             has_command_ = true;
         }
+        topics::command::Chassis chassis_message{};
+        if (chassis.update(chassis_message))
+        {
+            chassis_message_ = chassis_message;
+            has_chassis_ = true;
+        }
         mock::advance_us(delta);
+    }
+
+    /** 底盘：运行档、左摇杆（forward 向上推为正、right 向右推为正）、小陀螺与不跟随两个开关，跑一轮。 */
+    void
+    step_drive(float forward, float right, bool spin = false, bool free = false, bool run = true, bool connected = true)
+    {
+        topics::OperatorInput message{};
+        message.switches[0] = run ? topics::SwitchPosition::UP : topics::SwitchPosition::DOWN;
+        message.switches[1] = topics::SwitchPosition::DOWN;
+        message.switches[2] = topics::SwitchPosition::UP;
+        message.switches[SPIN_SWITCH] = spin ? topics::SwitchPosition::UP : topics::SwitchPosition::DOWN;
+        message.switches[FREE_SWITCH] = free ? topics::SwitchPosition::UP : topics::SwitchPosition::DOWN;
+        message.sticks[topics::STICK_LEFT_Y] = forward;
+        message.sticks[topics::STICK_LEFT_X] = right;
+        message.has_remote = true;
+        message.connected = connected;
+        message.timestamp_us = hal::os::now_us();
+        publishers_.input.publish(message);
+        tick();
     }
 
     /** 发布输入再跑一轮，返回这一轮发出的两样东西。 */
@@ -178,14 +220,27 @@ struct Rig
         return command_message_;
     }
 
+    const topics::command::Chassis &last_chassis() const
+    {
+        assert(has_chassis_);
+        return chassis_message_;
+    }
+
   private:
     command::Parameters parameters_{};
     Publishers &publishers_;
     topics::safety::Stop stop_message_{};
     topics::command::Gimbal command_message_{};
+    topics::command::Chassis chassis_message_{};
     bool has_stop_{false};
     bool has_command_{false};
+    bool has_chassis_{false};
 };
+
+bool near(float a, float b, float tolerance = 1.0e-6F)
+{
+    return std::fabs(a - b) <= tolerance;
+}
 
 // 上电时已经在运行档：stop 为假但 arm_sequence 不变（安全门不会放开）；拨回再拨上才加 1
 int scenario_run_baseline(Publishers &publishers)
@@ -581,6 +636,138 @@ int scenario_manual_clamp(Publishers &publishers)
     return 0;
 }
 
+// 底盘 FOLLOW：左摇杆按满量程给云台系的速度（向右推是 vy 负），wz 为 0；θ、θ̇ 原样转发，θ 回绕到 (−π, π]
+int scenario_chassis_drive(Publishers &publishers)
+{
+    Rig rig{publishers};
+    assert(rig.init());
+    rig.publish_state(0.0F, 0.0F, 0.4F, -1.5F);
+    rig.step_drive(0.5F, 0.25F);
+    const topics::command::Chassis command = rig.last_chassis();
+    assert(command.mode == topics::command::ChassisMode::FOLLOW);
+    assert(near(command.vx, 0.5F * DRIVE_FULL_SCALE));
+    assert(near(command.vy, -0.25F * DRIVE_FULL_SCALE));
+    assert(command.wz == 0.0F);
+    assert(near(command.yaw_joint_rad, 0.4F) && near(command.yaw_joint_rate, -1.5F));
+    assert(rig.arbiter.report().chassis_mode == topics::command::ChassisMode::FOLLOW);
+    assert(rig.arbiter.report().yaw_joint_valid);
+
+    // 摇杆回中：FOLLOW、速度 0（底盘自己跟随云台）
+    rig.step_drive(0.0F, 0.0F);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::FOLLOW);
+    assert(rig.last_chassis().vx == 0.0F && rig.last_chassis().vy == 0.0F);
+
+    // θ 超过 π（大 yaw 加进来以后可能出现）：回绕到 −π 那一侧
+    rig.publish_state(0.0F, 0.0F, 3.3F, 2.0F);
+    rig.step_drive(0.0F, 0.0F);
+    assert(near(rig.last_chassis().yaw_joint_rad, 3.3F - 2.0F * 3.14159265F, 1.0e-5F));
+    assert(near(rig.last_chassis().yaw_joint_rate, 2.0F));
+    return 0;
+}
+
+// 模式：SPIN 优先于 FREE，都不成立是 FOLLOW；SPIN 的 wz 是参数，FREE 的 wz 为 0；速度在每种模式下都给
+int scenario_chassis_modes(Publishers &publishers)
+{
+    Rig rig{publishers};
+    assert(rig.init());
+    rig.publish_state(0.0F, 0.0F);
+    rig.step_drive(1.0F, 0.0F, true, false);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::SPIN);
+    assert(near(rig.last_chassis().wz, SPIN_RATE));
+    assert(near(rig.last_chassis().vx, DRIVE_FULL_SCALE));
+
+    rig.step_drive(1.0F, 0.0F, false, true);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::FREE);
+    assert(rig.last_chassis().wz == 0.0F);
+    assert(near(rig.last_chassis().vx, DRIVE_FULL_SCALE));
+
+    rig.step_drive(0.0F, 0.0F, true, true);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::SPIN);
+    assert(near(rig.last_chassis().wz, SPIN_RATE));
+
+    rig.step_drive(0.0F, 0.0F);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::FOLLOW);
+    assert(rig.last_chassis().wz == 0.0F);
+    return 0;
+}
+
+// 合速度超过上限：vx、vy 等比例缩到上限，方向不变；没超过的不动
+int scenario_chassis_clamp(Publishers &publishers)
+{
+    Rig rig{publishers};
+    assert(rig.init());
+    rig.publish_state(0.0F, 0.0F);
+    rig.step_drive(1.0F, 1.0F); // 斜着推满：(2, −2)，合速度 2.83
+    const topics::command::Chassis command = rig.last_chassis();
+    assert(near(std::sqrt(command.vx * command.vx + command.vy * command.vy), MAXIMUM_SPEED, 1.0e-5F));
+    assert(near(command.vx, -command.vy, 1.0e-6F)); // 还是 45°
+    assert(command.vx > 0.0F);
+
+    rig.step_drive(-1.0F, 0.0F); // 2 m/s 没到上限
+    assert(near(rig.last_chassis().vx, -DRIVE_FULL_SCALE) && rig.last_chassis().vy == 0.0F);
+    return 0;
+}
+
+// DISABLED：没收到过 gimbal.state、关节角不可信、不在运行、遥控断开；DISABLED 时速度为 0，
+// θ 可信就照填
+int scenario_chassis_disabled(Publishers &publishers)
+{
+    Rig rig{publishers};
+    assert(rig.init());
+
+    // 在运行，但还没有 gimbal.state：不知道云台朝哪
+    rig.step_drive(1.0F, 0.0F, true);
+    assert(!rig.last_stop().stop);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::DISABLED);
+    assert(rig.last_chassis().vx == 0.0F && rig.last_chassis().wz == 0.0F);
+    assert(!rig.arbiter.report().yaw_joint_valid);
+
+    // 关节角不可信（yaw 电机掉线）：DISABLED，θ 不填
+    rig.publish_state(0.0F, 0.0F, 0.7F, 1.0F, false);
+    rig.step_drive(1.0F, 0.0F, true);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::DISABLED);
+    assert(rig.last_chassis().yaw_joint_rad == 0.0F && rig.last_chassis().yaw_joint_rate == 0.0F);
+    assert(!rig.arbiter.report().yaw_joint_valid);
+
+    // 关节恢复：可以走了
+    rig.publish_state(0.0F, 0.0F, 0.7F, 1.0F);
+    rig.step_drive(1.0F, 0.0F);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::FOLLOW);
+
+    // 拨回运行档：DISABLED，速度为 0，θ 照填
+    rig.step_drive(1.0F, 1.0F, true, false, false);
+    assert(rig.last_stop().stop);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::DISABLED);
+    assert(rig.last_chassis().vx == 0.0F && rig.last_chassis().vy == 0.0F && rig.last_chassis().wz == 0.0F);
+    assert(near(rig.last_chassis().yaw_joint_rad, 0.7F) && near(rig.last_chassis().yaw_joint_rate, 1.0F));
+
+    // 遥控失控保护
+    rig.step_drive(1.0F, 0.0F, true, false, true, false);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::DISABLED);
+    assert(rig.last_chassis().vx == 0.0F);
+    return 0;
+}
+
+// PC 直控：云台照常放开，底盘一直 DISABLED；遥控上 SPIN 拨着也不成立
+int scenario_chassis_pc_direct(Publishers &publishers)
+{
+    Rig rig{publishers, direct_parameters()};
+    assert(rig.init());
+    rig.publish_state(0.0F, 0.0F, 0.2F, 0.0F);
+    for (int step = 0; step < 120; ++step)
+    {
+        rig.tick();
+    }
+    assert(rig.arbiter.report().run && !rig.last_stop().stop);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::DISABLED);
+    rig.step_drive(1.0F, 0.0F, true, true);
+    assert(rig.arbiter.report().run);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::DISABLED);
+    assert(rig.last_chassis().vx == 0.0F && rig.last_chassis().wz == 0.0F);
+    assert(near(rig.last_chassis().yaw_joint_rad, 0.2F));
+    return 0;
+}
+
 // 参数检查
 int scenario_reject(Publishers &)
 {
@@ -612,6 +799,24 @@ int scenario_reject(Publishers &)
     bad = parameters();
     bad.target_timeout_us = 0U;
     assert(!arbiter.init(bad));
+    bad = parameters();
+    bad.chassis.vx_stick = topics::STICK_COUNT;
+    assert(!arbiter.init(bad));
+    bad = parameters();
+    bad.chassis.vy_stick = topics::STICK_COUNT;
+    assert(!arbiter.init(bad));
+    bad = parameters();
+    bad.chassis.maximum_speed = 0.0F;
+    assert(!arbiter.init(bad));
+    bad = parameters();
+    bad.chassis.vy_full_scale = INFINITY;
+    assert(!arbiter.init(bad));
+    bad = parameters();
+    bad.chassis.spin_rate = NAN;
+    assert(!arbiter.init(bad));
+    bad = parameters();
+    bad.functions[static_cast<std::size_t>(command::Function::SPIN)][1] = command::on_keys(command::Source::REMOTE, 0U);
+    assert(!arbiter.init(bad));
     assert(arbiter.init(parameters()));
     std::puts("arbiter reject: 全部通过");
     return 0;
@@ -631,7 +836,8 @@ int main(int argc, char **argv)
             stderr,
             "用法：%s run_baseline|pc_direct_arm|pc_direct_engage|pc_direct_estop|failsafe|input_timeout|auto_aim|"
             "no_engage|pc_invalid|manual|engage_range|"
-            "engage_wrap|engage_jump|toggle|toggle_initial|manual_clamp|idle|extrapolate|reject\n",
+            "engage_wrap|engage_jump|toggle|toggle_initial|manual_clamp|idle|extrapolate|chassis_drive|"
+            "chassis_modes|chassis_clamp|chassis_disabled|chassis_pc_direct|reject\n",
             argv[0]);
         return 2;
     }
@@ -707,6 +913,26 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "extrapolate") == 0)
     {
         return scenario_extrapolate(publishers);
+    }
+    if (std::strcmp(scenario, "chassis_drive") == 0)
+    {
+        return scenario_chassis_drive(publishers);
+    }
+    if (std::strcmp(scenario, "chassis_modes") == 0)
+    {
+        return scenario_chassis_modes(publishers);
+    }
+    if (std::strcmp(scenario, "chassis_clamp") == 0)
+    {
+        return scenario_chassis_clamp(publishers);
+    }
+    if (std::strcmp(scenario, "chassis_disabled") == 0)
+    {
+        return scenario_chassis_disabled(publishers);
+    }
+    if (std::strcmp(scenario, "chassis_pc_direct") == 0)
+    {
+        return scenario_chassis_pc_direct(publishers);
     }
     if (std::strcmp(scenario, "reject") == 0)
     {

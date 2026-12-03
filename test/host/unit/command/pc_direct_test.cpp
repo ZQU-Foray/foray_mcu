@@ -33,6 +33,7 @@ command::Parameters parameters()
                           command::unbound()},
     };
     parameters.manual = command::ManualAim{topics::STICK_RIGHT_X, topics::STICK_RIGHT_Y, 3.0F, 2.0F, 6.0F};
+    parameters.chassis = command::ChassisDrive{topics::STICK_LEFT_Y, topics::STICK_LEFT_X, 1.5F, -1.5F, 1.5F, 4.0F};
     parameters.engage_range_rad = 0.0F;
     parameters.input_timeout_us = 50000U;
     parameters.target_timeout_us = 20000U;

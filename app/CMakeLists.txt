@@ -19,11 +19,14 @@ endfunction()
 add_library(app_topics INTERFACE
     topics/all.hpp
     topics/bringup.hpp
+    topics/chassis.hpp
     topics/command.hpp
     topics/gimbal.hpp
     topics/imu.hpp
     topics/operator_input.hpp
     topics/pc_link.hpp
+    topics/power.hpp
+    topics/referee.hpp
     topics/remote.hpp
     topics/safety.hpp)
 target_include_directories(app_topics INTERFACE "${PROJECT_SOURCE_DIR}/app")

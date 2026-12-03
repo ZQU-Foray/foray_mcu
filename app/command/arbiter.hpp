@@ -94,10 +94,12 @@ enum class Function : std::uint8_t
 {
     RUN = 0U,      // 放开安全门
     AUTO_AIM = 1U, // 自瞄开关
-    FIRE = 2U      // 开火
+    FIRE = 2U,     // 开火
+    SPIN = 3U,     // 底盘小陀螺（优先于 FREE）
+    FREE = 4U      // 底盘不跟随云台
 };
 
-inline constexpr std::size_t FUNCTION_COUNT{3U};
+inline constexpr std::size_t FUNCTION_COUNT{5U};
 
 /** 手动瞄准：哪根摇杆管 yaw、哪根管 pitch，满量程对应的角速度（带符号），以及角速度上限。 */
 struct ManualAim
@@ -109,11 +111,26 @@ struct ManualAim
     float maximum_rate;          // rad/s，正数
 };
 
+/**
+ * 底盘：哪根摇杆管前后、哪根管左右，满量程对应的速度（带符号，云台系），合速度上限，小陀螺的自转速度。
+ * 合速度超过上限时 vx、vy 等比例缩，方向不变。
+ */
+struct ChassisDrive
+{
+    std::size_t vx_stick;
+    std::size_t vy_stick;
+    float vx_full_scale; // m/s，向前为正
+    float vy_full_scale; // m/s，向左为正
+    float maximum_speed; // m/s，正数
+    float spin_rate;     // rad/s，SPIN 时的 wz，逆时针为正
+};
+
 /** 来自 profile 的参数（params.hpp）。 */
 struct Parameters
 {
     std::array<Bindings, FUNCTION_COUNT> functions;
     ManualAim manual;
+    ChassisDrive chassis;
     float engage_range_rad;                        // 自瞄接管范围，0 表示不限制
     hal::os::Microseconds input_timeout_us;        // 这么久收不到操作输入就当来源断了
     hal::os::Microseconds target_timeout_us;       // PC 目标的默认有效期
@@ -133,6 +150,8 @@ struct Report
     bool engaged;           // 自瞄接管中（发出的模式是 ABSOLUTE）
     float engage_error_rad; // PC 目标离当前瞄准方向多远（yaw 回绕后的绝对值与 pitch 的较大者）
     topics::command::GimbalMode mode;
+    topics::command::ChassisMode chassis_mode;
+    bool yaw_joint_valid;        // 收到过 gimbal.state 且关节角可信；为假时底盘指令是 DISABLED
     std::uint32_t release_count; // 从"没运行"变成"运行"的次数
     std::uint32_t stop_count;    // 从"运行"变成"没运行"的次数
     std::uint32_t engage_count;  // 进入自瞄接管的次数
@@ -140,9 +159,9 @@ struct Report
 };
 
 /**
- * @brief 仲裁：把操作输入翻译成功能，发布 `safety.stop` 与 `command.gimbal`。
+ * @brief 仲裁：把操作输入翻译成功能，发布 `safety.stop`、`command.gimbal` 与 `command.chassis`。
  *
- * - 功能（RUN、AUTO_AIM、FIRE）各有最多两条绑定，任一条成立即成立；`TOGGLE` 在控件上升沿翻转，
+ * - 功能（RUN、AUTO_AIM、FIRE、SPIN、FREE）各有最多两条绑定，任一条成立即成立；`TOGGLE` 在控件上升沿翻转，
  *   来源断开时清零。
  * - 安全：`stop = !(连着 && RUN)`；`arm_sequence` 只在 RUN 的上升沿加 1；上电后的第一条消息与
  *   断开后重连都取基线（不算上升沿，要拨回去再拨上）。每轮都发布，安全门靠超时判断发布者挂了。
@@ -153,6 +172,10 @@ struct Report
  *   没收到过 `gimbal.state` 时按超出范围处理（不接管）。
  *   ABSOLUTE 的目标按 PC 给的角速度外推到本轮：目标 + 角速度 × 距收到那一帧的时间，最多外推 20 ms。
  *   PC 两帧之间（视觉约 100 Hz）目标因此是连续的，和前馈的速度对得上；帧晚到再补上时目标也不会跳。
+ * - 底盘指令：不在运行、PC 直控（只给云台台架用）、没收到过 `gimbal.state` 或关节角不可信 → DISABLED
+ *   （不知道云台朝哪，就不知道"前"是哪个方向）；其余按 SPIN → FREE → FOLLOW 的顺序取模式，
+ *   速度来自 `ChassisDrive` 的两根摇杆，SPIN 的 wz 是 `spin_rate`，FOLLOW 与 FREE 的 wz 为 0。
+ *   θ、θ̇ 取 `gimbal.state` 的 yaw 关节（θ 回绕到 (−π, π]），DISABLED 时也照填。
  *
  * @note 在 gimbal 任务里、云台之前调用：急停当轮生效，自瞄目标不走长周期。
  */
@@ -177,6 +200,7 @@ class Arbiter final
     [[nodiscard]] float manual_rate(std::size_t stick, float full_scale) const noexcept;
     void publish_stop(hal::os::Microseconds now) noexcept;
     void publish_command(hal::os::Microseconds now) noexcept;
+    void publish_chassis(hal::os::Microseconds now) noexcept;
 
     Parameters parameters_{};
     topic::Subscriber<topics::OperatorInput> remote_{topics::remote::input};
@@ -184,6 +208,7 @@ class Arbiter final
     topic::Subscriber<topics::gimbal::State> gimbal_state_{topics::gimbal::state};
     topic::Publisher<topics::safety::Stop> stop_publisher_{};
     topic::Publisher<topics::command::Gimbal> command_publisher_{};
+    topic::Publisher<topics::command::Chassis> chassis_publisher_{};
 
     topics::OperatorInput input_{};
     topics::pc_link::Control control_message_{};
