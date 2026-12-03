@@ -32,6 +32,9 @@ constexpr std::uint8_t BUS{0U};
 constexpr std::size_t VERIFY_ROUNDS{7U}; // 读模式、失能、三个量程、写超时，第 7 轮收到回显
 // 多数测试只下一次指令再看好几轮，把关节的指令超时放宽到 1 s；默认 3 ms 的超时单独测
 constexpr JointMechanics LONG_TIMEOUT{1, 1.0F, 0.0F, 1000000U};
+// 型号档案的 PMAX（3.14159，与假电机的寄存器一致）；位置换算都按它算
+constexpr float PMAX{device::dm::DM_J4310.limits.position_rad};
+static_assert(PMAX == 3.14159F);
 
 // 构造函数是 constexpr：作全局对象时常量初始化，不依赖全局构造顺序
 device::CanBus g_constant_bus{hal::Can{BUS}};
@@ -186,7 +189,7 @@ void test_verification_sequence()
     DmMotor::Snapshot snapshot = rig.snapshot();
     assert(snapshot.phase == Phase::READY && joint.available());
     assert(snapshot.control_mode == 1U && snapshot.timeout_ticks == 1000U && snapshot.mismatch_register == 0U);
-    assert(snapshot.limits.position_rad == 12.5F && snapshot.limits.velocity_rad_per_second == 30.0F &&
+    assert(snapshot.limits.position_rad == PMAX && snapshot.limits.velocity_rad_per_second == 30.0F &&
            snapshot.limits.torque_newton_meter == 10.0F);
     assert(sent_system(rig.bench, 0x001U, Dm::SystemCommand::DISABLE));
     assert(!snapshot.has_feedback && !joint.state().feedback_valid); // 核对时的反馈不换算
@@ -286,15 +289,16 @@ void test_mismatch()
         // 失能按电机当前的模式发（速度模式 0x200 + ID），电机确实停了
         assert(motor.last_system_identifier == 0x201U && motor.last_system_command == Dm::SystemCommand::DISABLE);
         assert(motor.state == Dm::State::DISABLED);
-        assert(snapshot.limits.position_rad == 12.5F); // 其余照常读出，便于排查
+        assert(snapshot.limits.position_rad == PMAX); // 其余照常读出，便于排查
     }
     {
+        // 没改过 PMAX 的出厂电机（12.5）：判为不符
         reset();
         FakeMotor motor{BUS, 1U, 0x11U};
-        motor.position_max = 25.0F;
+        motor.position_max = 12.5F;
         const DmMotor::Snapshot snapshot = verify_with(motor);
         assert(snapshot.phase == Phase::MISMATCH && snapshot.mismatch_register == 0x15U);
-        assert(snapshot.limits.position_rad == 25.0F);
+        assert(snapshot.limits.position_rad == 12.5F);
     }
     {
         reset();
@@ -318,7 +322,7 @@ void test_mismatch()
     {
         reset();
         FakeMotor motor{BUS, 1U, 0x11U};
-        motor.position_max = 12.50001F; // 相对误差 8e-7：调试助手写入的十进制换算误差，算一致
+        motor.position_max = 3.1415925F; // 相对误差约 8e-7：调试助手写入的十进制换算误差，算一致
         assert(verify_with(motor).phase == Phase::READY);
     }
     {
@@ -441,9 +445,10 @@ void test_enable_flow()
     assert(motor.has_mit && motor.last_system_command == Dm::SystemCommand::ENABLE && joint.state().enabled);
 
     // 阻抗指令就是完整的 MIT；非有限值清掉指令
+    // p 1.0 → (1 + π) × 65535 / 2π = 43197.7，截断为 43197（0xA8BD）；v、kp、kd、t 与出厂量程时相同
     assert(joint.set_impedance(1.0F, -3.0F, 50.0F, 1.0F, 2.5F));
     rig.cycle();
-    assert((only_sent(rig.bench).data == Bytes{0x8AU, 0x3CU, 0x73U, 0x21U, 0x99U, 0x33U, 0x39U, 0xFFU}));
+    assert((only_sent(rig.bench).data == Bytes{0xA8U, 0xBDU, 0x73U, 0x21U, 0x99U, 0x33U, 0x39U, 0xFFU}));
     assert(!joint.set_torque(std::numeric_limits<float>::infinity()));
     rig.cycle();
     assert((only_sent(rig.bench).data == Bytes{0x7FU, 0xFFU, 0x7FU, 0xF0U, 0x00U, 0x00U, 0x07U, 0xFFU}));
@@ -656,30 +661,30 @@ void test_position_wrap_and_mechanics()
     Joint &joint = rig.joints[0];
     assert(rig.start());
     verify(rig); // 第一帧：32767（约 0 rad）
-    constexpr float RADIANS_PER_COUNT{25.0F / 65535.0F};
+    constexpr float RADIANS_PER_COUNT{2.0F * PMAX / 65535.0F};
 
     motor.position = 65000U;
     rig.cycle(2U);
     motor.position = 500U; // 越过 +PMAX 回绕到 −PMAX 附近：继续往正方向累计
     rig.cycle(2U);
-    const float unwrapped = static_cast<float>(65536 + 500) * RADIANS_PER_COUNT - 12.5F;
+    const float unwrapped = static_cast<float>(65536 + 500) * RADIANS_PER_COUNT - PMAX;
     assert(near(rig.snapshot().position_rad, unwrapped, 1e-4F));
     assert(near(joint.state().position_rad, -(unwrapped - 0.5F) / 2.0F, 1e-4F)); // 关节：−(p − 0.5) / 2
 
     // 阻抗的位置给定：关节 q → 电机 p = 0.5 − 2q，再按电机当前所在的那一圈换算回 ±PMAX
     enable_and_confirm(rig);
-    assert(joint.set_impedance(-6.0F, 0.0F, 4.0F, 0.0F, 0.0F)); // 电机 p = 12.5（已越过 +PMAX 一圈）
+    assert(joint.set_impedance((0.5F - PMAX) / 2.0F, 0.0F, 4.0F, 0.0F, 0.0F)); // 电机 p = PMAX（已越过 +PMAX 一圈）
     rig.cycle();
     const hal::Can::Frame &frame = only_sent(rig.bench);
     const auto position_raw = static_cast<std::uint16_t>((frame.data[0] << 8U) | frame.data[1]);
-    const float native = Dm::from_unsigned(position_raw, -12.5F, 12.5F, 16U);
+    const float native = Dm::from_unsigned(position_raw, -PMAX, PMAX, 16U);
     const float wrap = static_cast<float>(65536) * RADIANS_PER_COUNT;
-    assert(near(native, 12.5F - wrap, 0.001F)); // 换算回电机的量程
+    assert(near(native, PMAX - wrap, 0.001F)); // 换算回电机的量程
     const auto kp_raw = static_cast<std::uint16_t>(((frame.data[3] & 0x0FU) << 8U) | frame.data[4]);
     assert(near(Dm::from_unsigned(kp_raw, 0.0F, 500.0F, 12U), 1.0F, 0.2F)); // 关节刚度 4 → 电机 4 / 2² = 1
     motor.position = 65000U;                                                // 反向越回
     rig.cycle(2U);
-    assert(near(rig.snapshot().position_rad, static_cast<float>(65000) * RADIANS_PER_COUNT - 12.5F, 1e-4F));
+    assert(near(rig.snapshot().position_rad, static_cast<float>(65000) * RADIANS_PER_COUNT - PMAX, 1e-4F));
 }
 
 void test_shared_master_id()
@@ -704,7 +709,8 @@ void test_shared_master_id()
     const DmMotor::Snapshot two = rig.snapshot(1U);
     assert(one.phase == Phase::READY && two.phase == Phase::READY);
     assert(one.esc_id == 1U && two.esc_id == 2U);
-    assert(one.position_rad > 2.0F && two.position_rad < -4.0F);
+    // 40000 × 2π / 65535 − π ≈ 0.6934；20000 → ≈ −1.2241：两台的反馈各归各的
+    assert(near(one.position_rad, 0.6934F, 0.001F) && near(two.position_rad, -1.2241F, 0.001F));
     assert(first.timeout == 1000U && second.timeout == 1000U);
 
     // 只使能第二台

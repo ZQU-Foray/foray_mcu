@@ -118,7 +118,7 @@ void test_full_sequence()
     // 结束：失能，读到的设置与档案一致，保活继续
     assert(report.phase == DmMotor::Phase::READY && report.state == 0U && !report.output_active);
     assert(report.control_mode == 1U && report.timeout_ticks == 1000U && report.mismatch_register == 0U);
-    assert(report.position_max_rad == 12.5F && report.velocity_max_rad_per_second == 30.0F &&
+    assert(report.position_max_rad == 3.14159F && report.velocity_max_rad_per_second == 30.0F &&
            report.torque_max_newton_meter == 10.0F);
     assert(report.tx_queued > 0U && report.tx_rejected == 0U && report.unknown_frames == 0U);
     assert(report.request_timeouts == 0U && report.enable_failures == 0U);

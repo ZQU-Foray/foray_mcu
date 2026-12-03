@@ -76,9 +76,9 @@ class FakeMotor final
     {
     }
 
-    // 电机里的寄存器（出厂 J4310）
+    // 电机里的寄存器：按本队的 J4310 设置（PMAX 3.14159，出厂是 12.5；VMAX、TMAX 与出厂相同）
     std::uint32_t control_mode{1U};
-    float position_max{12.5F};
+    float position_max{3.14159F};
     float velocity_max{30.0F};
     float torque_max{10.0F};
     std::uint32_t timeout{0U};

@@ -63,10 +63,10 @@ class DmMotor final
         float peak_torque_newton_meter;                 // 型号的峰值扭矩（说明书"特征参数"）
         hal::os::Microseconds communication_timeout_us; // 使能后这么久收不到指令，电机自己失能并报"通讯丢失"
 
-        /** DM-J4310-2EC V1.2：出厂量程 12.5 rad、30 rad/s、10 N·m（2026-11-01 回读），峰值扭矩 12.5 N·m。 */
+        /** DM-J4310-2EC V1.2：本队真电机的 PMAX 统一设为 3.14159 rad（输出轴一圈；出厂 12.5），VMAX 30 rad/s、TMAX 10 N·m，峰值扭矩 12.5 N·m。 */
         [[nodiscard]] static constexpr Profile j4310() noexcept
         {
-            return {{12.5F, 30.0F, 10.0F}, 12.5F, 50000U};
+            return {{3.14159F, 30.0F, 10.0F}, 12.5F, 50000U};
         }
 
         /** 电机输出轴的最大力矩：峰值扭矩与 TMAX 的较小者。 */

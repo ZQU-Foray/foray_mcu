@@ -42,7 +42,7 @@ inline constexpr pc_link::PcLink::Parameters PC_LINK{
 
 inline constexpr actuator::PowerOutputs::Parameters POWER_OUTPUTS{true};
 
-// 云台电机：CAN1 上两台 DM-J4310（MIT 模式，PMAX 12.5、VMAX 30、TMAX 10）。
+// 云台电机：CAN1 上两台 DM-J4310（MIT 模式，2026-12-01 起 PMAX 3.14159、VMAX 30、TMAX 10；出厂 PMAX 12.5）。
 // 机构：pitch 输出轴直连云台；yaw 经同步带传动，约 1:1（实测关节角与 IMU 的比约 1.02，按 1 处理）。
 // 方向让关节与 IMU 同号（yaw 左转为正、pitch 低头为正），零点在云台水平朝前。
 // 2026-11-06 实测：两台的方向都是 +1；零点已在电机里设成云台水平朝前（断电不丢），所以 zero_offset_rad 为 0。

@@ -840,7 +840,8 @@ int scenario_yaw_limit_wide(Publishers &publishers)
 {
     Rig rig{publishers.attitude, publishers.stop, publishers.command};
     // 假电机的位置在第一次反馈之前设好，关节就停在 2.5 rad
-    rig.yaw_motor().position = Dm::to_unsigned(2.5F, -12.5F, 12.5F, 16U);
+    const float position_max = rig.yaw_motor().position_max;
+    rig.yaw_motor().position = Dm::to_unsigned(2.5F, -position_max, position_max, 16U);
     assert(rig.init());
     assert(rig.run_until_ready());
     rig.release_gate(2.5F);

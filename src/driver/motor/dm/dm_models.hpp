@@ -9,7 +9,7 @@
 namespace device::dm
 {
 
-/** DM-J4310-2EC V1.2：量程 12.5 rad、30 rad/s、10 N·m，峰值扭矩 12.5 N·m，通讯超时 50 ms。 */
+/** DM-J4310-2EC V1.2：本队真电机的 PMAX 统一设为 3.14159 rad（输出轴一圈；出厂 12.5），VMAX 30 rad/s、TMAX 10 N·m，峰值扭矩 12.5 N·m，通讯超时 50 ms。 */
 inline constexpr DmMotor::Profile DM_J4310{DmMotor::Profile::j4310()};
 
 } // namespace device::dm

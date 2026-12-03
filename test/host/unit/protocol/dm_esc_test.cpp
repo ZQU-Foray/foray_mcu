@@ -13,8 +13,10 @@ namespace
 using Dm = protocol::DmEsc;
 using Bytes = std::array<std::uint8_t, Dm::FRAME_DATA_LENGTH>;
 
-// DM-J4310 出厂量程（实测回读：PMAX 12.5、VMAX 30、TMAX 10）
+// DM-J4310 出厂量程（实测回读：PMAX 12.5、VMAX 30、TMAX 10）。下面手算的样例都按出厂量程；
+// 本队电机的 PMAX 已统一改为 3.14159，按它换算的样例在 J4310_TEAM 那几条
 constexpr Dm::Limits J4310{12.5F, 30.0F, 10.0F};
+constexpr Dm::Limits J4310_TEAM{3.14159F, 30.0F, 10.0F};
 
 Dm::Frame frame_of(std::uint32_t identifier, std::uint8_t length, const Bytes &data)
 {
@@ -113,6 +115,10 @@ int main()
         frame_of(0x000U, 8U, {0x01U, 0x00U, 0x33U, 0x15U, 0x00U, 0x00U, 0x48U, 0x41U}), 1U, reply));
     assert(reply.operation == Dm::RegisterOperation::READ && reply.register_address == 0x15U);
     assert(Dm::value_as_float(reply.value) == 12.5F);
+    // 改成 3.14159 之后的 PMAX 应答（float 3.14159 的位型 0x40490FD0，调试助手读回 3.141590118）
+    assert(Dm::decode_register_reply(
+        frame_of(0x000U, 8U, {0x01U, 0x00U, 0x33U, 0x15U, 0xD0U, 0x0FU, 0x49U, 0x40U}), 1U, reply));
+    assert(Dm::value_as_float(reply.value) == J4310_TEAM.position_rad);
     assert(Dm::decode_register_reply(
         frame_of(0x000U, 8U, {0x01U, 0x00U, 0x33U, 0x0AU, 0x01U, 0x00U, 0x00U, 0x00U}), 1U, reply));
     assert(reply.value == static_cast<std::uint32_t>(Dm::ControlMode::MIT));
@@ -143,6 +149,10 @@ int main()
     // 量程决定换算：同一帧按两倍量程解读，物理量也是两倍（说明书：量程不一致时控制量等比例缩放）
     assert(Dm::decode_feedback(feedback_frame, Dm::Limits{25.0F, 60.0F, 20.0F}, feedback));
     assert(near(feedback.position_rad, 2.0F, 0.002F) && near(feedback.torque_newton_meter, 5.0F, 0.02F));
+    // 本队的 PMAX 3.14159：位置 35388 → 35388 × 2π / 65535 − π ≈ 0.2512 rad；速度、扭矩的量程没变
+    assert(Dm::decode_feedback(feedback_frame, J4310_TEAM, feedback));
+    assert(near(feedback.position_rad, 0.2512F, 0.0002F));
+    assert(near(feedback.velocity_rad_per_second, -3.0F, 0.02F) && near(feedback.torque_newton_meter, 2.5F, 0.01F));
     assert(!Dm::decode_feedback(frame_of(0x000U, 4U, {}), raw));
     assert(!Dm::decode_feedback(feedback_frame, Dm::Limits{12.5F, 0.0F, 10.0F}, feedback));
 
@@ -151,6 +161,13 @@ int main()
     {
         const std::uint16_t encoded = Dm::to_unsigned(value, -12.5F, 12.5F, 16U);
         assert(near(Dm::from_unsigned(encoded, -12.5F, 12.5F, 16U), value, 25.0F / 65535.0F + 1e-5F));
+    }
+    const float team_pmax = J4310_TEAM.position_rad;
+    for (float value = -team_pmax; value <= team_pmax; value += 0.093F)
+    {
+        const std::uint16_t encoded = Dm::to_unsigned(value, -team_pmax, team_pmax, 16U);
+        assert(
+            near(Dm::from_unsigned(encoded, -team_pmax, team_pmax, 16U), value, 2.0F * team_pmax / 65535.0F + 1e-6F));
     }
     return 0;
 }
