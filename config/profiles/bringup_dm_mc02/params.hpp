@@ -7,6 +7,7 @@
 #include "bringup/dm_check.hpp"
 #include "bringup/imu_check.hpp"
 #include "bringup/indicator.hpp"
+#include "bringup/link_check.hpp"
 #include "bringup/monitor.hpp"
 #include "bringup/usb_report.hpp"
 
@@ -66,6 +67,11 @@ inline constexpr bringup::DmCheck::Parameters DM_CHECK{
     0.05F,
     0.5F,
 };
+
+// 板间 RS485 自检：发起端每 2 ms 一帧请求（与板间链路的指令周期相同）；等应答 4 ms。
+// 1 Mbps 下请求、应答各 32 字节约 0.32 ms；两端的任务都是 1 ms 一轮，往返按轮次算通常 1–2 ms，
+// 任务被高优先级任务推迟时更长（2026-12-03 台架实测最长 2.87 ms）。超时留出余量：迟到的应答不会和下一帧请求撞在总线上
+inline constexpr bringup::LinkCheck::Parameters LINK_CHECK{2000U, 4000U};
 
 } // namespace params
 

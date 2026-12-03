@@ -38,7 +38,7 @@ ITEMS = [
     ("topic.imu", "'topics::bringup::imu'.publish_count_"),
     ("topic.sbus", "'topics::bringup::sbus'.publish_count_"),
 ]
-TASKS = ["imu", "monitor", "heartbeat", "io", "dm"]  # 与组合根的任务表同序
+TASKS = ["imu", "monitor", "heartbeat", "io", "dm", "link"]  # 与组合根的任务表同序
 # bringup::DmCheck::Stage 的取值顺序
 DM_STAGES = [
     "核对",

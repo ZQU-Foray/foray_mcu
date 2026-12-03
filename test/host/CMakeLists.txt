@@ -220,6 +220,10 @@ host_test(power_outputs
 host_test(bringup_dm
     SOURCES unit/bringup/dm_check_test.cpp
     LINK app_bringup platform_mock)
+# 板间 RS485 自检：两个 LinkCheck 经替身 UART 一问一答（回声、坏帧、丢帧、角色切换）
+host_test(bringup_link
+    SOURCES unit/bringup/link_check_test.cpp
+    LINK app_bringup platform_mock)
 # 遥控最小版：SBUS → safety.stop。topic 只能有一个发布者，场景按参数分进程运行。
 host_test(remote NO_TEST
     SOURCES unit/remote/remote_test.cpp

@@ -61,7 +61,11 @@ inline constexpr hal::Uart UART_SBUS{0U};
 inline constexpr hal::Uart UART_10{1U};
 // USART1：115200 bps 8N1，收发都可用（电流计分电板）。
 inline constexpr hal::Uart UART_METER{2U};
-inline constexpr std::uint8_t UART_COUNT{3U};
+// USART2（PD5 TX、PD6 RX、PD4 DE）与 USART3（PD8 TX、PD9 RX、PB14 DE）：板上的两路 RS485，1 Mbps 8N1，
+// 收发器的方向由 USART 的 DE 硬件切换（发送时高）。半双工：同一对线上两端不能同时发。板间链路用。
+inline constexpr hal::Uart UART_LINK_A{3U};
+inline constexpr hal::Uart UART_LINK_B{4U};
+inline constexpr std::uint8_t UART_COUNT{5U};
 
 // ---- 非易失存储（port/nvs.cpp）：H723 的最后一个 Flash 扇区，0x080E0000 起 128 KB ----
 // 存零偏-温度记录（estimate::BiasStore）。程序镜像长不进这个扇区，由 board/overlay.ld 的链接期断言保证。

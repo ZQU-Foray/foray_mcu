@@ -136,7 +136,7 @@ target_link_libraries(app_remote PUBLIC
 
 # app_bringup：框架验证用的能力（心跳与监视），不含 RM 业务，零 RTOS。
 # 外设检查：IMU（BMI088 + 中断里发布 + VQF + 加热）、CAN（只收）、SBUS、USB 报告、指示；
-# 上电打开板上电源输出；达妙电机检查。
+# 上电打开板上电源输出；达妙电机检查；板间 RS485 的一问一答自检。
 app_library(app_bringup
     bringup/can_check.cpp
     bringup/can_check.hpp
@@ -148,6 +148,8 @@ app_library(app_bringup
     bringup/imu_check.hpp
     bringup/indicator.cpp
     bringup/indicator.hpp
+    bringup/link_check.cpp
+    bringup/link_check.hpp
     bringup/monitor.cpp
     bringup/monitor.hpp
     bringup/sbus_check.cpp
@@ -167,6 +169,7 @@ target_link_libraries(app_bringup PUBLIC
     driver_ws2812
     driver_protocol_sbus
     lib_estimate
+    utils_crc
     utils_math)
 
 # app_gimbal：云台能力。按 imu.attitude 稳住指向、跟踪 PC 目标；只用关节 Joint，不认识电机品牌。

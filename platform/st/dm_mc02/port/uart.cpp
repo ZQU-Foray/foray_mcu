@@ -8,7 +8,7 @@
 #include "board.hpp"
 #include "hal/os/critical_section.hpp"
 #include "port.hpp"
-#include "usart.h" // huart5、huart10；带进 stm32h7xx_hal.h
+#include "usart.h" // huart1、huart2、huart3、huart5、huart10；带进 stm32h7xx_hal.h
 #include "utils/concurrency/spsc_queue.hpp"
 
 #include <array>
@@ -36,6 +36,14 @@ __attribute__((section(".dma_buffer"),
                aligned(CACHE_LINE_SIZE))) std::uint8_t g_uart1_receive_buffer[RECEIVE_DMA_CAPACITY];
 __attribute__((section(".dma_buffer"),
                aligned(CACHE_LINE_SIZE))) std::uint8_t g_uart1_transmit_buffer[TRANSMIT_DMA_CAPACITY];
+__attribute__((section(".dma_buffer"),
+               aligned(CACHE_LINE_SIZE))) std::uint8_t g_uart2_receive_buffer[RECEIVE_DMA_CAPACITY];
+__attribute__((section(".dma_buffer"),
+               aligned(CACHE_LINE_SIZE))) std::uint8_t g_uart2_transmit_buffer[TRANSMIT_DMA_CAPACITY];
+__attribute__((section(".dma_buffer"),
+               aligned(CACHE_LINE_SIZE))) std::uint8_t g_uart3_receive_buffer[RECEIVE_DMA_CAPACITY];
+__attribute__((section(".dma_buffer"),
+               aligned(CACHE_LINE_SIZE))) std::uint8_t g_uart3_transmit_buffer[TRANSMIT_DMA_CAPACITY];
 
 struct Mapping
 {
@@ -60,6 +68,8 @@ const std::array MAPPINGS{
     Mapping{&huart5, g_uart5_receive_buffer, nullptr},                    // UART_SBUS：只接了 RX
     Mapping{&huart10, g_uart10_receive_buffer, g_uart10_transmit_buffer}, // UART_10
     Mapping{&huart1, g_uart1_receive_buffer, g_uart1_transmit_buffer},    // UART_METER
+    Mapping{&huart2, g_uart2_receive_buffer, g_uart2_transmit_buffer},    // UART_LINK_A（RS485）
+    Mapping{&huart3, g_uart3_receive_buffer, g_uart3_transmit_buffer},    // UART_LINK_B（RS485）
 };
 static_assert(std::tuple_size_v<decltype(MAPPINGS)> == board::UART_COUNT, "表长必须与 board.hpp 一致");
 
