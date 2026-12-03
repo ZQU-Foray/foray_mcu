@@ -72,6 +72,9 @@ CI 的 `host-tests` 作业（`.github/workflows/ci.yml`）在 GitHub Actions 的
 | `referee_frame` | `unit/referee/frame_test.cpp` | `driver_protocol_referee` + `utils_crc`（裁判系统帧层，Decision-20261126-01：对照 `test/data/referee/golden_v1_0_0.txt` 逐条核对 39 条标准帧；CRC-8/MAXIM 锚点、半帧、粘包、按 1 字节喂、噪声、假 SOF、未知命令、缓冲溢出、重置） |
 | `referee_messages` | `unit/referee/messages_test.cpp` | `driver_protocol_referee`（20 条接收命令的解码：标准帧逐字段核对、长度不符与空指针被拒且 `out` 不变、命令表的长度与下标） |
 | `referee_receive` / `referee_timeout` / `referee_dedup` / `referee_reject` / `referee_partial` / `referee_fixed_id` | `unit/referee/referee_test.cpp` | `app_referee` + `platform_mock`（裁判系统能力：UART 替身注入标准帧；9 个 topic 的字段与派生量、链路判活与 1 s 周期发布、0x0303 按内容去重、0x0206 按命中序号去重、拒收统计、半帧、参数优先的自身 ID、参数检查；每个 topic 只能有一个发布者，按场景分进程） |
+| `board_link_frame` | `unit/board_link/frame_test.cpp` | `driver_protocol_board_link` + `utils_crc`（板间链路帧层，Decision-20261202-02 L2：对照 `test/data/board_link/golden_v1.txt` 逐条核对 31 条标准帧；组帧一致、按 1 字节喂、粘包、半帧、帧头第二字节未到、噪声重同步、假帧头、长度越界、缓冲溢出、组帧参数检查、重置） |
+| `board_link_messages` | `unit/board_link/messages_test.cpp` | `app_board_link` + `driver_protocol_board_link`（协议 v1 的消息：指令与状态的标准帧逐字段核对与重新编码、该拒的向量结果一致且输出不变、消息层不管版本、四个状态组、不认识的组号、组里的浮点不合格、默认值、`check_*` 的边界、组轮换） |
+| `board_link_ends` | `unit/board_link/ends_test.cpp` | `app_board_link` + `platform_mock`（云台端 `GimbalEnd` 与底盘端 `ChassisEnd` 经替身 UART 对接：往返与组轮换、上电默认值、没接线、判离线的边界、丢指令与丢状态、迟到的应答、回声、两端的版本不符、不合格的指令与 `set_command`/`set_state`、一轮两帧、7 万个来回的序号回绕、杂字节、发送忙） |
 
 并发测试（`spsc_queue`、`latest_value`、`hal_os_mock`、`signal`、`topic`）可以加 `-fsanitize=thread` 在本地用 ThreadSanitizer 运行，CI 不跑。GCC 12 起会对 `LatestValue` 里的 `atomic_thread_fence` 报 `-Wtsan`，与 `-Werror` 一起用时加 `-Wno-tsan`。`spsc_queue`、`latest_value` 的回绕部分分别要读写 2^32 个字节、写 2^31 次，用 ThreadSanitizer 跑时先把轮数改小。ThreadSanitizer 程序启动即报 "unexpected memory mapping" 时（WSL 与 Ubuntu 24.04 都遇到过），用 `setarch $(uname -m) -R ./test_xxx` 运行。
 

@@ -412,7 +412,7 @@ EXECUTABLE  firmware_<profile>
 | 目录 | 白名单 |
 |---|---|
 | `src/` | `hal`（含 `os`）、`boot`、`utils`、`middleware`、`lib`、`driver`、`third_party` |
-| `app/` | `topics`、`common`、`bringup`（框架验证，Decision-20261031-12）、`actuator`（安全门，Decision-20261102-03）、`imu`、`chassis`、`gimbal`、`remote`、`launch`、`pc_link`（上位机链路；不叫 `link`：与 POSIX 的 `link()` 重名，Decision-20261103-01）、`command`（仲裁：操作输入 → 功能与安全，Decision-20261105-03）、`power_meter`（电流计分电板：UART 帧层 → `power.measurement`，Decision-20261128-04）（新增能力先登记） |
+| `app/` | `topics`、`common`、`bringup`（框架验证，Decision-20261031-12）、`actuator`（安全门，Decision-20261102-03）、`imu`、`chassis`、`gimbal`、`remote`、`launch`、`pc_link`（上位机链路；不叫 `link`：与 POSIX 的 `link()` 重名，Decision-20261103-01）、`command`（仲裁：操作输入 → 功能与安全，Decision-20261105-03）、`power_meter`（电流计分电板：UART 帧层 → `power.measurement`，Decision-20261128-04）、`referee`（裁判系统常规链路，Decision-20261126-01）、`board_link`（板间链路 RS485：协议 v1 与两端的收发，Decision-20261202-02）（新增能力先登记） |
 | `platform/` | 一级：`mock` 与厂商（`st`）；二级：每个厂商下的板标识（`st/dm_mc02`；F407 C 板在阶段 B 加入）（Decision-20261101-04） |
 | `config/` | `profiles`、`assembly` |
 

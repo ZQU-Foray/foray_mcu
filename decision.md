@@ -3322,11 +3322,12 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - 发现并修复：FIFO 模式的接收 DMA 在空闲中断里停流偶尔卡死整块板，改直接模式（Decision-20261203-01）；自检代码在一轮收到两帧时越界中止（GCC 15 `-O0` 的 libstdc++ 断言），修复并让宿主 Debug 构建也开断言（Decision-20261203-02）；只清零统计时不再清掉"在等应答"的状态，免得清零后马上再发一帧和路上的应答相撞。修复后复位互发 30 次全部通过。
 - 记录：[L1 台架记录](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L1-台架记录.md)。
 - **L1 收口（2026-12-03，`feat/board-link-usart2-only`）**：按负责人"只用 USART2"去掉 USART3：`board.hpp` 只留 `UART_LINK`（USART2，`UART_COUNT` 5 → 4），`port/uart.cpp` 删 USART3 的映射与 DMA 缓冲区；`LinkCheck` 改单口，帧去掉发送口与请求方口两个字段（数据 17 → 19 字节），报告不再分口；探测脚本与宿主测试相应改写（"两口"换成"没接线"）。宿主 116/116；两板重新烧录后复位互发 10 次全部通过，见 L1 台架记录 §3.1。
+- **L2 板间协议（2026-12-03，`feat/board-link-protocol`；负责人照 AI 的指引实现，AI 验收）**：帧层 `src/driver/protocol/board_link`（`BoardLinkFrameParser`、`encode_board_link_frame`）；`app/board_link` 的消息与附加组（`messages`）、组轮换（`GroupRotation`）、云台端 `GimbalEnd` 与底盘端 `ChassisEnd`（不接 topic，指令与状态由调用方给）；标准帧生成器 `tool/board_link/make_golden.py`（31 条，`test/data/board_link/golden_v1.txt`）；app 白名单加 `board_link`。宿主测试 `board_link_frame`、`board_link_messages`、`board_link_ends`，`ctest` 119/119；`make_golden.py --check` 一致，31 条的 CRC 与帧长另用独立实现复核；format、arch_check、naming、black、ruff 通过，`framework`、`framework-m0plus` 构建通过；三个固件的 `.bin` 与 `6c3023f` 逐字节相同（L2 不进固件）。故意改坏 12 处（组帧 CRC 少算一字节、CRC 错时跳整帧、去掉长度上限、范围边界、去掉有限检查、检查顺序、底盘回显填错、版本不符不应答、迟到的应答结束等待、版本不符的状态算在线、轮换从头找、序号差不转回 u16）全部被测试抓到。
 
 **待办**：
 
 - L1 余项：上车后经滑环、电机全速运行时复测（有实物再做）。USART3 不用、不测，终端电阻与失效保护不核对，滑环只需一对信号线（均为负责人 2026-12-03 所定）。
-- L2：协议 v1 已审定（2026-12-03，见上面第 3 条与 [L2 协议说明](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L2-协议说明.md) §6）：底盘模式 DISABLED/FOLLOW/SPIN/FREE；指令用云台系、反馈用底盘系；状态帧带四个裁判附加组，图传（键鼠）接在云台板、不过链路；指令帧现在就留附加组（HUD，R3 定内容）；底盘断线 50 ms 锁住、云台 20 ms 判离线、应答超时 4 ms，L3 台架再定。断线时底盘停发 `safety.stop`、由安全门超时锁住并在恢复时重取基线（云台复位后 arm_sequence 从 0 重数，见协议说明 §4）。两端的收发类提前到 L2 做（不接 topic），L3 只接 topic、组合根与台架。实现由负责人照 AI 的指引写，AI 验收。
+- L2（已完成，见实现与验证）：协议 v1 已审定（2026-12-03，见上面第 3 条与 [L2 协议说明](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L2-协议说明.md) §6）：底盘模式 DISABLED/FOLLOW/SPIN/FREE；指令用云台系、反馈用底盘系；状态帧带四个裁判附加组，图传（键鼠）接在云台板、不过链路；指令帧现在就留附加组（HUD，R3 定内容）；底盘断线 50 ms 锁住、云台 20 ms 判离线、应答超时 4 ms，L3 台架再定。断线时底盘停发 `safety.stop`、由安全门超时锁住并在恢复时重取基线（云台复位后 arm_sequence 从 0 重数，见协议说明 §4）。两端的收发类提前到 L2 做（不接 topic），L3 只接 topic、组合根与台架。实现由负责人照 AI 的指引写，AI 验收。
 
 **回退**：本条只登记方案。
 
