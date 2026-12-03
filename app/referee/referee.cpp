@@ -418,10 +418,9 @@ void Referee::publish(hal::os::Microseconds now) noexcept
         message.level = source.robot_status.level;
         message.current_hp = source.robot_status.current_hp;
         message.maximum_hp = source.robot_status.maximum_hp;
-        message.hp_ratio = source.robot_status.maximum_hp != 0U
-                               ? static_cast<float>(source.robot_status.current_hp) /
-                                     static_cast<float>(source.robot_status.maximum_hp)
-                               : 0.0F;
+        message.hp_ratio = source.robot_status.maximum_hp != 0U ? static_cast<float>(source.robot_status.current_hp) /
+                                                                      static_cast<float>(source.robot_status.maximum_hp)
+                                                                : 0.0F;
         message.shooter_cooling_per_s = source.robot_status.shooter_cooling_per_s;
         message.shooter_heat_limit = source.robot_status.shooter_heat_limit;
         message.chassis_power_limit_w = source.robot_status.chassis_power_limit_w;

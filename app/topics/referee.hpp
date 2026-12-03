@@ -18,12 +18,12 @@ namespace topics::referee
 /** 比赛状态与结果（0x0001、0x0002）。 */
 struct Match
 {
-    std::uint8_t game_type;     // 1 超级对抗、2 单项、3 ICRA、4 联盟 3V3、5 联盟步兵对抗
+    std::uint8_t game_type; // 1 超级对抗、2 单项、3 ICRA、4 联盟 3V3、5 联盟步兵对抗
     std::uint8_t game_progress; // 0 未开始、1 准备、2 十五秒自检、3 五秒倒计时、4 比赛中、5 结算中
     std::uint16_t stage_remain_time_s;
-    std::uint8_t winner;    // 0 平局、1 红方、2 蓝方；winner_valid 为假时无意义
-    bool winner_valid;      // 收到过 0x0002
-    bool timestamp_valid;   // NTP 时间有效（接上 NTP 后 sync_timestamp 才可信）
+    std::uint8_t winner;  // 0 平局、1 红方、2 蓝方；winner_valid 为假时无意义
+    bool winner_valid;    // 收到过 0x0002
+    bool timestamp_valid; // NTP 时间有效（接上 NTP 后 sync_timestamp 才可信）
     std::uint64_t sync_timestamp_s;
     hal::os::Microseconds timestamp_us;
 };
@@ -152,7 +152,7 @@ struct Link
     hal::os::Microseconds last_frame_us; // 0 表示还没收到过帧
     std::uint32_t received_bytes;
     std::uint32_t frames;
-    std::uint32_t rejected;        // CRC8、CRC16、长度不符
+    std::uint32_t rejected; // CRC8、CRC16、长度不符
     std::uint32_t unknown_commands;
     std::uint32_t discarded_bytes; // 重新同步时丢掉的字节
     hal::os::Microseconds timestamp_us;
