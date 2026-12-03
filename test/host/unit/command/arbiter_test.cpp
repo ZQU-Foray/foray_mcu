@@ -47,6 +47,15 @@ command::Parameters parameters()
     return parameters;
 }
 
+/** PC_DIRECT：遥控短路。接管范围设 0，测试里不用发 gimbal.state。 */
+command::Parameters direct_parameters()
+{
+    command::Parameters direct = parameters();
+    direct.input_policy = command::InputPolicy::PC_DIRECT;
+    direct.engage_range_rad = 0.0F;
+    return direct;
+}
+
 struct Publishers
 {
     topic::Publisher<topics::OperatorInput> input;
@@ -193,6 +202,81 @@ int scenario_run_baseline(Publishers &publishers)
     const topics::safety::Stop again = rig.last_stop();
     assert(!again.stop && again.arm_sequence == 1U);
     assert(rig.arbiter.report().release_count == 1U);
+    return 0;
+}
+
+// PC_DIRECT：没有遥控输入，上电 100 ms 后自动产生一次 arm_sequence 变化（相当于人工拨上）
+int scenario_pc_direct_arm(Publishers &publishers)
+{
+    Rig rig{publishers, direct_parameters()};
+    assert(rig.init());
+
+    // 第一拍先发"停"：安全门由此取到 arm_sequence 的基线
+    rig.tick();
+    assert(rig.last_stop().stop && rig.last_stop().arm_sequence == 0U);
+    assert(!rig.arbiter.report().run);
+    assert(rig.arbiter.report().input_connected && rig.arbiter.report().input_bypassed);
+
+    // 100 ms 后三个功能一起成立，RUN 的上升沿让 arm_sequence 加 1
+    for (int step = 0; step < 120; ++step)
+    {
+        rig.tick();
+    }
+    assert(!rig.last_stop().stop);
+    assert(rig.last_stop().arm_sequence == 1U);
+    assert(rig.arbiter.report().run && rig.arbiter.report().release_count == 1U);
+    assert(rig.arbiter.report().auto_aim && rig.arbiter.report().fire);
+
+    // 遥控断开、运行档关着（甚至完全没接接收机）都不影响
+    rig.publish_input(false, false, false, false);
+    rig.tick();
+    assert(!rig.last_stop().stop && rig.arbiter.report().run);
+    return 0;
+}
+
+// PC_DIRECT：没有拨杆，PC 目标有效就接管；目标无效回 HOLD（不是 RATE）
+int scenario_pc_direct_engage(Publishers &publishers)
+{
+    Rig rig{publishers, direct_parameters()};
+    assert(rig.init());
+    for (int step = 0; step < 120; ++step)
+    {
+        rig.tick();
+    }
+    assert(rig.arbiter.report().run);
+
+    rig.publish_control(0.3F, -0.2F);
+    rig.tick();
+    assert(rig.last_command().mode == Topics::ABSOLUTE);
+    assert(rig.arbiter.report().engaged);
+
+    rig.publish_control(0.3F, -0.2F, 0U); // flags 没有云台位：目标无效
+    rig.tick();
+    assert(rig.last_command().mode == Topics::HOLD);
+    assert(!rig.arbiter.report().engaged);
+    return 0;
+}
+
+// PC_DIRECT：PC 的 flags bit3 当急停；清除后自动再确认一次
+int scenario_pc_direct_estop(Publishers &publishers)
+{
+    Rig rig{publishers, direct_parameters()};
+    assert(rig.init());
+    for (int step = 0; step < 120; ++step)
+    {
+        rig.tick();
+    }
+    assert(!rig.last_stop().stop && rig.last_stop().arm_sequence == 1U);
+
+    rig.publish_control(0.3F, 0.0F, GIMBAL_FLAG | ESTOP_FLAG);
+    rig.tick();
+    assert(rig.last_stop().stop && rig.last_stop().arm_sequence == 1U);
+    assert(!rig.arbiter.report().run);
+
+    rig.publish_control(0.3F, 0.0F, GIMBAL_FLAG);
+    rig.tick();
+    assert(!rig.last_stop().stop && rig.last_stop().arm_sequence == 2U);
+    assert(rig.arbiter.report().run);
     return 0;
 }
 
@@ -543,16 +627,30 @@ int main(int argc, char **argv)
     assert(publishers.input && publishers.control && publishers.state);
     if (argc != 2)
     {
-        std::fprintf(stderr,
-                     "用法：%s run_baseline|failsafe|input_timeout|auto_aim|no_engage|pc_invalid|manual|engage_range|"
-                     "engage_wrap|engage_jump|toggle|toggle_initial|manual_clamp|idle|extrapolate|reject\n",
-                     argv[0]);
+        std::fprintf(
+            stderr,
+            "用法：%s run_baseline|pc_direct_arm|pc_direct_engage|pc_direct_estop|failsafe|input_timeout|auto_aim|"
+            "no_engage|pc_invalid|manual|engage_range|"
+            "engage_wrap|engage_jump|toggle|toggle_initial|manual_clamp|idle|extrapolate|reject\n",
+            argv[0]);
         return 2;
     }
     const char *scenario = argv[1];
     if (std::strcmp(scenario, "run_baseline") == 0)
     {
         return scenario_run_baseline(publishers);
+    }
+    if (std::strcmp(scenario, "pc_direct_arm") == 0)
+    {
+        return scenario_pc_direct_arm(publishers);
+    }
+    if (std::strcmp(scenario, "pc_direct_engage") == 0)
+    {
+        return scenario_pc_direct_engage(publishers);
+    }
+    if (std::strcmp(scenario, "pc_direct_estop") == 0)
+    {
+        return scenario_pc_direct_estop(publishers);
     }
     if (std::strcmp(scenario, "failsafe") == 0)
     {

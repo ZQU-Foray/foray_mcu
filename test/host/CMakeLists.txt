@@ -233,10 +233,15 @@ host_test(arbiter NO_TEST
     SOURCES unit/command/arbiter_test.cpp
     LINK app_command platform_mock)
 foreach(scenario
-        run_baseline failsafe input_timeout auto_aim no_engage pc_invalid manual engage_range engage_wrap
-        engage_jump toggle toggle_initial manual_clamp idle extrapolate reject)
+        run_baseline pc_direct_arm pc_direct_engage pc_direct_estop failsafe input_timeout auto_aim no_engage
+        pc_invalid manual engage_range engage_wrap engage_jump toggle toggle_initial manual_clamp idle extrapolate
+        reject)
     add_test(NAME arbiter_${scenario} COMMAND test_arbiter ${scenario})
 endforeach()
+# PC 直控（调试）：没有遥控输入时仲裁也能在 100 ms 后放开安全门，关节随即可使能；关节由测试经 JointLink 扮演驱动。
+host_test(arbiter_pc_direct
+    SOURCES unit/command/pc_direct_test.cpp
+    LINK app_command app_actuator platform_mock)
 # 云台能力：两台达妙电机、CanBus、DmMotor、安全门都是真的，IMU 与 PC 目标由测试发布。
 # topic 只能有一个发布者，场景按参数分进程运行。
 host_test(gimbal NO_TEST

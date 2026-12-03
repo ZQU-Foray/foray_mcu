@@ -3163,6 +3163,53 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
+## Decision-20261129-01（云台调试：PC 直控的遥控短路，Accepted（临时））
+
+- **Date**：2026-11-29
+- **Status**：**Accepted（临时调试分支；比赛/交付前按 [云台无遥控调试模式](docs/ai/guide/云台无遥控调试模式.md) 第 6 节回退）**
+- **影响范围**：`app/command` 的 `Parameters` 增加 `InputPolicy`、`Report` 增加 `input_bypassed`；`infantry_gimbal_dm_mc02` 的 `COMMAND` 临时改为 `PC_DIRECT`、接管范围 0；宿主测试新增 4 项
+
+**Context**：
+
+- 云台自瞄联调每次都要遥控在线、拨运行档、拨自瞄、按住开火；复位后还要拨下再拨上。台上调上位机链路与视觉时这是纯负担。
+- 安全门（Decision-20261102-03）要求 `arm_sequence` 变化才放开，而上电第一条消息只取基线；所以"把 RUN 恒置真"不会放开，必须模拟一次上升沿。
+- 负责人 2026-11-29 要求临时短路遥控的安全门与模式，上电直接吃上位机指令，并留下可回退的记录。
+
+**Decision**：
+
+1. `command::Parameters` 增加 `InputPolicy { REMOTE, PC_DIRECT }`，默认 `REMOTE`；`PC_DIRECT` 只给台架调试。
+2. `PC_DIRECT` 下仲裁：忽略遥控在线判定；上电 100 ms 后 RUN / AUTO_AIM / FIRE 一起成立，借现有 RUN 上升沿产生一次 `arm_sequence`；PC 目标有效且在接管范围内就 `ABSOLUTE`，否则 `HOLD`；PC 的 `flags` bit3 当急停（RUN 掉线，清除后重新确认）。
+3. `SafetyGate`、50 ms 发布超时、关节指令超时、1 N·m 限幅、机械限位不变。
+4. `infantry_gimbal_dm_mc02` 的参数临时改为 `PC_DIRECT`、`engage_range_rad = 0`；回退步骤写在 guide。
+5. 新增宿主场景 `arbiter_pc_direct_*` 与 `arbiter_pc_direct` 集成测试。
+
+**Reason**：
+
+- 改动集中在仲裁一个类，云台、遥控、安全门都不动；回退只需改两个参数（或删一个分支）。
+- 100 ms 延迟借现有上升沿逻辑，不在安全门里开后门；50 ms 超时仍能发现仲裁任务挂掉。
+- PC 的 bit3 在这个模式下升级成真正的停，弥补没有遥控急停。
+
+**Alternatives / Rejected**：
+
+- **只改 `params.hpp`**：`unbound()` 永远不成立、`connected_` 写死，做不到；否决。
+- **去掉 `SafetyGate`**：关节能 enable，但仲裁仍 HOLD，云台不动，而且丢掉超时兜底；否决。
+- **独立 profile/assembly**：产物名更清楚，但要复制/搬迁 150 行参数，临时调试不划算；以后长期保留再改。
+- **调试器可写旁路**：比赛镜像留后门；否决。
+
+**实现与验证（2026-11-29）**：
+
+- `app/command/arbiter.{hpp,cpp}`：`InputPolicy`、`init_us_`、`PC_DIRECT` 分支、`Report::input_bypassed`。
+- `config/profiles/infantry_gimbal_dm_mc02/params.hpp`：`COMMAND` 设为 `PC_DIRECT`、`engage_range_rad = 0`。
+- 宿主测试：`arbiter_pc_direct_arm/engage/estop` 与 `arbiter_pc_direct`（仲裁 + 安全门）；`ctest --preset host-tests` **115/115**。
+- 固件 `build/arm-debug-gimbal`：Flash **297992 B（28.42%）**、DTCM **105168 B（80.24%）**（Debug，当前工作区）。
+- **上板（2026-11-29，ELF `a63303f8…06485`，烧录后 `Verified OK`）**：接收机在发 failsafe（`frames=5496`、`failsafe=5496`、`connected=0`）时，安全门自动放开并保持（`safety.state=1`、`arm_sequence=1`、`lock_count=0`、`input_bypassed=1`），关节未被禁止（`inhibited_=0`）。电机上电后 yaw 恢复（`slots_[0].phase=2`、反馈约 1 kHz、`yaw_available=1`，BUS_OFF 计数冻结），pitch 仍无应答（`feedback_count=0`、`last_update_us=0`、`request_timeout_count` 每秒 +49），云台仍 `JOINT_UNAVAILABLE`。2026-11-29 16:41（本地）只接 pitch 复查：CAN1 发送仍在进行且 BUS_OFF 不增长（`tx_result_counts[QUEUED]` 约 +98/s、`[BUS_OFF]` 冻在 103080），说明有节点在 ACK；但 `received_count_` 冻在 181824、`unclaimed_count_=0`，pitch 的 ESC ID 不是 2（也不是 1），不回应 0x7FF 的寄存器读；待用达妙调试助手确认 ESC/MST ID。2026-11-29 18:18（本地）复查：pitch 已有应答，但 `phase=3`（MISMATCH）、`mismatch_register=0x15`（`POSITION_MAX`），实际 PMAX/VMAX/TMAX = 18/180/12，固件按 DM-J4310 的 12.5/30/10 核对；`pitch_fault=1`，云台 `JOINT_FAULT`，MISMATCH 需复位后重试。PC 链路未接，`ABSOLUTE/TRACK` 与 bit3 急停待补测。2026-11-29 18:41 首次使能发现 pitch 零点偏约 π（`pitch_rad=+0.337`、`pitch_joint_rad=-2.781`、`tilt≈3.12`），HOLD 目标把关节顶向低头限位（`pitch_torque=0.956 N·m`）；属零点标定，不是安全门/短路，待重设 pitch 零点。**2026-11-30 13:33 串口干扰取证**：暂停 MCU（CAN 线仍接、只停发帧）后电机调试串口立即恢复；同时读到 yaw 槽 `VERIFYING`、每 20 ms 发一次 `0x7FF` 核对读（`request_timeout_count` +49/s），pitch 槽 `READY` 但未使能、每 1 ms 发一次 `DISABLE`，合计约 1050 帧/s。确认是**固件的 CAN 流量干扰电机的调试串口**，不是电机、地环路或适配器本身；手册第 20 页的调试台不包含 1 kHz 主控。待办：未使能时 `DISABLE` 降频、核对重试降频、上电延迟。
+
+**待办**：
+
+- 上板验证后补记录；比赛前回退（guide 第 6 节）。
+
+---
+
 ## 待登记
 
 - 分支保护的具体设置（组织规范 §6.1、§10，负责人在 GitHub 上操作后补记）。

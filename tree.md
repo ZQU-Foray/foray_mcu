@@ -58,7 +58,7 @@ foray_mcu/
 ├── legacy/                   迁移源的 README 与既有架构图（源码已在 P2、P2.5 全部搬出）
 │   ├── .docs/images/         既有架构图
 │   └── README.md
-├── test/host/                宿主测试（由根工程 host-tests preset 引入，107 项 ctest；来源 fd1edbb 与 F1–F4 新增，见 test/host/README.md）
+├── test/host/                宿主测试（由根工程 host-tests preset 引入，115 项 ctest；来源 fd1edbb 与 F1–F4 新增，见 test/host/README.md）
 ├── test/host_sim/            宿主后端的联调测试（由 host-sim preset 引入）：自建 PTY 扮上位机，验握手、判活与断开（Decision-20261113-01）
 ├── test/framework/           框架独立构建用：template_check.cpp 显式实例化只有头文件的模板（F1，Decision-20261031-06）
 ├── test/data/imu/            真实 IMU 数据（原固件静态陀螺采集 ×2）
@@ -76,6 +76,7 @@ foray_mcu/
         ├── README.md                docs/ai 索引
         ├── architecture.md          分层判据、依赖规则、例外登记表（v2.10）
         ├── guide/框架使用指南.md     怎样新增外设、驱动、topic、能力、profile、板（F4）
+        ├── guide/云台无遥控调试模式.md  无遥控 PC 直控（临时调试；行为、验证与回退步骤，Decision-20261129-01）
         ├── assets/controller_code-固件恢复可行性评估.md      迁移源基线证据（未入 git 的工作区文件转存）
         ├── reviews/2026-10-25-foray_mcu-架构评审报告.md      v1.0（已确认）
         ├── reviews/archive/                                  v0.1–v0.4 原文存档

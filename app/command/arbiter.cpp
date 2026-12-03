@@ -19,6 +19,9 @@ constexpr hal::os::Microseconds TARGET_AGE_LIMIT_US{200000U};
 // PC 目标最多外推这么久（视觉 100 Hz 时两帧之间 10 ms，留一帧余量）：PC 停发时目标不会被推得太远，
 // 过期另有有效期管
 constexpr hal::os::Microseconds TARGET_EXTRAPOLATION_LIMIT_US{20000U};
+// PC_DIRECT：上电先保持"没运行"这么久。安全门要看到 arm_sequence 变化才放开，而上电第一条消息只取基线；
+// 过了这段时间再让 RUN 成立，借现有上升沿逻辑产生一次自动确认（相当于人工拨上运行档）。
+constexpr hal::os::Microseconds PC_DIRECT_ARM_DELAY_US{100000U};
 constexpr float SECONDS_PER_MICROSECOND{1.0e-6F};
 
 /** 收到 PC 目标到这一轮过了多久（s），钳在 [0, TARGET_EXTRAPOLATION_LIMIT_US]。 */
@@ -80,6 +83,10 @@ bool parameters_valid(const Parameters &parameters) noexcept
     {
         return false;
     }
+    if (parameters.input_policy != InputPolicy::REMOTE && parameters.input_policy != InputPolicy::PC_DIRECT)
+    {
+        return false;
+    }
     return parameters.input_timeout_us != 0U && parameters.target_timeout_us != 0U;
 }
 
@@ -93,6 +100,7 @@ bool Arbiter::init(const Parameters &parameters) noexcept
         return false;
     }
     parameters_ = parameters;
+    init_us_ = hal::os::now_us();
     report_ = Report{};
     input_ = {};
     control_message_ = {};
@@ -130,7 +138,8 @@ void Arbiter::step(hal::os::Microseconds now) noexcept
         return;
     }
     read_inputs(now);
-    connected_ = input_connected(now);
+    const bool pc_direct = parameters_.input_policy == InputPolicy::PC_DIRECT;
+    connected_ = pc_direct || input_connected(now);
     if (!connected_)
     {
         // 断开：切换出来的状态清零、控件上一拍的状态清掉，重连时重新取基线
@@ -154,6 +163,15 @@ void Arbiter::step(hal::os::Microseconds now) noexcept
             active = binding_active(parameters_.functions[function][slot], function, slot) || active;
         }
         function_active_[function] = active;
+    }
+    if (pc_direct)
+    {
+        // 遥控被短路：上电先保持"没运行"，让安全门取到 arm_sequence 的基线；之后三个功能一起成立，
+        // RUN 的上升沿由下面的现有逻辑产生一次 arm_sequence 变化（相当于人工确认一次）。
+        // PC 的 flags bit3 在这个模式下当急停：RUN 掉线、安全门锁住；清除后重新产生上升沿再放开。
+        const bool armed = hal::os::has_elapsed(init_us_, PC_DIRECT_ARM_DELAY_US, now);
+        const bool estop = has_control_ && (control_message_.flags & ESTOP_REQUEST_FLAG) != 0U;
+        function_active_.fill(armed && !estop);
     }
     if (connected_)
     {
@@ -190,6 +208,7 @@ void Arbiter::step(hal::os::Microseconds now) noexcept
     publish_command(now);
 
     report_.input_connected = connected_;
+    report_.input_bypassed = pc_direct;
     report_.run = run_;
     report_.arm_sequence = arm_sequence_;
     report_.auto_aim = function_active_[static_cast<std::size_t>(Function::AUTO_AIM)];
@@ -326,13 +345,22 @@ void Arbiter::publish_command(hal::os::Microseconds now) noexcept
     command.timestamp_us = now;
 
     bool engaged = false;
+    const bool pc_direct = parameters_.input_policy == InputPolicy::PC_DIRECT;
     if (run_)
     {
         const float distance = engage_error();
         const bool in_range =
             parameters_.engage_range_rad <= 0.0F || (has_gimbal_state_ && distance <= parameters_.engage_range_rad);
-        engaged = function_active_[static_cast<std::size_t>(Function::AUTO_AIM)] &&
-                  function_active_[static_cast<std::size_t>(Function::FIRE)] && pc_target_valid(now) && in_range;
+        if (pc_direct)
+        {
+            // 遥控短路：不要求 AUTO_AIM / FIRE 的绑定，PC 目标有效且在接管范围内就接管
+            engaged = pc_target_valid(now) && in_range;
+        }
+        else
+        {
+            engaged = function_active_[static_cast<std::size_t>(Function::AUTO_AIM)] &&
+                      function_active_[static_cast<std::size_t>(Function::FIRE)] && pc_target_valid(now) && in_range;
+        }
         if (engaged)
         {
             command.mode = topics::command::GimbalMode::ABSOLUTE;
@@ -346,12 +374,13 @@ void Arbiter::publish_command(hal::os::Microseconds now) noexcept
             command.yaw_accel = control_message_.gimbal_yaw_accel;
             command.pitch_accel = control_message_.gimbal_pitch_accel;
         }
-        else
+        else if (!pc_direct)
         {
             command.mode = topics::command::GimbalMode::RATE;
             command.yaw_rate = manual_rate(parameters_.manual.yaw_stick, parameters_.manual.yaw_rate_full_scale);
             command.pitch_rate = manual_rate(parameters_.manual.pitch_stick, parameters_.manual.pitch_rate_full_scale);
         }
+        // PC_DIRECT 不接管时保持默认的 HOLD（没有摇杆可读，发 RATE 0 没有意义）
     }
     if (engaged && !engaged_)
     {

@@ -23,6 +23,18 @@ enum class Source : std::uint8_t
     REMOTE = 0U
 };
 
+/**
+ * @brief 操作输入策略。默认 REMOTE；PC_DIRECT 只给无遥控的台架调试，比赛与交付一律 REMOTE。
+ *
+ * PC_DIRECT 时遥控被忽略：仲裁始终认为输入连着，上电 100 ms 后 RUN / AUTO_AIM / FIRE 一起成立，
+ * 借 RUN 的上升沿产生一次 arm_sequence 变化（相当于人工确认一次），PC 目标直接驱动云台。
+ */
+enum class InputPolicy : std::uint8_t
+{
+    REMOTE = 0U,   // 遥控在线 + 拨杆绑定（生产行为）
+    PC_DIRECT = 1U // 遥控短路，上位机直控（调试）
+};
+
 /** 绑定里用的控件。 */
 enum class Control : std::uint8_t
 {
@@ -102,15 +114,17 @@ struct Parameters
 {
     std::array<Bindings, FUNCTION_COUNT> functions;
     ManualAim manual;
-    float engage_range_rad;                  // 自瞄接管范围，0 表示不限制
-    hal::os::Microseconds input_timeout_us;  // 这么久收不到操作输入就当来源断了
-    hal::os::Microseconds target_timeout_us; // PC 目标的默认有效期
+    float engage_range_rad;                        // 自瞄接管范围，0 表示不限制
+    hal::os::Microseconds input_timeout_us;        // 这么久收不到操作输入就当来源断了
+    hal::os::Microseconds target_timeout_us;       // PC 目标的默认有效期
+    InputPolicy input_policy{InputPolicy::REMOTE}; // 调试用；PC_DIRECT 时不要求遥控
 };
 
 /** 统计与诊断，调试器可读（只有运行 step() 的任务写）。 */
 struct Report
 {
     bool input_connected; // 操作输入连着
+    bool input_bypassed;  // PC_DIRECT：遥控被短路，input_connected 是强制出来的
     bool run;             // 运行功能成立（安全门放开）
     std::uint32_t arm_sequence;
     bool auto_aim; // 自瞄开关成立
@@ -186,6 +200,7 @@ class Arbiter final
     bool engaged_{false};
     bool was_running_{false};
     bool resync_bindings_{false}; // 刚上电或刚重连：这一拍只记下各绑定按没按，不让 TOGGLE 翻转
+    hal::os::Microseconds init_us_{0U}; // PC_DIRECT 从这个时刻起算自动确认的延迟
     std::uint32_t arm_sequence_{0U};
     std::array<std::array<bool, 2>, FUNCTION_COUNT> binding_level_{};  // 控件上一拍的按下状态（TOGGLE 用）
     std::array<std::array<bool, 2>, FUNCTION_COUNT> binding_toggle_{}; // TOGGLE 出来的状态
