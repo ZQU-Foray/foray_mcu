@@ -3275,11 +3275,11 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261202-02（板间链路：RS485（USART2/3，1 Mbps），云台发起、底盘应答，Accepted）
+## Decision-20261202-02（板间链路：RS485（USART2，1 Mbps），云台发起、底盘应答，Accepted）
 
 - **Date**：2026-12-02
 - **Status**：**Accepted**（负责人 2026-12-02 同意方案，并定链路先于 S1、S2 在台架上做：两块板、不接 24 V，USART2 对 USART2；L1–L3 的实施与验证记录随各步补在下面。负责人 2026-12-03：板间链路**只用 USART2**（一对线、半双工），USART3 不用、不测；终端电阻与失效保护不核对；上车经滑环、电机全速时的复测等有实物再做）
-- **影响范围**：本条只登记方案，不改代码。后续涉及 `platform/st/dm_mc02` 的 `board.hpp` 与 `port/uart.cpp`（加 USART2/3 的句柄与映射，**不动生成区**）、新增 `src/driver/protocol/board_link`、`app/board_link`、`app/topics`（`command.chassis`、`chassis.state`）、`tool/board_link`、两个节点的 profile 与组合根；`arch_check.py` 的 app 白名单加 `board_link`
+- **影响范围**：本条只登记方案，不改代码。后续涉及 `platform/st/dm_mc02` 的 `board.hpp` 与 `port/uart.cpp`（加 USART2 的句柄与映射，**不动生成区**；L1 时一并加过 USART3，负责人 2026-12-03 定只用 USART2 后已去掉）、新增 `src/driver/protocol/board_link`、`app/board_link`、`app/topics`（`command.chassis`、`chassis.state`）、`tool/board_link`、两个节点的 profile 与组合根；`arch_check.py` 的 app 白名单加 `board_link`
 - **设计说明**：[docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/README.md) §5
 
 **Context**：
@@ -3291,7 +3291,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 **Decision**：
 
-1. **物理层用 RS485**：USART2/3，1 Mbps 8N1，硬件 DE；只加 board 句柄与 port 映射，不改生成区。
+1. **物理层用 RS485**：USART2（原方案 USART2/3，负责人 2026-12-03 定只用 USART2 一对线），1 Mbps 8N1，硬件 DE；只加 board 句柄与 port 映射，不改生成区。
 2. **云台发起、底盘应答**：云台每 2 ms 发一帧指令，底盘每收到一帧有效指令应答一帧，底盘从不主动发；一对线（半双工）与两对线都能用。帧带来源字段，收到自己发出的帧（回声）丢弃；应答回显指令序号，用来测往返延迟。
 3. **消息**：草案见设计说明 §5.3，L2 定稿；单帧约 30–40 B，裁判子集在应答帧里轮流带。
 4. **安全**：底盘收不到有效指令超过阈值（暂定 50 ms）就刹停并锁定，急停位立即锁定；恢复后要 `arm_sequence` 变化才放开（沿用 `SafetyGate`）。云台端对底盘应答超时只告警。每帧带协议版本，不一致丢弃并计数。
@@ -3321,6 +3321,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - 台架（两板不接 24 V，USART2 对 USART2，云台板发起）：收发器无 24 V 能工作；接的座子是 A 口（USART2），两端 A 对 A；**没有回声**；**1 Mbps 连续 10 min 30 万个来回零错误**，往返最长 3.18 ms；负责人拔线、A/B 反接后不复位自行恢复（期间丢失约 2 万帧，CRC 拦下 2 帧坏帧，没有数据错）。A/B 反接时收不到有效帧，线序必须 A 对 A、B 对 B。
 - 发现并修复：FIFO 模式的接收 DMA 在空闲中断里停流偶尔卡死整块板，改直接模式（Decision-20261203-01）；自检代码在一轮收到两帧时越界中止（GCC 15 `-O0` 的 libstdc++ 断言），修复并让宿主 Debug 构建也开断言（Decision-20261203-02）；只清零统计时不再清掉"在等应答"的状态，免得清零后马上再发一帧和路上的应答相撞。修复后复位互发 30 次全部通过。
 - 记录：[L1 台架记录](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L1-台架记录.md)。
+- **L1 收口（2026-12-03，`feat/board-link-usart2-only`）**：按负责人"只用 USART2"去掉 USART3：`board.hpp` 只留 `UART_LINK`（USART2，`UART_COUNT` 5 → 4），`port/uart.cpp` 删 USART3 的映射与 DMA 缓冲区；`LinkCheck` 改单口，帧去掉发送口与请求方口两个字段（数据 17 → 19 字节），报告不再分口；探测脚本与宿主测试相应改写（"两口"换成"没接线"）。宿主 116/116；两板重新烧录后复位互发 10 次全部通过，见 L1 台架记录 §3.1。
 
 **待办**：
 
@@ -3335,7 +3336,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 - **Date**：2026-12-03
 - **Status**：**Accepted**（L1 台架上发现并验证）
-- **影响范围**：`platform/st/dm_mc02/port/uart.cpp`；不改生成区。端口表里的全部 UART 都生效：USART1（底盘节点的电流计）、USART2/3（板间链路）原来是 FIFO 模式，UART5（SBUS）、USART10 本来就是直接模式，不变。
+- **影响范围**：`platform/st/dm_mc02/port/uart.cpp`；不改生成区。端口表里的全部 UART 都生效：USART1（底盘节点的电流计）、USART2（板间链路；当时端口表里还有 USART3，已随"只用 USART2"去掉）原来是 FIFO 模式，UART5（SBUS）、USART10 本来就是直接模式，不变。
 
 **Context**：
 
