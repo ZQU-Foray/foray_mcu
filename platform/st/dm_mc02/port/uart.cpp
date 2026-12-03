@@ -110,6 +110,20 @@ bool start_receive(const Mapping &mapping) noexcept
     return is_receiving(mapping);
 }
 
+// 接收 DMA 改用直接模式（不经 FIFO），覆盖 CubeMX 的设置。FIFO 模式下，空闲事件时 HAL 在 UART 中断里用阻塞的
+// HAL_DMA_Abort 停接收流，偶尔等不到流的 EN 清零；中断里 HAL 节拍不走，超时永不触发，整块板卡死在 UART 中断里
+// （USART2 两板互发 1 Mbps 时约五分之一的上电复现）。直接模式下每个字节立刻写进内存，停流不用等 FIFO。
+bool use_direct_receive(const Mapping &mapping) noexcept
+{
+    DMA_HandleTypeDef *const dma = mapping.handle->hdmarx;
+    if (dma == nullptr || dma->Init.FIFOMode == DMA_FIFOMODE_DISABLE)
+    {
+        return true;
+    }
+    dma->Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    return HAL_DMA_Init(dma) == HAL_OK;
+}
+
 // 接收出错后重新开始；失败则端口停止接收
 void restart_receive(Port &port, const Mapping &mapping) noexcept
 {
@@ -128,7 +142,7 @@ bool port::init_uart() noexcept
     {
         Port &port = g_ports[index];
         port.receiving = true; // 先置位：接收一开始中断就可能进来
-        if (!start_receive(MAPPINGS[index]))
+        if (!use_direct_receive(MAPPINGS[index]) || !start_receive(MAPPINGS[index]))
         {
             port.receiving = false;
             return false;
