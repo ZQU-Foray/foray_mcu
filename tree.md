@@ -35,7 +35,7 @@ foray_mcu/
 │   ├── pc_link/              上位机链路能力 PcLink：RoboLink v0.2 经 USB，姿态上传、控制快照发布到 pc_link.control（Decision-20261103-01）；快照的角加速度前馈见 Decision-20261126-02
 │   ├── referee/              裁判系统常规链路能力 Referee：帧层定界、20 条命令解码、快照与派生量、0x0303/0x0206 去重、链路判活，发布 referee.* 9 个 topic（先只收，Decision-20261126-01）
 │   ├── actuator/             安全门 SafetyGate：按 safety.stop 集中禁止关节出力（Decision-20261102-03）；PowerOutputs：板上可控 24 V 输出，从 bringup 移入（Decision-20261105-01）
-│   ├── chassis/              底盘能力 Chassis：4 轮（M3508，CAN1）+ 4 舵（GM6020，CAN2）电机组，逐关节力矩/转速/位置闭环与在线调参（Decision-20261128-01）；Status 发布最小的 chassis.state（Decision-20261203-04）；舵轮运动学与底盘速度闭环在后续步骤加入
+│   ├── chassis/              底盘能力 Chassis：4 轮（M3508，CAN1）+ 4 舵（GM6020，CAN2）。整车速度模式：command.chassis → Drive（drive.*：钳位、云台系斜坡、按 θ 转到车体系、Swerve 逆解）→ 轮速度环、舵角度环 + 舵速前馈，状态机 DISABLED → ALIGN → RUN；逐关节手动模式与在线调参（Decision-20261128-01）；录制、轮速里程计（Decision-20261204-01）；Status 发布 chassis.state（阶段、实测速度，wz 优先用 IMU，Decision-20261203-04、Decision-20261204-01）
 │   ├── power_meter/          电流计分电板 PowerMeter：USART1 私有协议 → power.measurement（4 轮功率/电压/电流、有效位、总功率；通道映射在 profile）（Decision-20261128-04）
 │   ├── board_link/           板间链路（RS485，USART2）：协议 v1 的消息与附加组、组轮换、云台端 GimbalEnd 与底盘端 ChassisEnd（收发，不接 topic；Decision-20261202-02）；接 topic 的两端 GimbalNode、ChassisNode（含调试器注入，Decision-20261203-04）
 │   ├── motor_bench/          电机台架 MotorBench：两轴力矩/转速/位置闭环，EmberProbe 写指令与增益、读报告；3508/6020 上板验证用（Decision-20261126-03）；2026-11-28 起从底盘 profile 退役，保留作宿主回归
@@ -47,7 +47,7 @@ foray_mcu/
 │   └── common/               task_runner.hpp：任务运行器（F2）
 ├── config/
 │   ├── CMakeLists.txt        profile_<名称>、assembly_<名称>：组合根 assembly/<profile>.cpp，链接 CAPABILITIES 与 DRIVERS（组合根直接构造、能力不链接的驱动）
-│   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；infantry_gimbal_dm_mc02.cpp（云台节点：IMU + 链路 + 遥控 + 仲裁 + 云台，Decision-20261105-01）；infantry_chassis_dm_mc02.cpp（底盘节点：CAN1 的 4 台 M3508 + CAN2 的 4 台 GM6020 电机组 + 裁判系统 + 电流计，Decision-20261126-04、20261128-01、20261128-04）
+│   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；infantry_gimbal_dm_mc02.cpp（云台节点：IMU + 链路 + 遥控 + 仲裁 + 云台，Decision-20261105-01）；infantry_chassis_dm_mc02.cpp（底盘节点：CAN1 的 4 台 M3508 + CAN2 的 4 台 GM6020 + 底盘能力与录制 + IMU + 裁判系统 + 电流计 + 板间链路与安全门，Decision-20261126-04、20261128-01、20261128-04、20261203-04、20261204-01）
 │   └── profiles/             bringup_dm_mc02/（profile.cmake、params.hpp，preset 默认）；infantry_gimbal_dm_mc02/（云台节点，-DPROFILE=infantry_gimbal_dm_mc02）；infantry_chassis_dm_mc02/（底盘节点：4 轮 + 4 舵电机组 + 裁判 + 电流计，-DPROFILE=infantry_chassis_dm_mc02）；profile.hpp.in 生成 profile.hpp
 ├── platform/                 厂商 / 板两级（Decision-20261101-04）
 │   ├── st/dm_mc02/           DM-MC02：board.cmake（板标识 dm_mc02）+ CMakeLists.txt（mx_generated、rtos、usb、port、board、os_freertos）

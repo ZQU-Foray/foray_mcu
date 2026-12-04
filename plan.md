@@ -181,8 +181,16 @@
 - [x] L2 板间协议（`feat/board-link-protocol`；协议 v1 负责人 2026-12-03 审定，见 [L2 协议说明](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L2-协议说明.md)）：`src/driver/protocol/board_link` 帧层（CRC-16）、`app/board_link` 消息编解码与附加组、两端的收发 `GimbalEnd`/`ChassisEnd`（按时间格发、等应答、超时、往返、覆盖、版本不符照回；不接 topic）、`tool/board_link/make_golden.py` 标准帧；app 白名单加 `board_link`。验收：宿主上两端经 mock UART 对接，标准帧逐字节一致，覆盖坏帧、半帧、粘包、按 1 字节送、噪声重同步、长度越界、超时与迟到、版本不符、回声、浮点非法与越界、不认识的组号、序号回绕——**全部通过**（2026-12-03，负责人照 AI 的指引实现、AI 验收）：`ctest` 119/119，标准帧 31 条一致，故意改坏 12 处全被抓到，三个固件的 `.bin` 不变
 - [x] L3a 底盘指令 topic（`feat/command-chassis`）：`app/topics` 加 `command.chassis` 与 `chassis.state`；云台仲裁发布 `command.chassis`（摇杆 → vx、vy、wz，模式与 `arm_sequence`）。验收：仲裁的宿主测试——**通过**（2026-12-03，Decision-20261203-03）：`command.chassis` 带 θ、θ̇（取自 `gimbal.state`，新加角速度与有效位），θ 不可信或 PC 直控时 DISABLED；功能加 SPIN、FREE（暂不绑定）；`ctest` 124/124，故意改坏 9 处全被抓到；云台固件 Debug text +2.2 KB，bringup 与底盘固件 `.bin` 不变
 - [x] L3 两端接入与双板联调（`feat/board-link-nodes`）：云台端把 `safety.stop`、`command.chassis`（θ、θ̇ 已在里面）填进指令，收到的状态镜像发布 `chassis.state`；底盘端收指令 → `command.chassis` 与 `safety.stop` → 安全门（组合根新增），回应答；底盘能力发布最小的 `chassis.state`；云台端留调试器注入测试指令的入口；`tool/debug/board_link_probe.py` 同时读两块板并判定。台架验收：收发各约 500 帧/s、10 min CRC 错与跳号为 0、往返延迟；注入的指令在底盘端逐字段一致；拔线 50 ms 内停车且要 `arm_sequence` 变化才放开；复位任一块板、版本不符的处理；链路任务耗时与底盘 1 ms 任务不错过周期。上车后：遥控开车，拔线刹停并锁定——**台架部分通过**（2026-12-03，Decision-20261203-04，记录见 `docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L3-台架记录.md`）：10 min 294 060 个来回零错误，帧率平均约 490/s（随两板任务相位，逐秒 435–502），往返最长 3.59 ms；注入三组逐字段一致；停住云台当作拔线，安全门 47.6–50.8 ms 锁住、要 arm 变化才放开；云台 17.9–19.9 ms 判离线；复位任一块板能恢复（发现并修复复位底盘板时 UART 上溢出使 `boot_init()` 失败，Decision-20261203-05）；版本不符时两端计数、判离线，底盘照样应答、不发布指令；任务不错过周期；`ctest` 136/136，故意改坏 19 处全被抓到。上车项待做
-- [ ] S1 装车标定（`params/chassis-calibration`，负责人上板）：8 个关节的方向与舵零位、电流计通道映射、轮径与模块坐标、3508 逐台 10 A 抽检、舵向环在机构上重新整定（记录 90° 阶跃作为基线）
-- [ ] S2 速度闭环与状态机（`feat/chassis-velocity`）：整车速度模式（`Swerve` 逆解 → 轮速度环 + 舵位置环）、DISABLED → ALIGN（舵到位前轮不出力）→ RUN、安全门、舵角 wrap 到 ±π、录制缓冲、底盘节点加 IMU；指令来自板间链路的 `command.chassis`。验收：宿主车体仿真与整车场景（直行、横移、自旋、平移 + 自旋、对齐、指令超时停车）；上板先架空轮、再落地低速
+> S1、S2 的顺序（负责人 2026-12-03 同意 AI 的推荐）：S2 的宿主部分先做，标定值先用占位；S1 等车装好再做（只用逐关节手动模式与录制）；S2 上板放在 S1 之后。代码由负责人照 AI 的指引写，AI 验收。
+
+- [ ] S1 装车标定（`params/chassis-calibration`，负责人上板）：8 个关节的方向与舵零位、电流计通道映射、轮径与模块坐标、3508 逐台 10 A 抽检、舵向环在机构上重新整定（记录 90° 阶跃作为基线）、底盘板的朝向（定 IMU 安装方向）。底盘录制缓冲已经合入，可以录 1 kHz 的阶跃
+- [ ] S2 速度闭环与状态机（`feat/chassis-velocity`）：整车速度模式（`Swerve` 逆解 → 轮速度环 + 舵位置环）、DISABLED → ALIGN（舵到位前轮不出力）→ RUN、安全门、舵角 wrap 到 ±π、录制缓冲、底盘节点加 IMU；指令来自板间链路的 `command.chassis`。验收：宿主车体仿真与整车场景（直行、横移、自旋、平移 + 自旋、对齐、指令超时停车）；上板先架空轮、再落地低速——**宿主部分通过**（2026-12-04，Decision-20261204-01）：
+  - 新增 `chassis::Drive`：斜坡加在云台系，θ 按 θ̇ 外推；
+  - 整车模式：状态机、舵速前馈、轮速乘 cos 舵误差；30 ms 收不到指令或任一关节出问题就整车停；手动模式优先；总开关 `vehicle.enabled` 默认关；
+  - 录制 1024 条放 AXI SRAM；`chassis.state` 带阶段与实测速度（wz 优先用 IMU）；底盘节点加 IMU（安装方向占位）；
+  - 车体仿真加 19 个场景，`ctest` 156/156；故意改坏 15 处全被抓到；bringup 与云台 `.bin` 不变。
+
+  上板（S1 之后）待做
 - [ ] S3 整车辨识（`feat/chassis-identify`）：直线加速与滑行、原地自转、阶跃；等效质量、Iz、滚动摩擦、延迟、功率模型系数；数据入 `test/data/chassis/`，`tool/control` 加车体模型与辨识
 - [ ] S4 力控与功率（`feat/chassis-force`）：车体层 PI + 加速度前馈 → 合力 → 分配（最小范数、投影到实际轮向）→ 轮力矩与摩擦/惯量前馈；功率模型缩放取代单一力矩上限（`Chassis::Limit` 接口变更先登记）；预算由裁判功率上限与缓冲能量给。验收：整车场景；上板不超功率、缓冲能量不耗尽，记录加速时间等基线
 - [ ] S5 MPC 离线评估（`feat/chassis-mpc-sim`）：同一辨识模型与场景下比较 S4 与 MPC（方案 A）；指标：加速时间、超功率次数、缓冲能量最低值、小陀螺平移的轨迹误差、打滑；生成 QP 标准解；给出 go/no-go

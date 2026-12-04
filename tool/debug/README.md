@@ -6,7 +6,7 @@
 |---|---|
 | `bringup_probe.py` | bringup 固件的上板检查：从 ELF 算出各能力统计的地址（gdb，不连目标），隔 1 s 读两次，打印增量与判定（Decision-20261101-03，清单见 `docs/ai/decisions/2026-11-01-F2-外设上板检查清单.md`）；需要 arm-none-eabi-gdb |
 | `gimbal_probe.py` | 云台固件（`infantry_gimbal_dm_mc02`）的上板调参：读云台的模式、目标、力矩与补偿力矩，安全门与遥控的状态，达妙统计与 gimbal 任务的轮数/耗时（Decision-20261105-01）；与 `bringup_probe.py` 共用读内存的代码 |
-| `board_link_probe.py` | 板间链路（L3）的双板探测：云台、底盘两个固件同时读，按调试器序列号区分两块板（Decision-20261203-04）。默认隔 10 s 读两次并判定（帧率、应答、往返、错误合计、链路与底盘任务的周期）；`--watch N` 逐秒列出；`--inject` 写云台的 `g_board_link.injection_` 注入一条指令（含 stop 与 arm_sequence，全是对齐的 32 位量），再读底盘端发布的指令逐字段核对；`--reset` 配合 `--watch` 复位一块板；`--cut` 停住一块板的内核 1.5 s 再放开（对另一块板就是拔线），连续读另一块板，夹出安全门锁住、链路判离线离最后一次收到的时间。与 `bringup_probe.py`、`link_check_probe.py` 共用读内存的代码 |
+| `board_link_probe.py` | 板间链路（L3）的双板探测：云台、底盘两个固件同时读，按调试器序列号区分两块板（Decision-20261203-04）。默认隔 10 s 读两次并判定（帧率、应答、往返、错误合计、链路与底盘任务的周期）；`--watch N` 逐秒列出；`--inject` 写云台的 `g_board_link.injection_` 注入一条指令（含 stop 与 arm_sequence，全是对齐的 32 位量），再读底盘端发布的指令逐字段核对；`--reset` 配合 `--watch` 复位一块板；`--cut` 停住一块板的内核 1.5 s 再放开（对另一块板就是拔线），连续读另一块板，夹出安全门锁住、链路判离线离最后一次收到的时间。底盘的任务统计按 `BOARDS` 里的名单读（S2 起末尾有 `imu`，Decision-20261204-01）。与 `bringup_probe.py`、`link_check_probe.py` 共用读内存的代码 |
 | `swd_poll.py` | 周期读取若干内存区域写成文本日志；可先等目标断电、上电后立即开始（记录冷启动过程）；结束后可整块转储内存 |
 | `imu_capture_decode.py` | 解码 `ImuDiagnostics` 的陀螺采集结构（Capture 版本 2），输出统计摘要、原始样本 CSV 与原始结构体 |
 | `heater_log_decode.py` | 解析 `swd_poll.py` 记录的 BMI088 加热器日志，输出逐行 CSV 与升温指标（到温时间、过冲、稳定时间、稳态波动） |
@@ -93,6 +93,23 @@ python3 tool/debug/imu_capture_decode.py axi_after.bin --base 0x24000000 \
 4. 停：`g_bench.command_.enable = 0` 再 `sequence += 1`。
 
 默认不使能；关节指令超时 3 ms；总力矩 2 N·m。`report_.axes[i].status` 的取值见台架记录 §4。
+
+**底盘**（`infantry_chassis_dm_mc02`，`g_chassis`，Decision-20261128-01、Decision-20261204-01；关节 0–3 轮、4–7 舵，左上、左下、右下、右上）：
+
+1. 逐关节手动：写 `g_chassis.command_.mode[i]`（0 力矩 / 1 转速 / 2 位置）、`target[i]`、`enable = 1`，
+   最后 `g_chassis.command_.sequence += 1`；`report_.applied_sequence` 跟上、`rejected_count` 没涨就是生效。
+   停：`enable = 0` 再 `sequence += 1`。手动开着时整车模式让路（`report_.phase` 为 3）；
+2. 整车模式：profile 默认关着（`parameters.vehicle.enabled = 0`）。开：写
+   `g_chassis.tuning_.parameters.vehicle.enabled = 1`，再 `tuning_.sequence += 1`。指令来自 `command.chassis`
+   （遥控或 `board_link_probe.py --inject`）。看 `report_.phase`（0 DISABLED、1 ALIGN、2 RUN）、
+   `report_.vehicle.reason`（为什么不出力：1 总开关关着、2 手动、3 没有指令、4 指令超时、5 指令 DISABLED、
+   6 安全门、7 关节故障、8 关节不可用、9 使能失败、10 换算失败、11 下发失败）、`stop_reason`、
+   `report_.odometry`；
+3. 录制（1 kHz，每条 148 B，最多 1024 条）：先写 `g_chassis.capture_.decimation`（每几拍一条，0 按 1），
+   再写 `capture_.request`（条数）；等 `capture_.count` 到 `target`，按 `g_chassis_capture[0:24]`、
+   `[25:49]`……分片导出（一次最多 4096 字节，约 27 条）。
+
+底盘的安全门要云台板放开（见上面板间链路一节）。
 
 **限制与注意**：
 
