@@ -20,7 +20,7 @@ constexpr float PI{3.14159265359F};
 constexpr float TWO_PI{6.28318530718F};
 constexpr std::size_t MODULE_COUNT{Drive::MODULE_COUNT};
 
-// 附录 B.1 的参数：模块 ±0.2 m、轮半径 0.06、单轮上限 1.75、平移上限 2、角速度上限 8
+// 测试用的整车参数：模块 ±0.2 m、轮半径 0.06、单轮上限 1.75、平移上限 2、角速度上限 8
 Drive::Parameters parameters()
 {
     return Drive::Parameters{

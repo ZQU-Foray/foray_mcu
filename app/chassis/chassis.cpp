@@ -78,7 +78,6 @@ bool Chassis::init(const Config &config) noexcept
     steer_reference_valid_ = false;
     align_start_us_ = 0U;
     vehicle_ = VehicleReport{};
-    enabled_ = false;
     last_step_us_ = 0U;
     initialized_ = true;
     return true;
@@ -197,7 +196,6 @@ void Chassis::manual_step(const float dt) noexcept
         }
         phase_ = Phase::MANUAL;
     }
-    enabled_ = true;
     vehicle_.reason = DisableReason::MANUAL;
     capture_vx_ = 0.0F;
     capture_vy_ = 0.0F;
@@ -246,7 +244,6 @@ void Chassis::vehicle_step(const hal::os::Microseconds now, const float dt) noex
         device::disable_all(joints_.data(), JOINT_COUNT);
         phase_ = Phase::DISABLED;
     }
-    enabled_ = false;
     capture_vx_ = 0.0F;
     capture_vy_ = 0.0F;
     capture_wz_ = 0.0F;

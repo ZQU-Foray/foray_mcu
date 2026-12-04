@@ -48,7 +48,7 @@ constexpr hal::os::Microseconds us(double seconds)
     return static_cast<hal::os::Microseconds>(seconds * 1.0e6);
 }
 
-// 附录 B.1：模块 ±0.2 m、轮半径 0.06、单轮上限 1.75、平移上限 2、角速度上限 8
+// 整车参数：模块 ±0.2 m、轮半径 0.06、单轮上限 1.75、平移上限 2、角速度上限 8
 chassis::Drive::Parameters drive_parameters()
 {
     return chassis::Drive::Parameters{
@@ -66,7 +66,7 @@ chassis::Drive::Parameters drive_parameters()
     };
 }
 
-// 附录 B.2：轮 0–3 速度环 0.5/2.5、舵 4–7 角度环 15、速度环 0.15/0.5
+// 关节增益：轮 0–3 速度环 0.5/2.5、舵 4–7 角度环 15、速度环 0.15/0.5
 chassis::Chassis::Parameters parameters(std::uint32_t vehicle_enabled)
 {
     Chassis::Parameters value{};

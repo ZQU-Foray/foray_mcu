@@ -3,7 +3,7 @@
 
 // 车体仿真：四个舵轮、线性"轮胎"与刚体三自由度，只给底盘整车模式的宿主测试用。
 // 用 double（测试不开 -Wdouble-promotion），与关节交换时转回 float。
-// 参数与方程见 notes 里底盘指引的附录 A；显式欧拉，10 个子步 / ms（最快的模态约 0.7 ms）。
+// 参数是步兵底盘的量级（不是实测值），方程见 advance()；显式欧拉，10 个子步 / ms（最快的模态约 0.7 ms）。
 
 #include <array>
 #include <cmath>
@@ -14,7 +14,7 @@ namespace vehicle_sim
 
 struct Plant
 {
-    // 附录 A.1 的参数
+    // 模型参数
     static constexpr double MASS{18.0};                                    // kg
     static constexpr double INERTIA_Z{0.5};                                // kg·m²
     static constexpr std::array<double, 4> MODULE_X{0.2, -0.2, -0.2, 0.2}; // 车体系，m

@@ -333,7 +333,6 @@ class Chassis final
     float capture_vx_{0.0F}; // 这一拍交给逆解的车体系速度，录到 CSV 里
     float capture_vy_{0.0F};
     float capture_wz_{0.0F};
-    bool enabled_{false};
     bool initialized_{false};
     hal::os::Microseconds last_step_us_{0U};
 };

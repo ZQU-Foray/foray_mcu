@@ -35,7 +35,7 @@ void reset()
     mock::set_now_us(1000U);
 }
 
-// 附录 B.1 的整车参数：模块 ±0.2 m、轮半径 0.06、单轮上限 1.75
+// 整车参数（与 drive_test、vehicle_test 同一套）：模块 ±0.2 m、轮半径 0.06、单轮上限 1.75
 chassis::Drive::Parameters drive_parameters()
 {
     return chassis::Drive::Parameters{
