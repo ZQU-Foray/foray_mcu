@@ -1,8 +1,9 @@
-// hal::Nvs 在 DM-MC02 上的实现：H723 的最后一个 Flash 扇区（0x080E0000–0x080FFFFF，128 KB），
+// hal::nvs 在 DM-MC02 上的实现：H723 的最后一个 Flash 扇区（0x080E0000–0x080FFFFF，128 KB），
 // 程序镜像由 board/overlay.ld 的链接期断言挡在它前面。
 // 写按 H7 的 Flash word（32 B）编程，只能写在擦除态上；擦除是整扇区，会停 CPU 1–2 s。
 // 只有一块区，编号 0（board.hpp 的 NVS_BIAS）。
 #include "hal/nvs.hpp"
+#include "hal/handle_access.hpp"
 
 #include "board.hpp"
 #include "main.h" // 带进 stm32h7xx_hal.h
@@ -21,7 +22,7 @@ constexpr std::uint32_t SECTOR{FLASH_SECTOR_7};
 constexpr std::uint32_t VOLTAGE_RANGE{FLASH_VOLTAGE_RANGE_3}; // 2.7–3.6 V，板上是 3.3 V
 constexpr std::uint8_t ERASED_BYTE{0xFFU};
 
-std::uint8_t *region() noexcept
+std::uint8_t *region_base() noexcept
 {
     return reinterpret_cast<std::uint8_t *>(BASE_ADDRESS);
 }
@@ -33,7 +34,7 @@ bool bounds_ok(std::size_t offset, std::size_t length) noexcept
 
 bool erased(std::size_t offset, std::size_t length) noexcept
 {
-    const std::uint8_t *bytes = region();
+    const std::uint8_t *bytes = region_base();
     for (std::size_t index = 0U; index < length; ++index)
     {
         if (bytes[offset + index] != ERASED_BYTE)
@@ -44,20 +45,20 @@ bool erased(std::size_t offset, std::size_t length) noexcept
     return true;
 }
 
-hal::Nvs::Result program(std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept
+hal::nvs::Result program(std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept
 {
     if (HAL_FLASH_Unlock() != HAL_OK)
     {
-        return hal::Nvs::Result::ERROR;
+        return hal::nvs::Result::ERROR;
     }
-    hal::Nvs::Result result = hal::Nvs::Result::OK;
+    hal::nvs::Result result = hal::nvs::Result::OK;
     for (std::size_t done = 0U; done < length; done += WRITE_GRANULARITY)
     {
         const std::uint32_t address = BASE_ADDRESS + static_cast<std::uint32_t>(offset + done);
         const std::uint32_t source = reinterpret_cast<std::uint32_t>(data + done);
         if (HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD, address, source) != HAL_OK)
         {
-            result = hal::Nvs::Result::ERROR;
+            result = hal::nvs::Result::ERROR;
             break;
         }
     }
@@ -67,22 +68,25 @@ hal::Nvs::Result program(std::size_t offset, const std::uint8_t *data, std::size
 
 } // namespace
 
-namespace hal
+namespace hal::nvs
 {
 
-std::size_t Nvs::size() const noexcept
+std::size_t size(Region region) noexcept
 {
-    return index_ == 0U ? REGION_SIZE : 0U;
+    const std::uint8_t index = HandleAccess::index(region);
+    return index == 0U ? REGION_SIZE : 0U;
 }
 
-std::size_t Nvs::write_granularity() const noexcept
+std::size_t write_granularity(Region region) noexcept
 {
-    return index_ == 0U ? WRITE_GRANULARITY : 0U;
+    const std::uint8_t index = HandleAccess::index(region);
+    return index == 0U ? WRITE_GRANULARITY : 0U;
 }
 
-Nvs::Result Nvs::read(std::size_t offset, std::uint8_t *data, std::size_t length) const noexcept
+Result read(Region region, std::size_t offset, std::uint8_t *data, std::size_t length) noexcept
 {
-    if (index_ != 0U)
+    const std::uint8_t index = HandleAccess::index(region);
+    if (index != 0U)
     {
         return Result::UNSUPPORTED;
     }
@@ -91,13 +95,14 @@ Nvs::Result Nvs::read(std::size_t offset, std::uint8_t *data, std::size_t length
         return Result::INVALID_ARGUMENT;
     }
     // Flash 是内存映射的：D-Cache 没有开，直接拷
-    std::memcpy(data, region() + offset, length);
+    std::memcpy(data, region_base() + offset, length);
     return Result::OK;
 }
 
-Nvs::Result Nvs::write(std::size_t offset, const std::uint8_t *data, std::size_t length) const noexcept
+Result write(Region region, std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept
 {
-    if (index_ != 0U)
+    const std::uint8_t index = HandleAccess::index(region);
+    if (index != 0U)
     {
         return Result::UNSUPPORTED;
     }
@@ -116,9 +121,10 @@ Nvs::Result Nvs::write(std::size_t offset, const std::uint8_t *data, std::size_t
     return program(offset, data, length);
 }
 
-Nvs::Result Nvs::erase() const noexcept
+Result erase(Region region) noexcept
 {
-    if (index_ != 0U)
+    const std::uint8_t index = HandleAccess::index(region);
+    if (index != 0U)
     {
         return Result::UNSUPPORTED;
     }
@@ -138,4 +144,4 @@ Nvs::Result Nvs::erase() const noexcept
     return status == HAL_OK ? Result::OK : Result::ERROR;
 }
 
-} // namespace hal
+} // namespace hal::nvs

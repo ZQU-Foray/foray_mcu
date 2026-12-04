@@ -96,36 +96,38 @@ void setup_sensor()
     set_gyro(0, 0, 0);
 }
 
-// 记录层的存储后端：接到 mock 的 hal::Nvs 上（与能力里同一个适配方式）
+// 记录层的存储后端：接到 mock 的 hal::nvs::Region 上（与能力里同一个适配方式）
 std::size_t nvs_size(void *context) noexcept
 {
-    return static_cast<const hal::Nvs *>(context)->size();
+    return hal::nvs::size(*static_cast<const hal::nvs::Region *>(context));
 }
 
 std::size_t nvs_granularity(void *context) noexcept
 {
-    return static_cast<const hal::Nvs *>(context)->write_granularity();
+    return hal::nvs::write_granularity(*static_cast<const hal::nvs::Region *>(context));
 }
 
 bool nvs_read(void *context, std::size_t offset, std::uint8_t *data, std::size_t length) noexcept
 {
-    return static_cast<const hal::Nvs *>(context)->read(offset, data, length) == hal::Nvs::Result::OK;
+    return hal::nvs::read(*static_cast<const hal::nvs::Region *>(context), offset, data, length) ==
+           hal::nvs::Result::OK;
 }
 
 bool nvs_write(void *context, std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept
 {
-    return static_cast<const hal::Nvs *>(context)->write(offset, data, length) == hal::Nvs::Result::OK;
+    return hal::nvs::write(*static_cast<const hal::nvs::Region *>(context), offset, data, length) ==
+           hal::nvs::Result::OK;
 }
 
 bool nvs_erase(void *context) noexcept
 {
-    return static_cast<const hal::Nvs *>(context)->erase() == hal::Nvs::Result::OK;
+    return hal::nvs::erase(*static_cast<const hal::nvs::Region *>(context)) == hal::nvs::Result::OK;
 }
 
 // 模拟"上一次上电留下了一条记录"
 bool prefill_bias(float temperature_celsius, const math::Vector3 &bias_rad_per_sec)
 {
-    hal::Nvs nvs{NVS_REGION};
+    hal::nvs::Region nvs{NVS_REGION};
     estimate::BiasStore store;
     const estimate::BiasStore::Storage storage{&nvs, nvs_size, nvs_granularity, nvs_read, nvs_write, nvs_erase};
     return store.init(storage, estimate::BiasStore::Config{}) &&
@@ -221,7 +223,7 @@ int scenario_ready()
                                             &g_heater,
                                             hal::gpio::Pin{ACCEL_PIN},
                                             hal::gpio::Pin{GYRO_PIN},
-                                            hal::Nvs{NVS_REGION},
+                                            hal::nvs::Region{NVS_REGION},
                                             fast_parameters(estimate::IDENTITY_AXIS_MAPPING)}));
     topic::Subscriber<topics::imu::Attitude> attitude_topic{topics::imu::attitude};
     bring_up(capability);
@@ -304,7 +306,7 @@ int scenario_degraded()
                                             &g_heater,
                                             hal::gpio::Pin{ACCEL_PIN},
                                             hal::gpio::Pin{GYRO_PIN},
-                                            hal::Nvs{NVS_REGION},
+                                            hal::nvs::Region{NVS_REGION},
                                             fast_parameters(rotated)}));
     topic::Subscriber<topics::imu::Attitude> attitude_topic{topics::imu::attitude};
     bring_up(capability);
@@ -343,7 +345,7 @@ int scenario_heater()
                                             &g_heater,
                                             hal::gpio::Pin{ACCEL_PIN},
                                             hal::gpio::Pin{GYRO_PIN},
-                                            hal::Nvs{NVS_REGION},
+                                            hal::nvs::Region{NVS_REGION},
                                             fast_parameters(estimate::IDENTITY_AXIS_MAPPING)}));
     topic::Subscriber<topics::imu::Attitude> attitude_topic{topics::imu::attitude};
     bring_up(capability);
@@ -381,7 +383,7 @@ int scenario_stored()
     const math::Vector3 high{bias_x + 0.008F, 0.0F, bias_z + 0.008F};
     assert(prefill_bias(40.0F, low));
     {
-        hal::Nvs nvs{NVS_REGION};
+        hal::nvs::Region nvs{NVS_REGION};
         estimate::BiasStore store;
         const estimate::BiasStore::Storage storage{&nvs, nvs_size, nvs_granularity, nvs_read, nvs_write, nvs_erase};
         assert(store.init(storage, estimate::BiasStore::Config{}));
@@ -393,8 +395,12 @@ int scenario_stored()
     imu::Imu::Parameters parameters = fast_parameters(estimate::IDENTITY_AXIS_MAPPING);
     parameters.bias_update_temperature_celsius = 1.0F;
     imu::Imu capability;
-    assert(capability.init(imu::Imu::Config{
-        &g_sensor, &g_heater, hal::gpio::Pin{ACCEL_PIN}, hal::gpio::Pin{GYRO_PIN}, hal::Nvs{NVS_REGION}, parameters}));
+    assert(capability.init(imu::Imu::Config{&g_sensor,
+                                            &g_heater,
+                                            hal::gpio::Pin{ACCEL_PIN},
+                                            hal::gpio::Pin{GYRO_PIN},
+                                            hal::nvs::Region{NVS_REGION},
+                                            parameters}));
     topic::Subscriber<topics::imu::Attitude> attitude_topic{topics::imu::attitude};
     bring_up(capability);
     assert(capability.report().store_has_bias && capability.report().store_records == 2U);
@@ -456,7 +462,7 @@ int scenario_stored_moving()
                                             &g_heater,
                                             hal::gpio::Pin{ACCEL_PIN},
                                             hal::gpio::Pin{GYRO_PIN},
-                                            hal::Nvs{NVS_REGION},
+                                            hal::nvs::Region{NVS_REGION},
                                             fast_parameters(estimate::IDENTITY_AXIS_MAPPING)}));
     topic::Subscriber<topics::imu::Attitude> attitude_topic{topics::imu::attitude};
     bring_up(capability);
@@ -488,31 +494,47 @@ int scenario_reject()
                                              nullptr,
                                              hal::gpio::Pin{ACCEL_PIN},
                                              hal::gpio::Pin{GYRO_PIN},
-                                             hal::Nvs{NVS_REGION},
+                                             hal::nvs::Region{NVS_REGION},
                                              parameters})); // 没有加热器
     parameters.mounting = estimate::AxisMapping{{0U, 0U, 2U}, {1, 1, 1}};
     assert(!capability.init(imu::Imu::Config{&g_sensor,
                                              &g_heater,
                                              hal::gpio::Pin{ACCEL_PIN},
                                              hal::gpio::Pin{GYRO_PIN},
-                                             hal::Nvs{NVS_REGION},
+                                             hal::nvs::Region{NVS_REGION},
                                              parameters})); // 安装方向不是旋转
     parameters = fast_parameters(estimate::IDENTITY_AXIS_MAPPING);
     parameters.publish_period_us = 0U;
-    assert(!capability.init(imu::Imu::Config{
-        &g_sensor, &g_heater, hal::gpio::Pin{ACCEL_PIN}, hal::gpio::Pin{GYRO_PIN}, hal::Nvs{NVS_REGION}, parameters}));
+    assert(!capability.init(imu::Imu::Config{&g_sensor,
+                                             &g_heater,
+                                             hal::gpio::Pin{ACCEL_PIN},
+                                             hal::gpio::Pin{GYRO_PIN},
+                                             hal::nvs::Region{NVS_REGION},
+                                             parameters}));
     parameters = fast_parameters(estimate::IDENTITY_AXIS_MAPPING);
     parameters.calibration.window_us = 0U;
-    assert(!capability.init(imu::Imu::Config{
-        &g_sensor, &g_heater, hal::gpio::Pin{ACCEL_PIN}, hal::gpio::Pin{GYRO_PIN}, hal::Nvs{NVS_REGION}, parameters}));
+    assert(!capability.init(imu::Imu::Config{&g_sensor,
+                                             &g_heater,
+                                             hal::gpio::Pin{ACCEL_PIN},
+                                             hal::gpio::Pin{GYRO_PIN},
+                                             hal::nvs::Region{NVS_REGION},
+                                             parameters}));
     parameters = fast_parameters(estimate::IDENTITY_AXIS_MAPPING);
     parameters.bias_update_temperature_celsius = -1.0F;
-    assert(!capability.init(imu::Imu::Config{
-        &g_sensor, &g_heater, hal::gpio::Pin{ACCEL_PIN}, hal::gpio::Pin{GYRO_PIN}, hal::Nvs{NVS_REGION}, parameters}));
+    assert(!capability.init(imu::Imu::Config{&g_sensor,
+                                             &g_heater,
+                                             hal::gpio::Pin{ACCEL_PIN},
+                                             hal::gpio::Pin{GYRO_PIN},
+                                             hal::nvs::Region{NVS_REGION},
+                                             parameters}));
     parameters = fast_parameters(estimate::IDENTITY_AXIS_MAPPING);
     parameters.quick_calibration.window_us = 0U;
-    assert(!capability.init(imu::Imu::Config{
-        &g_sensor, &g_heater, hal::gpio::Pin{ACCEL_PIN}, hal::gpio::Pin{GYRO_PIN}, hal::Nvs{NVS_REGION}, parameters}));
+    assert(!capability.init(imu::Imu::Config{&g_sensor,
+                                             &g_heater,
+                                             hal::gpio::Pin{ACCEL_PIN},
+                                             hal::gpio::Pin{GYRO_PIN},
+                                             hal::nvs::Region{NVS_REGION},
+                                             parameters}));
     std::puts("imu reject: 全部通过");
     return 0;
 }

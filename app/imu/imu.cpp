@@ -16,30 +16,32 @@ constexpr float ACCEL_OUTPUT_RATE_HZ{1600.0F}; // Bmi088Accel 固定配置为 16
 // 快窗口出结果时温度寄存器可能还没更新（1.28 s 才更新一次）：等这么久还没有温度就丢掉这条记录
 constexpr hal::os::Microseconds PENDING_RECORD_TIMEOUT_US{3000000U};
 
-// estimate::BiasStore 的存储后端接到 hal::Nvs 上（记录层只管算法，不依赖 hal）
+// estimate::BiasStore 的存储后端接到 hal::nvs::Region 上（记录层只管算法，不依赖 hal）
 std::size_t nvs_size(void *context) noexcept
 {
-    return static_cast<const hal::Nvs *>(context)->size();
+    return hal::nvs::size(*static_cast<const hal::nvs::Region *>(context));
 }
 
 std::size_t nvs_granularity(void *context) noexcept
 {
-    return static_cast<const hal::Nvs *>(context)->write_granularity();
+    return hal::nvs::write_granularity(*static_cast<const hal::nvs::Region *>(context));
 }
 
 bool nvs_read(void *context, std::size_t offset, std::uint8_t *data, std::size_t length) noexcept
 {
-    return static_cast<const hal::Nvs *>(context)->read(offset, data, length) == hal::Nvs::Result::OK;
+    return hal::nvs::read(*static_cast<const hal::nvs::Region *>(context), offset, data, length) ==
+           hal::nvs::Result::OK;
 }
 
 bool nvs_write(void *context, std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept
 {
-    return static_cast<const hal::Nvs *>(context)->write(offset, data, length) == hal::Nvs::Result::OK;
+    return hal::nvs::write(*static_cast<const hal::nvs::Region *>(context), offset, data, length) ==
+           hal::nvs::Result::OK;
 }
 
 bool nvs_erase(void *context) noexcept
 {
-    return static_cast<const hal::Nvs *>(context)->erase() == hal::Nvs::Result::OK;
+    return hal::nvs::erase(*static_cast<const hal::nvs::Region *>(context)) == hal::nvs::Result::OK;
 }
 
 } // namespace

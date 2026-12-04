@@ -39,8 +39,8 @@ class BiasStore final
      * @brief 记录层的存储后端：一块可以整区擦除的块设备。
      *
      * 用函数指针而不是虚函数：没有分配、没有运行期分派，lib 也不依赖 hal（记录层只管算法，
-     * Flash 由调用方接进来）。语义与 hal::Nvs 相同：写只能写在擦除态上、按 granularity 对齐、
-     * erase() 是整区。context 由调用方解释（能力里放 hal::Nvs）。
+     * Flash 由调用方接进来）。语义与 hal::nvs 相同：写只能写在擦除态上、按 granularity 对齐、
+     * erase() 是整区。context 由调用方解释（能力里放 hal::nvs::Region）。
      */
     struct Storage
     {

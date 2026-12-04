@@ -101,8 +101,8 @@ void reset(std::uint8_t region) noexcept;
 void set_ready(std::uint8_t region, bool ready) noexcept;
 
 /** 强制 write()/erase() 的返回值（OK = 正常执行；NOT_ERASED 只影响写检查之前）。 */
-void set_write_result(std::uint8_t region, hal::Nvs::Result result) noexcept;
-void set_erase_result(std::uint8_t region, hal::Nvs::Result result) noexcept;
+void set_write_result(std::uint8_t region, hal::nvs::Result result) noexcept;
+void set_erase_result(std::uint8_t region, hal::nvs::Result result) noexcept;
 
 [[nodiscard]] std::size_t write_count(std::uint8_t region) noexcept;
 [[nodiscard]] std::size_t erase_count(std::uint8_t region) noexcept;
