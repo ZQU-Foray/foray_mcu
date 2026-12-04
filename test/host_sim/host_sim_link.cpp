@@ -1,6 +1,6 @@
 // host_sim × pc_link 的整链测试（I26）：真实 PTY 上跑一次上位机握手。
 //
-// 被测：platform/host_sim 的 hal::os 与 hal::UsbCdc，加上 app/pc_link 与 middleware/robolink。
+// 被测：platform/host_sim 的 hal::os 与 hal::usb_cdc，加上 app/pc_link 与 middleware/robolink。
 // 被测端从 PTY 从端收发（DIESEL_SIM_USB_CDC 指过去），测试扮上位机在 PTY 主端：
 //   1. 发 HELLO（PC）→ 收到 HELLO_ACK 且 status=OK，state 变 READY；
 //   2. 发 CONTROL_SNAPSHOT → PcLink 的 controls 计数加一（只记账，不执行）；
@@ -174,7 +174,7 @@ int main()
     (void)::fcntl(master, F_SETFL, ::fcntl(master, F_GETFL, 0) | O_NONBLOCK); // posix_openpt 建的主端是阻塞的
     // 从端已由 host_sim 打开后才算连上：先让 PcLink 跑起来
 
-    pc_link::PcLink link{hal::UsbCdc{0U}};
+    pc_link::PcLink link{hal::usb_cdc::Port{0U}};
     pc_link::PcLink::Parameters parameters{};
     parameters.protocol.fw_version = {0U, 1U, 0U};
     parameters.max_reads_per_step = 8U;

@@ -1,4 +1,4 @@
-// hal::UsbCdc 在 DM-MC02 上的实现，由迁移期的 usb_cdc.c 改写，收发逻辑不变。
+// hal::usb_cdc 在 DM-MC02 上的实现，由迁移期的 usb_cdc.c 改写，收发逻辑不变。
 // USB OTG HS 用内部 DMA：发送数据先拷进 .usb_dma_buffer（AXI SRAM，不在 D-cache 里会出问题的 DTCM）。
 // 与生成区的两处衔接：
 //   - usb_device.c、usbd_cdc_if.c 的 USER CODE 区调用 UsbCdc.h 里的 UsbCdcPort_*，这里以 extern "C" 实现
@@ -7,6 +7,7 @@
 //     数据不在 DMA 可达的内存或没有 4 字节对齐时，先拷进每个端点的弹跳缓冲区（例外 X-02：控制端点会从
 //     DTCM 里的 USB 设备句柄发数据）。
 #include "hal/usb_cdc.hpp"
+#include "hal/handle_access.hpp"
 
 #include "UsbCdc.h"
 #include "board.hpp"
@@ -41,7 +42,7 @@ namespace
 constexpr std::size_t RECEIVE_QUEUE_CAPACITY{4096U};
 constexpr std::uint32_t ENDPOINT_COUNT{9U};
 constexpr std::uintptr_t DMA_ALIGNMENT{4U};
-constexpr std::size_t TRANSMIT_CAPACITY{hal::UsbCdc::MAX_WRITE_LENGTH};
+constexpr std::size_t TRANSMIT_CAPACITY{hal::usb_cdc::MAX_WRITE_LENGTH};
 
 __attribute__((section(".usb_dma_buffer"), aligned(32))) std::uint8_t g_transmit_buffer[TRANSMIT_CAPACITY];
 __attribute__((section(".usb_dma_buffer"),
@@ -50,7 +51,7 @@ __attribute__((section(".usb_dma_buffer"),
 struct State
 {
     concurrency::SpscQueue<std::uint8_t, RECEIVE_QUEUE_CAPACITY> receive_queue{};
-    hal::UsbCdc::Statistics statistics{}; // USB 中断里写；任务在临界区内读
+    hal::usb_cdc::Statistics statistics{}; // USB 中断里写；任务在临界区内读
     port::Notifier receive_notification{};
     port::Notifier write_notification{};
     std::uint32_t transmit_length{0U}; // 以下只在临界区内或 USB 中断里读写
@@ -141,7 +142,7 @@ extern "C" bool UsbCdcPort_Init(void)
                 static_cast<std::size_t>(reinterpret_cast<std::uintptr_t>(&__usb_dma_buffer_end__) -
                                          reinterpret_cast<std::uintptr_t>(&__usb_dma_buffer_start__)));
     g_state.receive_queue.clear();
-    g_state.statistics = hal::UsbCdc::Statistics{};
+    g_state.statistics = hal::usb_cdc::Statistics{};
     g_state.transmit_length = 0U;
     g_state.transmit_active = false;
     g_state.connected = false;
@@ -231,22 +232,25 @@ extern "C" void UsbCdcPort_HandleTransmitComplete(void)
 
 // 契约
 
-namespace hal
+namespace hal::usb_cdc
 {
 
-bool UsbCdc::is_ready() const noexcept
+bool is_ready(Port port) noexcept
 {
-    return index_ == 0U && g_state.initialized;
+    const std::uint8_t index = HandleAccess::index(port);
+    return index == 0U && g_state.initialized;
 }
 
-bool UsbCdc::is_connected() const noexcept
+bool is_connected(Port port) noexcept
 {
-    return index_ == 0U && connected();
+    const std::uint8_t index = HandleAccess::index(port);
+    return index == 0U && connected();
 }
 
-std::size_t UsbCdc::read(std::uint8_t *data, std::size_t capacity) const noexcept
+std::size_t read(Port port, std::uint8_t *data, std::size_t capacity) noexcept
 {
-    if (index_ != 0U || data == nullptr || !g_state.initialized)
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index != 0U || data == nullptr || !g_state.initialized)
     {
         return 0U;
     }
@@ -256,9 +260,10 @@ std::size_t UsbCdc::read(std::uint8_t *data, std::size_t capacity) const noexcep
     return g_state.receive_queue.pop(data, capacity);
 }
 
-UsbCdc::WriteResult UsbCdc::write(const std::uint8_t *data, std::size_t length) const noexcept
+WriteResult write(Port port, const std::uint8_t *data, std::size_t length) noexcept
 {
-    if (index_ != 0U || data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index != 0U || data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
     {
         return WriteResult::INVALID_ARGUMENT;
     }
@@ -300,9 +305,10 @@ UsbCdc::WriteResult UsbCdc::write(const std::uint8_t *data, std::size_t length) 
     return WriteResult::STARTED;
 }
 
-bool UsbCdc::set_receive_notification(Callback callback, void *context) const noexcept
+bool set_receive_notification(Port port, Callback callback, void *context) noexcept
 {
-    if (index_ != 0U || !g_state.initialized)
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index != 0U || !g_state.initialized)
     {
         return false;
     }
@@ -310,9 +316,10 @@ bool UsbCdc::set_receive_notification(Callback callback, void *context) const no
     return true;
 }
 
-bool UsbCdc::set_write_notification(Callback callback, void *context) const noexcept
+bool set_write_notification(Port port, Callback callback, void *context) noexcept
 {
-    if (index_ != 0U || !g_state.initialized)
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index != 0U || !g_state.initialized)
     {
         return false;
     }
@@ -320,9 +327,10 @@ bool UsbCdc::set_write_notification(Callback callback, void *context) const noex
     return true;
 }
 
-UsbCdc::Statistics UsbCdc::statistics() const noexcept
+Statistics statistics(Port port) noexcept
 {
-    if (index_ != 0U)
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index != 0U)
     {
         return Statistics{};
     }
@@ -330,4 +338,4 @@ UsbCdc::Statistics UsbCdc::statistics() const noexcept
     return g_state.statistics;
 }
 
-} // namespace hal
+} // namespace hal::usb_cdc

@@ -56,7 +56,7 @@ int main()
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
 
-    pc_link::PcLink link{hal::UsbCdc{0U}};
+    pc_link::PcLink link{hal::usb_cdc::Port{0U}};
     if (!link.init(PARAMETERS))
     {
         std::fprintf(stderr, "firmware_sim: pc_link.init() 失败\n");

@@ -14,7 +14,7 @@ namespace bringup
 
 /**
  * @brief USB 报告：在 USB 虚拟串口上回显收到的字节，并按周期输出一行状态
- *        （心跳、IMU 读数与姿态、SBUS），验证 hal::UsbCdc 的收发；也是 F4 示范"IMU → 姿态 topic → USB"的输出端。
+ *        （心跳、IMU 读数与姿态、SBUS），验证 hal::usb_cdc 的收发；也是 F4 示范"IMU → 姿态 topic → USB"的输出端。
  *
  * 状态行格式（ASCII，\r\n 结尾）：
  *   t=<ms> hb=<心跳序号> imu=<陀螺样本数> q=<w>,<x>,<y>,<z> g=<x>,<y>,<z> a=<x>,<y>,<z> T=<°C>
@@ -37,7 +37,7 @@ class UsbReport final
         bool connected;             // 主机已打开端口
     };
 
-    constexpr explicit UsbReport(hal::UsbCdc usb) noexcept : usb_{usb} {}
+    constexpr explicit UsbReport(hal::usb_cdc::Port usb) noexcept : usb_{usb} {}
 
     [[nodiscard]] bool init(const Parameters &parameters) noexcept;
 
@@ -57,7 +57,7 @@ class UsbReport final
   private:
     void format_line(hal::os::Microseconds now) noexcept;
 
-    hal::UsbCdc usb_;
+    hal::usb_cdc::Port usb_;
     Parameters parameters_{0U};
     topic::Subscriber<topics::bringup::Heartbeat> heartbeat_{topics::bringup::heartbeat};
     topic::Subscriber<topics::bringup::Imu> imu_{topics::bringup::imu};

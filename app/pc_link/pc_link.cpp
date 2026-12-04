@@ -70,7 +70,7 @@ bool PcLink::init(const Parameters &parameters) noexcept
     {
         return false;
     }
-    // 不检查 usb_.is_ready()：DM-MC02 的 USB 在内核启动后才由生成区的默认任务初始化，连上之前 step() 只等待
+    // 不检查 hal::usb_cdc::is_ready(usb_)：DM-MC02 的 USB 在内核启动后才由生成区的默认任务初始化，连上之前 step() 只等待
     if (!session_.init(parameters.protocol, hal::os::now_us()))
     {
         return false;
@@ -90,7 +90,7 @@ bool PcLink::init(const Parameters &parameters) noexcept
 void PcLink::step(hal::os::Microseconds now) noexcept
 {
     (void)now; // 帧头时刻要尽量贴近真正发出的时刻：各处现取 hal::os::now_us()
-    report_.connected = usb_.is_connected();
+    report_.connected = hal::usb_cdc::is_connected(usb_);
     session_.set_connected(report_.connected, hal::os::now_us());
     if (report_.connected)
     {
@@ -115,7 +115,7 @@ void PcLink::step(hal::os::Microseconds now) noexcept
 
     if (report_.connected)
     {
-        session_.set_receive_overflow(usb_.statistics().dropped_byte_count);
+        session_.set_receive_overflow(hal::usb_cdc::statistics(usb_).dropped_byte_count);
         transmit();
     }
     report_.state = session_.state();
@@ -133,7 +133,7 @@ void PcLink::receive() noexcept
         {
             break; // 解析缓冲区满：先处理，余下的留在 USB 接收队列里
         }
-        const std::size_t length = usb_.read(chunk.data(), space);
+        const std::size_t length = hal::usb_cdc::read(usb_, chunk.data(), space);
         if (length == 0U)
         {
             break;
@@ -150,13 +150,13 @@ void PcLink::transmit() noexcept
     {
         return;
     }
-    switch (usb_.write(session_.frame(), size))
+    switch (hal::usb_cdc::write(usb_, session_.frame(), size))
     {
-    case hal::UsbCdc::WriteResult::STARTED:
+    case hal::usb_cdc::WriteResult::STARTED:
         session_.commit(now);
         ++report_.written_frames;
         break;
-    case hal::UsbCdc::WriteResult::BUSY:
+    case hal::usb_cdc::WriteResult::BUSY:
         session_.report_busy();
         ++report_.write_busy;
         break;

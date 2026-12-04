@@ -114,7 +114,7 @@ int main()
     mock::usb_cdc::reset();
     mock::set_now_us(5000U);
 
-    pc_link::PcLink link{hal::UsbCdc{0U}};
+    pc_link::PcLink link{hal::usb_cdc::Port{0U}};
     pc_link::PcLink::Parameters bad = parameters();
     bad.max_reads_per_step = 0U;
     assert(!link.init(bad));

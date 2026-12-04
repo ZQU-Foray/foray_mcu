@@ -1,5 +1,6 @@
-// hal::UsbCdc 的宿主替身。参数检查与结果优先级与 DM-MC02 的 port 一致。
+// hal::usb_cdc 的宿主替身。参数检查与结果优先级与 DM-MC02 的 port 一致。
 #include "hal/usb_cdc.hpp"
+#include "hal/handle_access.hpp"
 #include "mock_hal.hpp"
 
 #include <deque>
@@ -15,7 +16,7 @@ struct State
     std::deque<std::uint8_t> written{};
     bool write_pending{false};
     std::size_t pending_length{0U};
-    hal::UsbCdc::Statistics statistics{};
+    hal::usb_cdc::Statistics statistics{};
     hal::Callback receive_notification{nullptr};
     void *receive_context{nullptr};
     hal::Callback write_notification{nullptr};
@@ -27,24 +28,27 @@ State g_state{};
 
 } // namespace
 
-namespace hal
+namespace hal::usb_cdc
 {
 
-bool UsbCdc::is_ready() const noexcept
+bool is_ready(Port port) noexcept
 {
-    return index_ == 0U;
+    const std::uint8_t index = HandleAccess::index(port);
+    return index == 0U;
 }
 
-bool UsbCdc::is_connected() const noexcept
+bool is_connected(Port port) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(port);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    return index_ == 0U && g_state.connected;
+    return index == 0U && g_state.connected;
 }
 
-std::size_t UsbCdc::read(std::uint8_t *data, std::size_t capacity) const noexcept
+std::size_t read(Port port, std::uint8_t *data, std::size_t capacity) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(port);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index_ != 0U || data == nullptr)
+    if (index != 0U || data == nullptr)
     {
         return 0U;
     }
@@ -57,10 +61,11 @@ std::size_t UsbCdc::read(std::uint8_t *data, std::size_t capacity) const noexcep
     return count;
 }
 
-UsbCdc::WriteResult UsbCdc::write(const std::uint8_t *data, std::size_t length) const noexcept
+WriteResult write(Port port, const std::uint8_t *data, std::size_t length) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(port);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index_ != 0U || data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
+    if (index != 0U || data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
     {
         return WriteResult::INVALID_ARGUMENT;
     }
@@ -78,10 +83,11 @@ UsbCdc::WriteResult UsbCdc::write(const std::uint8_t *data, std::size_t length) 
     return WriteResult::STARTED;
 }
 
-bool UsbCdc::set_receive_notification(Callback callback, void *context) const noexcept
+bool set_receive_notification(Port port, Callback callback, void *context) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(port);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index_ != 0U)
+    if (index != 0U)
     {
         return false;
     }
@@ -90,10 +96,11 @@ bool UsbCdc::set_receive_notification(Callback callback, void *context) const no
     return true;
 }
 
-bool UsbCdc::set_write_notification(Callback callback, void *context) const noexcept
+bool set_write_notification(Port port, Callback callback, void *context) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(port);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index_ != 0U)
+    if (index != 0U)
     {
         return false;
     }
@@ -102,13 +109,14 @@ bool UsbCdc::set_write_notification(Callback callback, void *context) const noex
     return true;
 }
 
-UsbCdc::Statistics UsbCdc::statistics() const noexcept
+Statistics statistics(Port port) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(port);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    return index_ == 0U ? g_state.statistics : Statistics{};
+    return index == 0U ? g_state.statistics : Statistics{};
 }
 
-} // namespace hal
+} // namespace hal::usb_cdc
 
 namespace mock::usb_cdc
 {

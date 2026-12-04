@@ -73,7 +73,7 @@ inline constexpr std::uint8_t NVS_COUNT{1U};
 
 // ---- USB CDC（port/usb_cdc.cpp）：USB OTG HS 接口上的虚拟串口 ----
 // 生成区在内核启动后的默认任务里初始化 USB（MX_USB_DEVICE_Init → UsbCdcPort_Init），之前 is_ready() 为 false。
-inline constexpr hal::UsbCdc USB_CDC{0U};
+inline constexpr hal::usb_cdc::Port USB_CDC{0U};
 inline constexpr std::uint8_t USB_CDC_COUNT{1U};
 
 } // namespace board

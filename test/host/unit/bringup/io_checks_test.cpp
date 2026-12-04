@@ -124,7 +124,7 @@ using ImuPublisher = topic::Publisher<topics::bringup::Imu>;
 void test_usb_report(HeartbeatPublisher &heartbeat, ImuPublisher &imu)
 {
     mock::usb_cdc::reset();
-    bringup::UsbReport report{hal::UsbCdc{0U}};
+    bringup::UsbReport report{hal::usb_cdc::Port{0U}};
     assert(report.init(bringup::UsbReport::Parameters{100000U}));
 
     report.step(0U); // 没连上：什么都不做

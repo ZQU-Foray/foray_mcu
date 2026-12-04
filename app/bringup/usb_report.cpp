@@ -15,7 +15,7 @@ bool UsbReport::init(const Parameters &parameters) noexcept
     parameters_ = parameters;
     report_ = Report{};
     latest_imu_.quaternion = {1.0F, 0.0F, 0.0F, 0.0F};
-    // 不检查 usb_.is_ready()：DM-MC02 的 USB 在内核启动后才由生成区的默认任务初始化，连上之前 step() 什么都不做
+    // 不检查 hal::usb_cdc::is_ready(usb_)：DM-MC02 的 USB 在内核启动后才由生成区的默认任务初始化，连上之前 step() 什么都不做
     return true;
 }
 
@@ -24,7 +24,7 @@ void UsbReport::step(hal::os::Microseconds now) noexcept
     (void)heartbeat_.update(latest_heartbeat_);
     (void)imu_.update(latest_imu_);
     (void)sbus_.update(latest_sbus_);
-    report_.connected = usb_.is_connected();
+    report_.connected = hal::usb_cdc::is_connected(usb_);
     if (!report_.connected)
     {
         return;
@@ -35,7 +35,7 @@ void UsbReport::step(hal::os::Microseconds now) noexcept
     {
         last_line_us_ = now;
         format_line(now);
-        if (usb_.write(line_.data(), line_.size()) == hal::UsbCdc::WriteResult::STARTED)
+        if (hal::usb_cdc::write(usb_, line_.data(), line_.size()) == hal::usb_cdc::WriteResult::STARTED)
         {
             ++report_.lines;
         }
@@ -47,12 +47,12 @@ void UsbReport::step(hal::os::Microseconds now) noexcept
     }
 
     std::array<std::uint8_t, 64> echo{};
-    const std::size_t length = usb_.read(echo.data(), echo.size());
+    const std::size_t length = hal::usb_cdc::read(usb_, echo.data(), echo.size());
     if (length == 0U)
     {
         return;
     }
-    if (usb_.write(echo.data(), length) == hal::UsbCdc::WriteResult::STARTED)
+    if (hal::usb_cdc::write(usb_, echo.data(), length) == hal::usb_cdc::WriteResult::STARTED)
     {
         report_.echoed_bytes += static_cast<std::uint32_t>(length);
     }

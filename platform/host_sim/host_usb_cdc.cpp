@@ -1,4 +1,4 @@
-// platform_host_sim 的 hal::UsbCdc 实现（宿主下位机，I26）。
+// platform_host_sim 的 hal::usb_cdc 实现（宿主下位机，I26）。
 //
 // 用宿主机上的字符设备（通常是 virtual_cdc.py 建出的 PTY 从端）顶替板上的 USB CDC 外设：
 //   - 设备路径取环境变量 DIESEL_SIM_USB_CDC，缺省 /tmp/diesel_mcu；打开失败不算错误，
@@ -10,6 +10,7 @@
 
 #include "hal/os/clock.hpp"
 #include "hal/usb_cdc.hpp"
+#include "hal/handle_access.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -39,7 +40,7 @@ struct State
     bool open_failure_reported{false}; // 重试每 100 ms 一次，失败只报一次
     std::deque<std::uint8_t> receive_queue{};
     std::deque<std::uint8_t> transmit_queue{};
-    hal::UsbCdc::Statistics statistics{};
+    hal::usb_cdc::Statistics statistics{};
     hal::Callback receive_callback{nullptr};
     void *receive_context{nullptr};
     hal::Callback write_callback{nullptr};
@@ -204,17 +205,19 @@ void flush_locked(State &s) noexcept
 
 } // namespace
 
-namespace hal
+namespace hal::usb_cdc
 {
 
-bool UsbCdc::is_ready() const noexcept
+bool is_ready(Port port) noexcept
 {
-    return index_ == 0U;
+    const std::uint8_t index = HandleAccess::index(port);
+    return index == 0U;
 }
 
-bool UsbCdc::is_connected() const noexcept
+bool is_connected(Port port) noexcept
 {
-    if (index_ != 0U)
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index != 0U)
     {
         return false;
     }
@@ -225,9 +228,10 @@ bool UsbCdc::is_connected() const noexcept
     return s.fd >= 0;
 }
 
-std::size_t UsbCdc::read(std::uint8_t *data, std::size_t capacity) const noexcept
+std::size_t read(Port port, std::uint8_t *data, std::size_t capacity) noexcept
 {
-    if (index_ != 0U || data == nullptr || capacity == 0U)
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index != 0U || data == nullptr || capacity == 0U)
     {
         return 0U;
     }
@@ -245,9 +249,10 @@ std::size_t UsbCdc::read(std::uint8_t *data, std::size_t capacity) const noexcep
     return taken;
 }
 
-UsbCdc::WriteResult UsbCdc::write(const std::uint8_t *data, std::size_t length) const noexcept
+WriteResult write(Port port, const std::uint8_t *data, std::size_t length) noexcept
 {
-    if (index_ != 0U || data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index != 0U || data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
     {
         return WriteResult::INVALID_ARGUMENT;
     }
@@ -270,9 +275,10 @@ UsbCdc::WriteResult UsbCdc::write(const std::uint8_t *data, std::size_t length) 
     return WriteResult::STARTED; // 已拷走并开始发送；剩余部分下次继续
 }
 
-bool UsbCdc::set_receive_notification(Callback callback, void *context) const noexcept
+bool set_receive_notification(Port port, Callback callback, void *context) noexcept
 {
-    if (index_ != 0U)
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index != 0U)
     {
         return false;
     }
@@ -283,9 +289,10 @@ bool UsbCdc::set_receive_notification(Callback callback, void *context) const no
     return true;
 }
 
-bool UsbCdc::set_write_notification(Callback callback, void *context) const noexcept
+bool set_write_notification(Port port, Callback callback, void *context) noexcept
 {
-    if (index_ != 0U)
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index != 0U)
     {
         return false;
     }
@@ -296,9 +303,10 @@ bool UsbCdc::set_write_notification(Callback callback, void *context) const noex
     return true;
 }
 
-UsbCdc::Statistics UsbCdc::statistics() const noexcept
+Statistics statistics(Port port) noexcept
 {
-    if (index_ != 0U)
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index != 0U)
     {
         return Statistics{};
     }
@@ -307,4 +315,4 @@ UsbCdc::Statistics UsbCdc::statistics() const noexcept
     return s.statistics;
 }
 
-} // namespace hal
+} // namespace hal::usb_cdc

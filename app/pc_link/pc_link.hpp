@@ -50,7 +50,7 @@ class PcLink final
         robolink::Session::Statistics session;
     };
 
-    constexpr explicit PcLink(hal::UsbCdc usb) noexcept : usb_{usb} {}
+    constexpr explicit PcLink(hal::usb_cdc::Port usb) noexcept : usb_{usb} {}
 
     [[nodiscard]] bool init(const Parameters &parameters) noexcept;
 
@@ -65,7 +65,7 @@ class PcLink final
     void receive() noexcept;
     void transmit() noexcept;
 
-    hal::UsbCdc usb_;
+    hal::usb_cdc::Port usb_;
     Parameters parameters_{};
     robolink::Session session_{};
     topic::Publisher<topics::pc_link::Control> control_publisher_{};
