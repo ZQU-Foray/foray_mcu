@@ -360,7 +360,7 @@ void DmCheck::record(const device::DmMotor::Snapshot &snapshot) noexcept
     Motor::Statistics statistics{};
     if (config_.motor->get_statistics(statistics))
     {
-        const std::size_t queued = static_cast<std::size_t>(hal::Can::SendResult::QUEUED);
+        const std::size_t queued = static_cast<std::size_t>(hal::can::SendResult::QUEUED);
         std::uint32_t rejected = 0U;
         for (std::size_t index = 0U; index < statistics.tx_result_counts.size(); ++index)
         {
@@ -374,7 +374,7 @@ void DmCheck::record(const device::DmMotor::Snapshot &snapshot) noexcept
         report_.enable_failures = statistics.enable_failure_count;
         report_.unknown_frames = statistics.unknown_frame_count;
     }
-    const hal::Can::Statistics port = config_.bus->statistics().port;
+    const hal::can::Statistics port = config_.bus->statistics().port;
     report_.rx_dropped = port.rx_dropped_count;
     report_.bus_off = port.bus_off_count;
 }

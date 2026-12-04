@@ -32,7 +32,7 @@ namespace device
  *   的帧（别的主机也在发），计入 foreign_control_frame_count。
  *
  * @note 在拥有这条总线的任务里使用（D3）：CanBus::receive() 把反馈交给本驱动，CanBus::transmit(now) 调用本驱动发控制帧。
- * @note 收到帧的时刻用 hal::Can::Frame::received_us；LINK_TIMEOUT_US 没有反馈即离线。
+ * @note 收到帧的时刻用 hal::can::Frame::received_us；LINK_TIMEOUT_US 没有反馈即离线。
  */
 class DjiMotor final
 {
@@ -126,10 +126,10 @@ class DjiMotor final
         std::int16_t command_raw{0}; // 最后一次发出的控制值
     };
 
-    /** 本驱动的统计。tx_result_counts 按 hal::Can::SendResult 的值索引。 */
+    /** 本驱动的统计。tx_result_counts 按 hal::can::SendResult 的值索引。 */
     struct Statistics final
     {
-        std::array<std::uint32_t, hal::Can::SEND_RESULT_COUNT> tx_result_counts{};
+        std::array<std::uint32_t, hal::can::SEND_RESULT_COUNT> tx_result_counts{};
         std::uint32_t feedback_count{0U};
         std::uint32_t rejected_frame_count{0U}; // 帧 ID 属于本组，内容却解不出（长度不对、扩展帧）
         std::uint32_t foreign_control_frame_count{0U}; // 收到本组控制帧 ID 的帧：总线上还有别的主机在发
@@ -222,13 +222,13 @@ class DjiMotor final
         std::array<std::int8_t, protocol::DjiEsc::DEVICES_PER_FRAME> motor{{-1, -1, -1, -1}}; // 每格的电机下标，−1 为空
     };
 
-    static void on_frame(void *context, const hal::Can::Frame &frame) noexcept;
+    static void on_frame(void *context, const hal::can::Frame &frame) noexcept;
     static void on_transmit(void *context, hal::os::Microseconds now) noexcept;
 
     [[nodiscard]] bool config_valid() const noexcept;
     [[nodiscard]] bool plan() noexcept;
     [[nodiscard]] bool attach() noexcept;
-    void receive(const hal::Can::Frame &frame) noexcept;
+    void receive(const hal::can::Frame &frame) noexcept;
     void transmit(hal::os::Microseconds now) noexcept;
     void accept_feedback(std::size_t index,
                          const protocol::DjiEsc::Feedback &feedback,

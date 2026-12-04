@@ -55,9 +55,9 @@ void test_text_line()
 void test_can_check()
 {
     mock::can::reset();
-    bringup::CanCheck check{hal::Can{1U}};
+    bringup::CanCheck check{hal::can::Bus{1U}};
     assert(check.init());
-    bringup::CanCheck duplicate{hal::Can{1U}};
+    bringup::CanCheck duplicate{hal::can::Bus{1U}};
     assert(!duplicate.init()); // 每条总线一个接收方
     assert(mock::can::inject(1U, 0x201U, {}));
     assert(mock::can::inject(1U, 0x205U, {}));

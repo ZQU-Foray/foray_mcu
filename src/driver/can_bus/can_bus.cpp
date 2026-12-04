@@ -12,7 +12,7 @@ constexpr std::uint32_t EXTENDED_IDENTIFIER_MAX{0x1FFFFFFFU};
 bool filter_valid(const CanBus::Filter &filter)
 {
     const std::uint32_t maximum =
-        filter.type == hal::Can::IdentifierType::STANDARD ? STANDARD_IDENTIFIER_MAX : EXTENDED_IDENTIFIER_MAX;
+        filter.type == hal::can::IdentifierType::STANDARD ? STANDARD_IDENTIFIER_MAX : EXTENDED_IDENTIFIER_MAX;
     return filter.first <= filter.last && filter.last <= maximum;
 }
 
@@ -21,7 +21,7 @@ bool overlaps(const CanBus::Filter &a, const CanBus::Filter &b)
     return a.type == b.type && a.first <= b.last && b.first <= a.last;
 }
 
-bool matches(const CanBus::Filter &filter, const hal::Can::Frame &frame)
+bool matches(const CanBus::Filter &filter, const hal::can::Frame &frame)
 {
     return filter.type == frame.identifier_type && frame.identifier >= filter.first && frame.identifier <= filter.last;
 }
@@ -103,7 +103,7 @@ bool CanBus::init() noexcept
     {
         return true;
     }
-    if (!bus_.is_ready() || !bus_.claim_receiver())
+    if (!hal::can::is_ready(bus_) || !hal::can::claim_receiver(bus_))
     {
         return false;
     }
@@ -117,8 +117,8 @@ void CanBus::receive() noexcept
     {
         return;
     }
-    hal::Can::Frame frame{};
-    while (bus_.receive(frame) == hal::Can::ReceiveResult::RECEIVED)
+    hal::can::Frame frame{};
+    while (hal::can::receive(bus_, frame) == hal::can::ReceiveResult::RECEIVED)
     {
         ++received_count_;
         bool routed = false;
@@ -165,7 +165,7 @@ CanBus::Statistics CanBus::statistics() const noexcept
     Statistics result{};
     result.received_count = received_count_;
     result.unclaimed_count = unclaimed_count_;
-    result.port = bus_.statistics();
+    result.port = hal::can::statistics(bus_);
     return result;
 }
 

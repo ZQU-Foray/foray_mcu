@@ -91,7 +91,7 @@ void test_full_sequence()
     motor.simulate_motion = true;
     Bench bench{BUS};
     bench.add(motor);
-    device::CanBus bus{hal::Can{BUS}};
+    device::CanBus bus{hal::can::Bus{BUS}};
     device::Joint joint;
     DmMotor driver{bus, motor_config(joint)};
     assert(bus.init());
@@ -151,7 +151,7 @@ void test_without_spin()
     motor.simulate_motion = true;
     Bench bench{BUS};
     bench.add(motor);
-    device::CanBus bus{hal::Can{BUS}};
+    device::CanBus bus{hal::can::Bus{BUS}};
     device::Joint joint;
     DmMotor driver{bus, motor_config(joint)};
     assert(bus.init());
@@ -175,7 +175,7 @@ void test_no_motor()
     motor.powered = false;
     Bench bench{BUS};
     bench.add(motor);
-    device::CanBus bus{hal::Can{BUS}};
+    device::CanBus bus{hal::can::Bus{BUS}};
     device::Joint joint;
     DmMotor driver{bus, motor_config(joint)};
     assert(bus.init());
@@ -204,7 +204,7 @@ void test_mismatch()
     motor.torque_max = 7.0F;
     Bench bench{BUS};
     bench.add(motor);
-    device::CanBus bus{hal::Can{BUS}};
+    device::CanBus bus{hal::can::Bus{BUS}};
     device::Joint joint;
     DmMotor driver{bus, motor_config(joint)};
     assert(bus.init());
@@ -224,7 +224,7 @@ void test_enable_failure()
     motor.refuse_enable = true;
     Bench bench{BUS};
     bench.add(motor);
-    device::CanBus bus{hal::Can{BUS}};
+    device::CanBus bus{hal::can::Bus{BUS}};
     device::Joint joint;
     DmMotor driver{bus, motor_config(joint)};
     assert(bus.init());

@@ -1,8 +1,9 @@
-// hal::Can 在 DM-MC02 上的实现：FDCAN1–3 按 Classic CAN 工作，总线表的下标就是
+// hal::can 在 DM-MC02 上的实现：FDCAN1–3 按 Classic CAN 工作，总线表的下标就是
 // board.hpp 里句柄的编号。接收：FIFO0 新消息中断把帧排进每条总线的软件队列（SPSC：中断写、接收方读）。
 // 覆盖 HAL 弱符号 HAL_FDCAN_RxFifo0Callback、HAL_FDCAN_ErrorStatusCallback：fdcan.h 带进 HAL 头，
 // 定义因此是 C 链接（规则 16）。
 #include "hal/can.hpp"
+#include "hal/handle_access.hpp"
 
 #include "board.hpp"
 #include "fdcan.h" // hfdcan1–3；带进 stm32h7xx_hal.h
@@ -25,10 +26,10 @@ constexpr std::uint32_t EXTENDED_IDENTIFIER_MAX{0x1FFFFFFFU};
 constexpr std::uint32_t NOTIFICATIONS{FDCAN_IT_RX_FIFO0_NEW_MESSAGE | FDCAN_IT_RX_FIFO0_MESSAGE_LOST |
                                       FDCAN_IT_BUS_OFF};
 
-struct Bus
+struct BusEntry
 {
-    concurrency::SpscQueue<hal::Can::Frame, RECEIVE_QUEUE_CAPACITY> receive_queue{};
-    hal::Can::Statistics statistics{}; // 只在中断里写；任务在临界区内读
+    concurrency::SpscQueue<hal::can::Frame, RECEIVE_QUEUE_CAPACITY> receive_queue{};
+    hal::can::Statistics statistics{}; // 只在中断里写；任务在临界区内读
     port::Notifier receive_notification{};
     bool receiver_claimed{false}; // 只在临界区内读写
 };
@@ -36,7 +37,7 @@ struct Bus
 // 顺序与 board.hpp 一致
 const std::array HANDLES{&hfdcan1, &hfdcan2, &hfdcan3};
 static_assert(std::tuple_size_v<decltype(HANDLES)> == board::CAN_COUNT, "表长必须与 board.hpp 一致");
-std::array<Bus, board::CAN_COUNT> g_buses{};
+std::array<BusEntry, board::CAN_COUNT> g_buses{};
 bool g_ready{false};
 
 int index_of(const FDCAN_HandleTypeDef *handle) noexcept
@@ -92,19 +93,19 @@ bool start(FDCAN_HandleTypeDef *handle) noexcept
 bool is_supported(const FDCAN_RxHeaderTypeDef &header) noexcept
 {
     return header.RxFrameType == FDCAN_DATA_FRAME && header.FDFormat == FDCAN_CLASSIC_CAN &&
-           header.DataLength <= hal::Can::MAX_DATA_LENGTH &&
+           header.DataLength <= hal::can::MAX_DATA_LENGTH &&
            (header.IdType == FDCAN_STANDARD_ID || header.IdType == FDCAN_EXTENDED_ID);
 }
 
 // 中断里：把 FIFO0 里的帧搬进软件队列。队列满或格式不支持的帧丢弃并计数。
-void drain(Bus &bus, FDCAN_HandleTypeDef *handle) noexcept
+void drain(BusEntry &bus, FDCAN_HandleTypeDef *handle) noexcept
 {
     for (std::uint32_t drained = 0U;
          drained < ISR_DRAIN_LIMIT && HAL_FDCAN_GetRxFifoFillLevel(handle, FDCAN_RX_FIFO0) != 0U;
          ++drained)
     {
         FDCAN_RxHeaderTypeDef header{};
-        hal::Can::Frame frame{};
+        hal::can::Frame frame{};
         if (HAL_FDCAN_GetRxMessage(handle, FDCAN_RX_FIFO0, &header, frame.data.data()) != HAL_OK)
         {
             ++bus.statistics.rx_dropped_count;
@@ -116,8 +117,8 @@ void drain(Bus &bus, FDCAN_HandleTypeDef *handle) noexcept
             continue;
         }
         frame.identifier = header.Identifier;
-        frame.identifier_type = header.IdType == FDCAN_STANDARD_ID ? hal::Can::IdentifierType::STANDARD
-                                                                   : hal::Can::IdentifierType::EXTENDED;
+        frame.identifier_type = header.IdType == FDCAN_STANDARD_ID ? hal::can::IdentifierType::STANDARD
+                                                                   : hal::can::IdentifierType::EXTENDED;
         frame.length = static_cast<std::uint8_t>(header.DataLength); // H7 HAL 的 DataLength 在 Classic CAN 下就是字节数
         frame.received_us = hal::os::now_us();
         if (!bus.receive_queue.push(frame))
@@ -148,39 +149,42 @@ bool port::init_can() noexcept
     return true;
 }
 
-namespace hal
+namespace hal::can
 {
 
-bool Can::is_ready() const noexcept
+bool is_ready(Bus bus) noexcept
 {
-    return g_ready && index_ < HANDLES.size() && !is_bus_off(HANDLES[index_]);
+    const std::uint8_t index = HandleAccess::index(bus);
+    return g_ready && index < HANDLES.size() && !is_bus_off(HANDLES[index]);
 }
 
-bool Can::claim_receiver() const noexcept
+bool claim_receiver(Bus bus) noexcept
 {
-    if (index_ >= HANDLES.size())
+    const std::uint8_t index = HandleAccess::index(bus);
+    if (index >= HANDLES.size())
     {
         return false;
     }
     const os::CriticalSection guard;
-    Bus &bus = g_buses[index_];
-    if (bus.receiver_claimed)
+    BusEntry &entry = g_buses[index];
+    if (entry.receiver_claimed)
     {
         return false;
     }
-    bus.receiver_claimed = true;
+    entry.receiver_claimed = true;
     return true;
 }
 
-Can::SendResult Can::send(const Frame &frame) const noexcept
+SendResult send(Bus bus, const Frame &frame) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(bus);
     const bool standard = frame.identifier_type == IdentifierType::STANDARD;
-    if (index_ >= HANDLES.size() || frame.length > MAX_DATA_LENGTH ||
+    if (index >= HANDLES.size() || frame.length > MAX_DATA_LENGTH ||
         frame.identifier > (standard ? STANDARD_IDENTIFIER_MAX : EXTENDED_IDENTIFIER_MAX))
     {
         return SendResult::INVALID_ARGUMENT;
     }
-    FDCAN_HandleTypeDef *const handle = HANDLES[index_];
+    FDCAN_HandleTypeDef *const handle = HANDLES[index];
     if (!g_ready)
     {
         return SendResult::NOT_READY;
@@ -211,13 +215,14 @@ Can::SendResult Can::send(const Frame &frame) const noexcept
                                                                                        : SendResult::ERROR;
 }
 
-Can::ReceiveResult Can::receive(Frame &frame) const noexcept
+ReceiveResult receive(Bus bus, Frame &frame) noexcept
 {
-    if (index_ >= HANDLES.size())
+    const std::uint8_t index = HandleAccess::index(bus);
+    if (index >= HANDLES.size())
     {
         return ReceiveResult::INVALID_ARGUMENT;
     }
-    if (g_buses[index_].receive_queue.pop(frame))
+    if (g_buses[index].receive_queue.pop(frame))
     {
         return ReceiveResult::RECEIVED;
     }
@@ -225,30 +230,32 @@ Can::ReceiveResult Can::receive(Frame &frame) const noexcept
     {
         return ReceiveResult::NOT_READY;
     }
-    return is_bus_off(HANDLES[index_]) ? ReceiveResult::BUS_OFF : ReceiveResult::EMPTY;
+    return is_bus_off(HANDLES[index]) ? ReceiveResult::BUS_OFF : ReceiveResult::EMPTY;
 }
 
-bool Can::set_receive_notification(Callback callback, void *context) const noexcept
+bool set_receive_notification(Bus bus, Callback callback, void *context) noexcept
 {
-    if (index_ >= HANDLES.size())
+    const std::uint8_t index = HandleAccess::index(bus);
+    if (index >= HANDLES.size())
     {
         return false;
     }
-    g_buses[index_].receive_notification.set(callback, context);
+    g_buses[index].receive_notification.set(callback, context);
     return true;
 }
 
-Can::Statistics Can::statistics() const noexcept
+Statistics statistics(Bus bus) noexcept
 {
-    if (index_ >= HANDLES.size())
+    const std::uint8_t index = HandleAccess::index(bus);
+    if (index >= HANDLES.size())
     {
         return Statistics{};
     }
     const os::CriticalSection guard; // 计数在中断里写，三个一起读才一致
-    return g_buses[index_].statistics;
+    return g_buses[index].statistics;
 }
 
-} // namespace hal
+} // namespace hal::can
 
 void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *handle, std::uint32_t fifo_interrupts)
 {
@@ -257,7 +264,7 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *handle, std::uint32_t fifo_i
     {
         return;
     }
-    Bus &bus = g_buses[static_cast<std::size_t>(index)];
+    BusEntry &bus = g_buses[static_cast<std::size_t>(index)];
     if ((fifo_interrupts & FDCAN_IT_RX_FIFO0_MESSAGE_LOST) != 0U)
     {
         ++bus.statistics.rx_hardware_loss_event_count;

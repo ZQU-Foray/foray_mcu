@@ -38,7 +38,7 @@ namespace device
  * @note 在拥有这条总线的任务里使用：CanBus::receive() 把帧交给本驱动，
  *       CanBus::transmit(now) 调用本驱动推进核对、使能与发送，约 1 ms 一次。READY 时每台电机每周期发一帧、收一帧，
  *       1 Mbps、1 kHz 时每台约占 27% 总线负载（frames_per_second()）。
- * @note 收到帧的时刻用 hal::Can::Frame::received_us。
+ * @note 收到帧的时刻用 hal::can::Frame::received_us。
  * @note 位置：输出轴有绝对编码器，上电时在 [−π, π] 内；在 ±PMAX 处回绕，驱动按 65536 个计数累计多圈，前提是相邻两帧之间
  *       转过不到 PMAX。电机掉电重启后从 [−π, π] 重新开始，累计值可能差 2π 的整数倍。阻抗模式的位置给定按电机当前所在的
  *       那一圈换算回电机的量程，超出 ±PMAX 时被钳位。
@@ -127,10 +127,10 @@ class DmMotor final
         std::uint8_t mismatch_register{0U}; // MISMATCH 时第一个不符的寄存器地址
     };
 
-    /** 本驱动的统计。tx_result_counts 按 hal::Can::SendResult 的值索引。 */
+    /** 本驱动的统计。tx_result_counts 按 hal::can::SendResult 的值索引。 */
     struct Statistics final
     {
-        std::array<std::uint32_t, hal::Can::SEND_RESULT_COUNT> tx_result_counts{};
+        std::array<std::uint32_t, hal::can::SEND_RESULT_COUNT> tx_result_counts{};
         std::uint32_t feedback_count{0U};
         std::uint32_t register_reply_count{0U}; // 收到的寄存器应答，含下面丢弃的重复应答
         std::uint32_t stale_reply_count{0U}; // 不在等待中的寄存器应答（重发造成的重复应答），丢弃
@@ -214,12 +214,12 @@ class DmMotor final
         std::int32_t position_counts{0}; // 多圈累计的原始计数
     };
 
-    static void on_frame(void *context, const hal::Can::Frame &frame) noexcept;
+    static void on_frame(void *context, const hal::can::Frame &frame) noexcept;
     static void on_transmit(void *context, hal::os::Microseconds now) noexcept;
 
     [[nodiscard]] bool config_valid() const noexcept;
     [[nodiscard]] bool attach() noexcept;
-    void receive(const hal::Can::Frame &frame) noexcept;
+    void receive(const hal::can::Frame &frame) noexcept;
     void transmit(hal::os::Microseconds now) noexcept;
     [[nodiscard]] bool
     handle_frame(std::size_t index, const protocol::DmEsc::Frame &frame, hal::os::Microseconds received_us) noexcept;

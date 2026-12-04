@@ -37,7 +37,7 @@ constexpr float PMAX{device::dm::DM_J4310.limits.position_rad};
 static_assert(PMAX == 3.14159F);
 
 // 构造函数是 constexpr：作全局对象时常量初始化，不依赖全局构造顺序
-device::CanBus g_constant_bus{hal::Can{BUS}};
+device::CanBus g_constant_bus{hal::can::Bus{BUS}};
 Joint g_constant_joint;
 constexpr DmMotor::Config constant_config()
 {
@@ -111,7 +111,7 @@ struct Rig final
     }
 
     Bench bench{BUS};
-    device::CanBus bus{hal::Can{BUS}};
+    device::CanBus bus{hal::can::Bus{BUS}};
     std::array<Joint, DmMotor::MAXIMUM_MOTORS> joints{};
     DmMotor driver;
     dm_test::BusLoop loop{bus};
@@ -122,7 +122,7 @@ bool near(float actual, float expected, float tolerance)
     return std::fabs(actual - expected) <= tolerance;
 }
 
-const hal::Can::Frame &only_sent(const Bench &bench)
+const hal::can::Frame &only_sent(const Bench &bench)
 {
     assert(bench.sent_count() == 1U);
     return bench.sent(0U);
@@ -130,7 +130,7 @@ const hal::Can::Frame &only_sent(const Bench &bench)
 
 bool sent_system(const Bench &bench, std::uint32_t identifier, Dm::SystemCommand command)
 {
-    const hal::Can::Frame &frame = only_sent(bench);
+    const hal::can::Frame &frame = only_sent(bench);
     return frame.identifier == identifier && is_system_command(frame, command);
 }
 
@@ -179,7 +179,7 @@ void test_verification_sequence()
     assert(is_register_request(only_sent(rig.bench), 1U, Dm::RegisterOperation::READ, Dm::Register::TORQUE_MAX));
     rig.cycle();
     // 型号的 50 ms = 1000 个 50 µs 计数，写进电机 RAM
-    const hal::Can::Frame &write = only_sent(rig.bench);
+    const hal::can::Frame &write = only_sent(rig.bench);
     assert(is_register_request(write, 1U, Dm::RegisterOperation::WRITE, Dm::Register::TIMEOUT));
     assert(write.length == 8U && write.data[4] == 0xE8U && write.data[5] == 0x03U && write.data[6] == 0U);
     assert(motor.timeout == 1000U);
@@ -214,7 +214,7 @@ void test_verification_sequence()
     const DmMotor::Statistics statistics = rig.statistics();
     assert(statistics.register_reply_count == 5U && statistics.request_timeout_count == 0U);
     assert(statistics.unknown_frame_count == 0U && statistics.stale_reply_count == 0U);
-    assert(statistics.tx_result_counts[static_cast<std::size_t>(hal::Can::SendResult::QUEUED)] == 9U);
+    assert(statistics.tx_result_counts[static_cast<std::size_t>(hal::can::SendResult::QUEUED)] == 9U);
 }
 
 void test_retry_and_late_power()
@@ -236,11 +236,11 @@ void test_retry_and_late_power()
     assert(sent == 3U && rig.statistics().request_timeout_count == 2U);
 
     // 发送队列满：不算发出，下一轮就重试，不等 20 ms
-    mock::can::set_send_result(BUS, hal::Can::SendResult::QUEUE_FULL);
+    mock::can::set_send_result(BUS, hal::can::SendResult::QUEUE_FULL);
     mock::advance_us(DmMotor::REQUEST_TIMEOUT_US);
     rig.cycle(3U);
-    assert(rig.statistics().tx_result_counts[static_cast<std::size_t>(hal::Can::SendResult::QUEUE_FULL)] == 3U);
-    mock::can::set_send_result(BUS, hal::Can::SendResult::QUEUED);
+    assert(rig.statistics().tx_result_counts[static_cast<std::size_t>(hal::can::SendResult::QUEUE_FULL)] == 3U);
+    mock::can::set_send_result(BUS, hal::can::SendResult::QUEUED);
 
     // 电机上电后接上
     motor.powered = true;
@@ -389,7 +389,7 @@ void test_config_validation()
     config.motors[1].joint = &shared;
     rejects(config);
     {
-        device::CanBus other_bus{hal::Can{1U}};
+        device::CanBus other_bus{hal::can::Bus{1U}};
         DmMotor::Config other = one_motor();
         other.motors[0].joint = &shared;
         DmMotor owner{other_bus, other};
@@ -675,7 +675,7 @@ void test_position_wrap_and_mechanics()
     enable_and_confirm(rig);
     assert(joint.set_impedance((0.5F - PMAX) / 2.0F, 0.0F, 4.0F, 0.0F, 0.0F)); // 电机 p = PMAX（已越过 +PMAX 一圈）
     rig.cycle();
-    const hal::Can::Frame &frame = only_sent(rig.bench);
+    const hal::can::Frame &frame = only_sent(rig.bench);
     const auto position_raw = static_cast<std::uint16_t>((frame.data[0] << 8U) | frame.data[1]);
     const float native = Dm::from_unsigned(position_raw, -PMAX, PMAX, 16U);
     const float wrap = static_cast<float>(65536) * RADIANS_PER_COUNT;
@@ -731,9 +731,9 @@ void test_unknown_frames_and_reinit()
     verify(rig);
     dm_test::inject(BUS, 0x205U, 8U, Bytes{});                                                       // 别的设备
     dm_test::inject(BUS, 0x011U, 8U, Bytes{0x12U, 0x80U, 0x00U, 0x7FU, 0xF8U, 0x00U, 0x1AU, 0x1CU}); // 别的 ESC_ID
-    hal::Can::Frame extended{};
+    hal::can::Frame extended{};
     extended.identifier = 0x11U;
-    extended.identifier_type = hal::Can::IdentifierType::EXTENDED;
+    extended.identifier_type = hal::can::IdentifierType::EXTENDED;
     extended.length = 8U;
     assert(mock::can::inject(BUS, extended));
     rig.cycle();

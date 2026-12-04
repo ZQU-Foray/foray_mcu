@@ -19,9 +19,9 @@ namespace board
 {
 
 // ---- CAN（port/can.cpp）：FDCAN1–3，Classic CAN 1 Mbps（CubeMX 配置）----
-inline constexpr hal::Can CAN_1{0U};
-inline constexpr hal::Can CAN_2{1U};
-inline constexpr hal::Can CAN_3{2U};
+inline constexpr hal::can::Bus CAN_1{0U};
+inline constexpr hal::can::Bus CAN_2{1U};
+inline constexpr hal::can::Bus CAN_3{2U};
 inline constexpr std::uint8_t CAN_COUNT{3U};
 
 // ---- GPIO（port/gpio.cpp）----

@@ -35,14 +35,14 @@ inline std::uint32_t float_bits(float value)
 
 inline void inject(std::uint8_t bus, std::uint32_t identifier, std::uint8_t length, const Bytes &data)
 {
-    hal::Can::Frame frame{};
+    hal::can::Frame frame{};
     frame.identifier = identifier;
     frame.length = length;
     frame.data = data;
     assert(mock::can::inject(bus, frame));
 }
 
-inline bool is_system_command(const hal::Can::Frame &frame, Dm::SystemCommand command)
+inline bool is_system_command(const hal::can::Frame &frame, Dm::SystemCommand command)
 {
     if (frame.length != 8U || frame.data[7] != static_cast<std::uint8_t>(command))
     {
@@ -58,7 +58,7 @@ inline bool is_system_command(const hal::Can::Frame &frame, Dm::SystemCommand co
     return true;
 }
 
-inline bool is_register_request(const hal::Can::Frame &frame,
+inline bool is_register_request(const hal::can::Frame &frame,
                                 std::uint16_t esc_id,
                                 Dm::RegisterOperation operation,
                                 Dm::Register address)
@@ -101,7 +101,7 @@ class FakeMotor final
     std::uint32_t last_system_identifier{0U};
     Dm::SystemCommand last_system_command{Dm::SystemCommand::DISABLE};
     bool has_mit{false};
-    hal::Can::Frame last_mit{};
+    hal::can::Frame last_mit{};
 
     /** 时间推进：检查通讯超时（Bench::respond() 每轮先调用）。 */
     void update(hal::os::Microseconds now)
@@ -114,9 +114,9 @@ class FakeMotor final
     }
 
     /** 处理一帧主机发出的帧；不是发给自己的返回 false。 */
-    bool handle(const hal::Can::Frame &frame)
+    bool handle(const hal::can::Frame &frame)
     {
-        if (!powered || frame.identifier_type != hal::Can::IdentifierType::STANDARD)
+        if (!powered || frame.identifier_type != hal::can::IdentifierType::STANDARD)
         {
             return false;
         }
@@ -150,7 +150,7 @@ class FakeMotor final
     }
 
   private:
-    bool handle_register(const hal::Can::Frame &frame)
+    bool handle_register(const hal::can::Frame &frame)
     {
         if (frame.length < 4U || frame.data[0] != (esc_id_ & 0xFFU) || frame.data[1] != (esc_id_ >> 8U))
         {
@@ -208,7 +208,7 @@ class FakeMotor final
         }
     }
 
-    void handle_control(const hal::Can::Frame &frame)
+    void handle_control(const hal::can::Frame &frame)
     {
         const Dm::SystemCommand commands[]{Dm::SystemCommand::CLEAR_ERROR,
                                            Dm::SystemCommand::ENABLE,
@@ -245,7 +245,7 @@ class FakeMotor final
         }
     }
 
-    void move(const hal::Can::Frame &frame)
+    void move(const hal::can::Frame &frame)
     {
         const hal::os::Microseconds now = hal::os::now_us();
         const float dt = moved_ ? hal::os::to_seconds(now - last_mit_us_) : 0.0F;
@@ -294,7 +294,7 @@ class Bench final
         {
             motors_[index]->update(hal::os::now_us());
         }
-        hal::Can::Frame frame{};
+        hal::can::Frame frame{};
         while (mock::can::pop_sent(bus_, frame))
         {
             assert(sent_count_ < sent_.size());
@@ -310,7 +310,7 @@ class Bench final
     {
         return sent_count_;
     }
-    [[nodiscard]] const hal::Can::Frame &sent(std::size_t index) const noexcept
+    [[nodiscard]] const hal::can::Frame &sent(std::size_t index) const noexcept
     {
         assert(index < sent_count_);
         return sent_[index];
@@ -320,7 +320,7 @@ class Bench final
     std::uint8_t bus_;
     std::array<FakeMotor *, 4> motors_{};
     std::size_t count_{0U};
-    std::array<hal::Can::Frame, MAXIMUM_FRAMES> sent_{};
+    std::array<hal::can::Frame, MAXIMUM_FRAMES> sent_{};
     std::size_t sent_count_{0U};
 };
 

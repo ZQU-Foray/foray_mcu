@@ -106,15 +106,15 @@ Bytes feedback(std::uint16_t angle, std::int16_t rpm, std::int16_t current, std:
                  0U};
 }
 
-std::int16_t slot_of(const hal::Can::Frame &frame, std::size_t slot)
+std::int16_t slot_of(const hal::can::Frame &frame, std::size_t slot)
 {
     return static_cast<std::int16_t>((frame.data[slot * 2U] << 8U) | frame.data[slot * 2U + 1U]);
 }
 
 struct SentFrames
 {
-    hal::Can::Frame wheels{};
-    hal::Can::Frame steers{};
+    hal::can::Frame wheels{};
+    hal::can::Frame steers{};
     bool has_wheels{false};
     bool has_steers{false};
 };
@@ -122,7 +122,7 @@ struct SentFrames
 SentFrames take_sent()
 {
     SentFrames frames{};
-    hal::Can::Frame frame{};
+    hal::can::Frame frame{};
     while (mock::can::pop_sent(BUS_WHEELS, frame))
     {
         if (frame.identifier == 0x200U)
@@ -242,8 +242,8 @@ struct Rig
         command(enable, modes, targets);
     }
 
-    device::CanBus bus_wheels{hal::Can{BUS_WHEELS}};
-    device::CanBus bus_steers{hal::Can{BUS_STEERS}};
+    device::CanBus bus_wheels{hal::can::Bus{BUS_WHEELS}};
+    device::CanBus bus_steers{hal::can::Bus{BUS_STEERS}};
     std::array<Joint, JOINT_COUNT> joints{};
     std::array<Chassis::CaptureSample, 16> capture_buffer{};
     DjiMotor driver_wheels;

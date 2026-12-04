@@ -72,7 +72,7 @@ struct Rig final
         return config;
     }
 
-    device::CanBus bus{hal::Can{BUS}};
+    device::CanBus bus{hal::can::Bus{BUS}};
     std::array<Joint, DjiMotor::MAXIMUM_MOTORS> joints{};
     DjiMotor driver;
 };
@@ -82,16 +82,16 @@ bool near(float actual, float expected, float tolerance)
     return std::fabs(actual - expected) <= tolerance;
 }
 
-std::int16_t slot_of(const hal::Can::Frame &frame, std::size_t slot)
+std::int16_t slot_of(const hal::can::Frame &frame, std::size_t slot)
 {
     return static_cast<std::int16_t>((frame.data[slot * 2U] << 8U) | frame.data[slot * 2U + 1U]);
 }
 
 /** 本轮发出的帧里，帧 ID 为 identifier 的那一帧。 */
-hal::Can::Frame sent_frame(std::uint32_t identifier)
+hal::can::Frame sent_frame(std::uint32_t identifier)
 {
-    hal::Can::Frame frame{};
-    hal::Can::Frame found{};
+    hal::can::Frame frame{};
+    hal::can::Frame found{};
     bool seen = false;
     while (mock::can::pop_sent(BUS, frame))
     {
@@ -136,7 +136,7 @@ void test_keep_alive_and_feedback()
 
     // 保活：没有请求出力也每周期发 0x200（C620 要先收到控制帧才回反馈）
     rig.cycle();
-    hal::Can::Frame frame = sent_frame(0x200U);
+    hal::can::Frame frame = sent_frame(0x200U);
     assert(frame.length == 8U && frame.data == Bytes{});
 
     // 反馈 0x201：转子 4096、100 rpm、电流 50 计数、30 ℃
@@ -187,9 +187,9 @@ void test_torque_commands()
     rig.cycle();
     assert(first.state().enabled && second.state().enabled);
     // 两帧都发：0x200 与 0x1FF
-    hal::Can::Frame low{};
-    hal::Can::Frame high{};
-    hal::Can::Frame frame{};
+    hal::can::Frame low{};
+    hal::can::Frame high{};
+    hal::can::Frame frame{};
     std::size_t frames = 0U;
     while (mock::can::pop_sent(BUS, frame))
     {
@@ -240,7 +240,7 @@ void test_mixed_bus()
     assert(rig.joints[2].set_torque(0.18F));  // M2006：0.18 / 0.18 = 1 A → 1 / 10 × 10000 = 1000
     assert(rig.joints[3].set_torque(0.741F)); // GM6020：1 A → 1 / 3 × 16384 = 5461
     rig.cycle();
-    hal::Can::Frame frame{};
+    hal::can::Frame frame{};
     std::size_t frames = 0U;
     while (mock::can::pop_sent(BUS, frame))
     {

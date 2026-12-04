@@ -31,7 +31,7 @@ struct JointState final
     float velocity_rad_per_second{0.0F};
     float torque_newton_meter{0.0F};    // 反馈力矩（DJI 由电流 × Kt 换算）
     float temperature_celsius{0.0F};    // has_temperature 为 false 时无意义
-    hal::os::Microseconds stamp_us{0U}; // 这份反馈的接收时刻（hal::Can::Frame::received_us）
+    hal::os::Microseconds stamp_us{0U}; // 这份反馈的接收时刻（hal::can::Frame::received_us）
     bool feedback_valid{false};         // 收到过有效反馈，上面的物理量有意义
     bool online{false};
     bool enabled{false}; // 正在出力

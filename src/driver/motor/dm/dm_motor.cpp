@@ -101,7 +101,7 @@ bool DmMotor::attach() noexcept
         }
         if (!seen)
         {
-            filters[filter_count++] = CanBus::Filter{master_id, master_id, hal::Can::IdentifierType::STANDARD};
+            filters[filter_count++] = CanBus::Filter{master_id, master_id, hal::can::IdentifierType::STANDARD};
         }
     }
     if (!bus_.attach(CanBus::Client{this, on_frame, on_transmit}, filters.data(), filter_count))
@@ -156,7 +156,7 @@ bool DmMotor::config_valid() const noexcept
     return true;
 }
 
-void DmMotor::on_frame(void *context, const hal::Can::Frame &frame) noexcept
+void DmMotor::on_frame(void *context, const hal::can::Frame &frame) noexcept
 {
     static_cast<DmMotor *>(context)->receive(frame);
 }
@@ -166,7 +166,7 @@ void DmMotor::on_transmit(void *context, hal::os::Microseconds now) noexcept
     static_cast<DmMotor *>(context)->transmit(now);
 }
 
-void DmMotor::receive(const hal::Can::Frame &frame) noexcept
+void DmMotor::receive(const hal::can::Frame &frame) noexcept
 {
     if (!ready_)
     {
@@ -627,16 +627,16 @@ void DmMotor::publish_status(std::size_t index, hal::os::Microseconds now) noexc
 
 bool DmMotor::send(const protocol::DmEsc::Frame &frame) noexcept
 {
-    hal::Can::Frame out{};
+    hal::can::Frame out{};
     out.identifier = frame.identifier;
-    out.identifier_type = hal::Can::IdentifierType::STANDARD;
+    out.identifier_type = hal::can::IdentifierType::STANDARD;
     out.length = frame.length;
     out.data = frame.data;
-    const hal::Can::SendResult result = bus_.bus().send(out);
+    const hal::can::SendResult result = hal::can::send(bus_.bus(), out);
     const std::size_t slot = static_cast<std::size_t>(result);
-    std::array<std::uint32_t, hal::Can::SEND_RESULT_COUNT> &counts = statistics_.tx_result_counts;
+    std::array<std::uint32_t, hal::can::SEND_RESULT_COUNT> &counts = statistics_.tx_result_counts;
     ++counts[slot < counts.size() ? slot : counts.size() - 1U];
-    return result == hal::Can::SendResult::QUEUED;
+    return result == hal::can::SendResult::QUEUED;
 }
 
 void DmMotor::restart_verification(std::size_t index) noexcept

@@ -94,7 +94,7 @@ RoundFrames analyze(const Bench &bench)
     RoundFrames round{};
     for (std::size_t index = 0U; index < bench.sent_count(); ++index)
     {
-        const hal::Can::Frame &frame = bench.sent(index);
+        const hal::can::Frame &frame = bench.sent(index);
         if (dm_test::is_system_command(frame, Dm::SystemCommand::ENABLE))
         {
             round.enable = true;
@@ -321,7 +321,7 @@ class Rig final
     FakeMotor yaw_motor_{BUS, YAW_ESC, YAW_MASTER};
     FakeMotor pitch_motor_{BUS, PITCH_ESC, PITCH_MASTER};
     Bench bench_{BUS};
-    device::CanBus bus_{hal::Can{BUS}};
+    device::CanBus bus_{hal::can::Bus{BUS}};
     device::Joint yaw_{};
     device::Joint pitch_{};
     device::DmMotor driver_;

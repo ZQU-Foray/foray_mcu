@@ -29,7 +29,7 @@ struct Recorder final
 
 std::uint32_t g_sequence{0U};
 
-void on_frame(void *context, const hal::Can::Frame &frame) noexcept
+void on_frame(void *context, const hal::can::Frame &frame) noexcept
 {
     auto *recorder = static_cast<Recorder *>(context);
     ++recorder->frames;
@@ -50,9 +50,9 @@ CanBus::Client client_of(Recorder &recorder, bool transmits = true)
     return CanBus::Client{&recorder, on_frame, transmits ? on_transmit : nullptr};
 }
 
-void inject(std::uint32_t identifier, hal::Can::IdentifierType type = hal::Can::IdentifierType::STANDARD)
+void inject(std::uint32_t identifier, hal::can::IdentifierType type = hal::can::IdentifierType::STANDARD)
 {
-    hal::Can::Frame frame{};
+    hal::can::Frame frame{};
     frame.identifier = identifier;
     frame.identifier_type = type;
     frame.length = 8U;
@@ -69,13 +69,13 @@ void reset()
 void test_dispatch()
 {
     reset();
-    CanBus bus{hal::Can{BUS}};
+    CanBus bus{hal::can::Bus{BUS}};
     Recorder dji;
     Recorder dm;
     Recorder capacitor;
     const std::array<Filter, 1> dji_filters{{{0x201U, 0x208U}}};
     const std::array<Filter, 2> dm_filters{{{0x011U, 0x011U}, {0x012U, 0x012U}}};
-    const std::array<Filter, 1> capacitor_filters{{{0x1ABCDEU, 0x1ABCDEU, hal::Can::IdentifierType::EXTENDED}}};
+    const std::array<Filter, 1> capacitor_filters{{{0x1ABCDEU, 0x1ABCDEU, hal::can::IdentifierType::EXTENDED}}};
     assert(bus.attach(client_of(dji), dji_filters.data(), dji_filters.size()));
     assert(bus.attach(client_of(dm), dm_filters.data(), dm_filters.size()));
     assert(bus.attach(client_of(capacitor, false), capacitor_filters.data(), capacitor_filters.size()));
@@ -91,7 +91,7 @@ void test_dispatch()
     inject(0x205U);
     inject(0x011U);
     inject(0x012U);
-    inject(0x1ABCDEU, hal::Can::IdentifierType::EXTENDED);
+    inject(0x1ABCDEU, hal::can::IdentifierType::EXTENDED);
     inject(0x1ABCDEU); // 同号的标准帧：不属于扩展帧的登记项
     inject(0x300U);
     bus.receive();
@@ -108,16 +108,16 @@ void test_dispatch()
     assert(dji.order < dm.order && dm.last_now == 2000U);
 
     // 驱动用 bus() 直接发送
-    hal::Can::Frame frame{};
+    hal::can::Frame frame{};
     frame.identifier = 0x200U;
     frame.length = 8U;
-    assert(bus.bus().send(frame) == hal::Can::SendResult::QUEUED && mock::can::sent_count(BUS) == 1U);
+    assert(hal::can::send(bus.bus(), frame) == hal::can::SendResult::QUEUED && mock::can::sent_count(BUS) == 1U);
 }
 
 void test_attach_rules()
 {
     reset();
-    CanBus bus{hal::Can{BUS}};
+    CanBus bus{hal::can::Bus{BUS}};
     Recorder first;
     Recorder second;
     const std::array<Filter, 1> range{{{0x201U, 0x208U}}};
@@ -146,7 +146,7 @@ void test_attach_rules()
     assert(first.frames == 1U && second.frames == 1U);
 
     // 登记表满
-    CanBus full{hal::Can{1U}};
+    CanBus full{hal::can::Bus{1U}};
     Recorder recorders[CanBus::MAXIMUM_CLIENTS + 1U];
     for (std::size_t index = 0U; index < CanBus::MAXIMUM_CLIENTS; ++index)
     {
@@ -161,7 +161,7 @@ void test_attach_rules()
 void test_fallback_and_claim()
 {
     reset();
-    CanBus bus{hal::Can{BUS}};
+    CanBus bus{hal::can::Bus{BUS}};
     Recorder motor;
     Recorder logger;
     const std::array<Filter, 1> range{{{0x201U, 0x204U}}};
@@ -176,10 +176,10 @@ void test_fallback_and_claim()
     assert(motor.frames == 1U && logger.frames == 2U && bus.statistics().unclaimed_count == 0U);
 
     // 每条总线只有一个接收方：别人已占住时 init() 失败；总线没启动时失败
-    CanBus second{hal::Can{BUS}};
+    CanBus second{hal::can::Bus{BUS}};
     assert(!second.init());
     mock::can::set_ready(1U, false);
-    CanBus not_ready{hal::Can{1U}};
+    CanBus not_ready{hal::can::Bus{1U}};
     assert(!not_ready.init());
     mock::can::set_ready(1U, true);
     assert(not_ready.init());

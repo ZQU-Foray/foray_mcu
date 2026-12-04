@@ -153,12 +153,12 @@ bool DjiMotor::attach() noexcept
     for (std::size_t index = 0U; index < config_.count; ++index)
     {
         const std::uint32_t identifier = slots_[index].feedback_identifier;
-        filters[filter_count++] = CanBus::Filter{identifier, identifier, hal::Can::IdentifierType::STANDARD};
+        filters[filter_count++] = CanBus::Filter{identifier, identifier, hal::can::IdentifierType::STANDARD};
     }
     for (std::size_t frame = 0U; frame < frame_count_; ++frame)
     {
         const std::uint32_t identifier = frames_[frame].identifier;
-        filters[filter_count++] = CanBus::Filter{identifier, identifier, hal::Can::IdentifierType::STANDARD};
+        filters[filter_count++] = CanBus::Filter{identifier, identifier, hal::can::IdentifierType::STANDARD};
     }
     if (!bus_.attach(CanBus::Client{this, on_frame, on_transmit}, filters.data(), filter_count))
     {
@@ -180,7 +180,7 @@ bool DjiMotor::attach() noexcept
     return true;
 }
 
-void DjiMotor::on_frame(void *context, const hal::Can::Frame &frame) noexcept
+void DjiMotor::on_frame(void *context, const hal::can::Frame &frame) noexcept
 {
     static_cast<DjiMotor *>(context)->receive(frame);
 }
@@ -190,7 +190,7 @@ void DjiMotor::on_transmit(void *context, hal::os::Microseconds now) noexcept
     static_cast<DjiMotor *>(context)->transmit(now);
 }
 
-void DjiMotor::receive(const hal::Can::Frame &frame) noexcept
+void DjiMotor::receive(const hal::can::Frame &frame) noexcept
 {
     if (!ready_)
     {
@@ -211,7 +211,7 @@ void DjiMotor::receive(const hal::Can::Frame &frame) noexcept
             continue;
         }
         Dji::Feedback feedback{};
-        if (frame.identifier_type != hal::Can::IdentifierType::STANDARD ||
+        if (frame.identifier_type != hal::can::IdentifierType::STANDARD ||
             !Dji::decode_feedback_data(frame.length, frame.data.data(), feedback))
         {
             ++statistics_.rejected_frame_count;
@@ -308,13 +308,13 @@ void DjiMotor::transmit(hal::os::Microseconds now) noexcept
     for (std::size_t frame = 0U; frame < frame_count_; ++frame)
     {
         const Dji::ControlFrame encoded = Dji::encode_frame(frames_[frame].identifier, counts[frame]);
-        hal::Can::Frame out{};
+        hal::can::Frame out{};
         out.identifier = encoded.identifier;
-        out.identifier_type = hal::Can::IdentifierType::STANDARD;
+        out.identifier_type = hal::can::IdentifierType::STANDARD;
         out.length = static_cast<std::uint8_t>(encoded.data.size());
         out.data = encoded.data;
-        const std::size_t result = static_cast<std::size_t>(bus_.bus().send(out));
-        std::array<std::uint32_t, hal::Can::SEND_RESULT_COUNT> &results = statistics_.tx_result_counts;
+        const std::size_t result = static_cast<std::size_t>(hal::can::send(bus_.bus(), out));
+        std::array<std::uint32_t, hal::can::SEND_RESULT_COUNT> &results = statistics_.tx_result_counts;
         ++results[result < results.size() ? result : results.size() - 1U];
     }
 }

@@ -38,10 +38,10 @@ void set_ready(std::uint8_t bus, bool ready) noexcept;
 void set_bus_off(std::uint8_t bus, bool bus_off) noexcept;
 
 /** 强制 send() 返回 result（如 QUEUE_FULL）。只有 QUEUED 会把帧记进发送记录。 */
-void set_send_result(std::uint8_t bus, hal::Can::SendResult result) noexcept;
+void set_send_result(std::uint8_t bus, hal::can::SendResult result) noexcept;
 
 /** 模拟收到一帧：received_us 写为当时的模拟时刻，放进接收队列并调用登记的接收通知。队列满时丢弃、计入 rx_dropped_count，返回 false。 */
-bool inject(std::uint8_t bus, const hal::Can::Frame &frame) noexcept;
+bool inject(std::uint8_t bus, const hal::can::Frame &frame) noexcept;
 
 /** 便利写法：注入一帧 8 字节的标准帧。 */
 bool inject(std::uint8_t bus, std::uint32_t identifier, const std::array<std::uint8_t, 8> &data) noexcept;
@@ -50,13 +50,13 @@ bool inject(std::uint8_t bus, std::uint32_t identifier, const std::array<std::ui
 [[nodiscard]] std::size_t sent_count(std::uint8_t bus) noexcept;
 
 /** 取出最早的一条发送记录；没有时返回 false。 */
-bool pop_sent(std::uint8_t bus, hal::Can::Frame &frame) noexcept;
+bool pop_sent(std::uint8_t bus, hal::can::Frame &frame) noexcept;
 
 /** 最后一次 QUEUED 的帧（不从记录里取出）；从没发过时返回 false。 */
-bool last_sent(std::uint8_t bus, hal::Can::Frame &frame) noexcept;
+bool last_sent(std::uint8_t bus, hal::can::Frame &frame) noexcept;
 
 /** 设置 statistics() 返回的计数（rx_dropped_count 在 inject() 丢帧时还会再加）。 */
-void set_statistics(std::uint8_t bus, const hal::Can::Statistics &statistics) noexcept;
+void set_statistics(std::uint8_t bus, const hal::can::Statistics &statistics) noexcept;
 
 } // namespace mock::can
 

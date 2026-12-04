@@ -17,7 +17,7 @@ namespace
 void check(std::initializer_list<std::uint16_t> angles, std::int32_t expected)
 {
     mock::can::reset(); // 每次重新占用总线 0 的接收
-    device::CanBus bus{hal::Can{0U}};
+    device::CanBus bus{hal::can::Bus{0U}};
     device::Joint joint;
     device::DjiMotor::Config config{};
     config.count = 1U;
