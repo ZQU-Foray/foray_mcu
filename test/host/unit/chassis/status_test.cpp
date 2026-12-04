@@ -1,10 +1,11 @@
-// chassis::Status 在 platform/mock 上：8 个关节由测试经 JointLink 扮演驱动，referee.link 与 power.measurement
-// 由测试发布，订阅 chassis.state。
-// 覆盖：参数检查、关节故障的位序（离线、报故障）、安全门锁住（任一关节被禁止）、裁判系统在线、
-// 电流计在线的边界（49 ms 还算、50 ms 不算）、phase 与速度在 S2 之前固定。
+// chassis::Status 在 platform/mock 上：8 个关节由测试经 JointLink 扮演驱动，底盘能力的报告直接改，
+// referee.link、power.measurement 与 imu.attitude 由测试发布，订阅 chassis.state。
+// 覆盖：参数检查（含底盘报告的指针）、关节故障的位序（离线、报故障）、安全门锁住（任一关节被禁止）、
+// 裁判系统在线、电流计在线的边界（49 ms 还算、50 ms 不算）、阶段与实测速度、IMU 的 wz 与它的回退。
 #include "chassis/status.hpp"
 #include "mock_os.hpp"
 #include "topics/chassis.hpp"
+#include "topics/imu.hpp"
 #include "topics/power.hpp"
 #include "topics/referee.hpp"
 
@@ -41,14 +42,19 @@ int main()
 
     std::array<Joint, chassis::Chassis::WHEEL_COUNT> wheels{};
     std::array<Joint, chassis::Chassis::STEER_COUNT> steers{};
+    chassis::Chassis::Report chassis_report{};
     chassis::Status::Config config{{&wheels[0], &wheels[1], &wheels[2], &wheels[3]},
-                                   {&steers[0], &steers[1], &steers[2], &steers[3]}};
+                                   {&steers[0], &steers[1], &steers[2], &steers[3]},
+                                   &chassis_report};
 
-    // 参数检查：缺一个关节就拒绝（还没取发布者）
+    // 参数检查：缺一个关节、没有底盘报告都拒绝（还没取发布者）
     chassis::Status status;
     chassis::Status::Config missing = config;
     missing.steers[2] = nullptr;
     assert(!status.init(missing));
+    chassis::Status::Config no_chassis = config;
+    no_chassis.chassis = nullptr;
+    assert(!status.init(no_chassis));
 
     for (Joint &joint : wheels)
     {
@@ -60,7 +66,8 @@ int main()
     }
     topic::Publisher<topics::referee::Link> link = topics::referee::link.claim_publisher();
     topic::Publisher<topics::power::Measurement> measurement = topics::power::measurement.claim_publisher();
-    assert(link && measurement);
+    topic::Publisher<topics::imu::Attitude> attitude_publisher = topics::imu::attitude.claim_publisher();
+    assert(link && measurement && attitude_publisher);
     topic::Subscriber<topics::chassis::State> state{topics::chassis::state};
     assert(status.init(config));
 
@@ -122,6 +129,66 @@ int main()
     message = step(); // received + 50 ms
     assert(!message.power_meter_online);
     assert(status.report().last.joint_fault == message.joint_fault);
+
+    // 阶段取底盘能力的报告：手动模式协议里没有，发 DISABLED
+    chassis_report.phase = chassis::Chassis::Phase::ALIGN;
+    message = step();
+    assert(message.phase == topics::chassis::Phase::ALIGN);
+    chassis_report.phase = chassis::Chassis::Phase::RUN;
+    message = step();
+    assert(message.phase == topics::chassis::Phase::RUN);
+    chassis_report.phase = chassis::Chassis::Phase::MANUAL;
+    message = step();
+    assert(message.phase == topics::chassis::Phase::DISABLED);
+    chassis_report.phase = chassis::Chassis::Phase::DISABLED;
+    message = step();
+    assert(message.phase == topics::chassis::Phase::DISABLED);
+
+    // 速度取里程计；没有 IMU 时 wz 也是里程计
+    chassis_report.odometry = {0.4F, -0.2F, 0.3F};
+    message = step();
+    assert(message.vx == 0.4F && message.vy == -0.2F && message.wz == 0.3F);
+    assert(!status.report().wz_from_imu);
+
+    // IMU 可用时 wz 用它
+    topics::imu::Attitude attitude{};
+    attitude.valid = true;
+    attitude.state = topics::imu::State::READY;
+    attitude.gyro_rad_per_sec = {0.0F, 0.0F, 0.5F};
+    attitude_publisher.publish(attitude);
+    message = step();
+    assert(message.wz == 0.5F && status.report().wz_from_imu);
+
+    // 上电标定窗口（SETTLING）不用 IMU
+    attitude.state = topics::imu::State::SETTLING;
+    attitude_publisher.publish(attitude);
+    message = step();
+    assert(message.wz == 0.3F && !status.report().wz_from_imu);
+    attitude.state = topics::imu::State::READY;
+    attitude_publisher.publish(attitude);
+    message = step();
+    assert(message.wz == 0.5F && status.report().wz_from_imu);
+
+    // 姿态无效时也不用 IMU
+    attitude.valid = false;
+    attitude_publisher.publish(attitude);
+    message = step();
+    assert(message.wz == 0.3F && !status.report().wz_from_imu);
+    attitude.valid = true;
+    attitude_publisher.publish(attitude);
+    message = step();
+    assert(message.wz == 0.5F && status.report().wz_from_imu);
+
+    // 上一份 IMU 之后 19 ms 还用 IMU，20 ms 退回里程计
+    const hal::os::Microseconds attitude_received = now - MS;
+    while (now < attitude_received + 19U * MS)
+    {
+        static_cast<void>(step());
+    }
+    message = step(); // attitude_received + 19 ms
+    assert(message.wz == 0.5F && status.report().wz_from_imu);
+    message = step(); // attitude_received + 20 ms
+    assert(message.wz == 0.3F && !status.report().wz_from_imu);
 
     std::puts("chassis_status: 全部通过");
     return 0;

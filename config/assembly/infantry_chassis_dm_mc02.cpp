@@ -174,7 +174,8 @@ bool boot_init(void)
                                                    g_chassis_capture.data(),
                                                    g_chassis_capture.size()}) &&
            g_chassis_status.init(chassis::Status::Config{{&g_wheels[0], &g_wheels[1], &g_wheels[2], &g_wheels[3]},
-                                                         {&g_steers[0], &g_steers[1], &g_steers[2], &g_steers[3]}}) &&
+                                                         {&g_steers[0], &g_steers[1], &g_steers[2], &g_steers[3]},
+                                                         &g_chassis.report()}) &&
            g_power_meter.init(power_meter::PowerMeter::Config{board::UART_METER, params::POWER_METER}) &&
            g_referee.init(params::REFEREE) &&
            g_board_link.init(board_link::ChassisNode::Config{board::UART_LINK, params::BOARD_LINK}) && g_runner.init();
