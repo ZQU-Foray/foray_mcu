@@ -22,7 +22,7 @@ foray_mcu/
 ├── src/                      框架（include 根：#include "hal/can.hpp"）
 │   ├── CMakeLists.txt        框架的全部 target：hal、hal_os、boot、utils_*、middleware_*、lib_*、driver_*（框架库带 -Wdouble-promotion）
 │   ├── README.md             迁移源 Libraries/README.md（正文为旧路径，F1 更新）
-│   ├── hal/                  硬件契约（句柄类 can、gpio、nvs、pwm、spi、uart、usb_cdc，callback.hpp、init.hpp）；os/ 为最小 OS 契约（clock、critical_section、signal）。nvs 是块设备契约（Decision-20261125-03）
+│   ├── hal/                  硬件契约（命名空间 + 自由函数 + 不透明句柄：can、gpio、nvs、pwm、spi、uart、usb_cdc；callback.hpp、init.hpp；handle_access.hpp 只给 platform 读句柄编号）；os/ 为最小 OS 契约（clock、critical_section、signal）。nvs 是块设备契约（Decision-20261125-03）
 │   ├── boot/                 boot.h：生成区唯一调用的启动入口（F2）
 │   ├── utils/                math、crc（F1 第 1 步由 lib 移入）、concurrency（spsc_queue、latest_value，F1 第 2 步）
 │   ├── middleware/           fsm（F1 第 1 步由 lib 移入）、topic（topic.hpp，F1 第 4 步）、robolink（上位机链路协议，阶段 A）
@@ -54,7 +54,7 @@ foray_mcu/
 │   │   ├── port/             hal 与 hal/os 契约的 C++ 实现（每个外设一个 .cpp）、port.hpp（外设初始化、中断通知）；nvs.cpp 用最后一个 Flash 扇区（Decision-20261125-03）；os/ 是 hal/os 的实现（TIM2、BASEPRI、任务通知槽）；UsbCdc.h 被 USB 生成桩按名字 include（Q8 方案①：生成桩归板级实现）
 │   │   └── board/            board.hpp：物理资源句柄、外设个数、能力常量（只给组合根与 port）；overlay.ld：自定义段 .axi_bss 与"镜像不进 NVS 扇区"的链接期断言（Decision-20261106-02、20261125-03）
 │   ├── mock/                 platform_mock：hal 与 hal_os 的宿主替身（mock_hal.hpp、mock_os.hpp：注入输入、检查输出、测试推进时间；mock_nvs 是 2 × 4 KB 的假 Flash 区）
-│   └── host_sim/             hal 与 hal_os 的宿主真实实现（host-sim preset）：时基、递归锁临界区、条件变量信号；hal::UsbCdc 落在 PTY 上（Decision-20261113-01）
+│   └── host_sim/             hal 与 hal_os 的宿主真实实现（host-sim preset）：时基、递归锁临界区、条件变量信号；hal::usb_cdc 落在 PTY 上（Decision-20261113-01）
 ├── legacy/                   迁移源的 README 与既有架构图（源码已在 P2、P2.5 全部搬出）
 │   ├── .docs/images/         既有架构图
 │   └── README.md

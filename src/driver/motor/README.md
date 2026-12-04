@@ -10,7 +10,7 @@
         ↕ 用协议层编解码（protocol::DjiEsc、DmEsc）
 CanBus（src/driver/can_bus）      每条总线一个：唯一的接收方，按帧 ID 分给登记的驱动
         ↕
-hal::Can
+hal::can
 ```
 
 ## 文件

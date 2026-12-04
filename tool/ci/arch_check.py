@@ -14,7 +14,8 @@ graph 检查（规则 1、2、5、6、15 与评审报告 §5.2）：
     测试到不了 port/board/生成区/assembly；只有固件可执行文件能链接 assembly；
   - 无环；port、board 与生成区必须是 OBJECT 库；必需的 target 都存在；
   - framework 模式（框架独立构建）：图里不得出现产品、板卡、RTOS 或测试，连未定义的同名库也不行。
-scan 检查（规则 1、3、4、7、8、9、10、12、13、15、16、17）：board.hpp 只给组合根与 port；契约头不出现厂商与 RTOS 名；CMake 不用 file(GLOB) 与
+scan 检查（规则 1、3、4、7、8、9、10、12、13、15、16、17、19）：board.hpp 只给组合根与 port；
+  hal/handle_access.hpp 只给 platform；契约头不出现厂商与 RTOS 名；CMake 不用 file(GLOB) 与
   全局 include_directories()；app/ 与 src/ 不用 #if 做裁剪（头文件保护与 __cplusplus 除外）；
   一级目录白名单；不用原子读改写；框架代码不引用产品的路径或 target；topic 只在 app/topics 定义、
   每个 topic 只在一处取得发布句柄、清单头只 include 标准库与 topic 机制。
@@ -381,7 +382,7 @@ ATOMIC_RMW = re.compile(
     r"|\bstd::atomic_(?:fetch_\w+|exchange\w*|compare_exchange_\w+|flag_test_and_set\w*)\s*\("
 )
 # 放行的文件 → 依据。改掉后删除对应条目（文件里已经没有时，扫描会提示）。
-# X-08 已关闭（DJI 电机驱动改用 hal::Can 时去掉了快照的手写序列锁）。
+# X-08 已关闭（DJI 电机驱动改用 CAN 契约时去掉了快照的手写序列锁）。
 ATOMIC_RMW_EXCEPTIONS: dict[str, str] = {}
 # 规则 10：RTOS 头（FreeRTOS 与 CMSIS-RTOS）在 src/、app/ 中只有任务运行器（app/common）可以 include
 RTOS_HEADER = re.compile(
@@ -433,6 +434,10 @@ BOARD_HEADER = re.compile(
     r'^\s*#\s*include\s*[<"](?:[\w/]*/)?board\.hpp[>"]', re.MULTILINE
 )
 BOARD_HEADER_ALLOWED = re.compile(r"config/assembly/|platform/\w+/\w+/(?:port|board)/")
+# 规则 19：读句柄编号的头只给 platform（port、mock、host_sim）；驱动、能力与测试只把句柄当不透明值传
+HANDLE_ACCESS_HEADER = re.compile(
+    r'^\s*#\s*include\s*"hal/handle_access\.hpp"', re.MULTILINE
+)
 # 规则 7：生成区的 #include "…" 只能指向生成区自己的头，或下面这些
 GENERATED_EXTERNAL_INCLUDES = {
     "boot/boot.h": "启动入口（规则 7）",
@@ -542,6 +547,7 @@ def check_scan() -> list[str]:
     errors += check_generated_includes()
     errors += check_rtos_includes()
     errors += check_board_includes()
+    errors += check_handle_access_includes()
     errors += check_c_linkage()
     errors += check_params()
     errors += check_link_codec()
@@ -559,7 +565,7 @@ def check_scan() -> list[str]:
                 errors.append(f"规则 15：框架文件 {path} 引用了产品：{match.group(0)}")
     print(
         "文本扫描：规则 1（board.hpp）、3、4（params.hpp 的 include）、7（include）、8、9、10、11（链路 CRC）、12、13、15、"
-        "16（C 链接位置）、17"
+        "16（C 链接位置）、17、19（句柄编号）"
     )
     return sorted(set(errors))
 
@@ -687,6 +693,22 @@ def check_board_includes() -> list[str]:
             errors.append(
                 f"规则 1：{name}:{number} include 了 board.hpp：只有组合根与本板的 port 能看到板级句柄，"
                 "驱动与能力从 Config 拿句柄"
+            )
+    return errors
+
+
+def check_handle_access_includes() -> list[str]:
+    """规则 19：只有 platform 下的实现可以 include hal/handle_access.hpp（读句柄里的编号）。"""
+    errors = []
+    for path in handwritten_sources("src", "app", "config", "test"):
+        name = path.as_posix()
+        code = strip_comments(path, path.read_text("utf-8"))
+        match = HANDLE_ACCESS_HEADER.search(code)
+        if match:
+            number = code.count("\n", 0, match.start()) + 1
+            errors.append(
+                f"规则 19：{name}:{number} include 了 hal/handle_access.hpp：只有 platform 能读句柄的编号，"
+                "驱动、能力与测试只把句柄当不透明值传"
             )
     return errors
 

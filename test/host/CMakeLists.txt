@@ -33,7 +33,7 @@ host_test(dji_protocol
 host_test(dm_protocol
     SOURCES unit/protocol/dm_esc_test.cpp
     LINK driver_protocol_dm)
-# DJI 电机：总线收发与时间经 platform_mock 的 hal::Can、hal_os 替身。
+# DJI 电机：总线收发与时间经 platform_mock 的 hal::can、hal_os 替身。
 host_test(dji_motor
     SOURCES unit/motor/dji_motor_test.cpp
     LINK driver_motor_dji platform_mock)

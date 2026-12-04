@@ -1,6 +1,6 @@
 # platform_host_sim：宿主下位机后端（I26）。
 #
-# 用宿主机顶替 DM-MC02：hal::os 是真实的时钟与线程同步，hal::UsbCdc 是 PTY 字符设备。
+# 用宿主机顶替 DM-MC02：hal::os 是真实的时钟与线程同步，hal::usb_cdc 是 PTY 字符设备。
 # 与 platform/mock 的关系：两者都实现 hal 契约，但**不能链进同一个可执行目标**（符号重复）；
 # mock 给单元测试用（可推进时间、可注入输入），host_sim 给整链联调用（真实时间、真实字节流）。
 # 只在宿主构建、且打开 -DHOST_SIM=ON 时加入；不进固件。

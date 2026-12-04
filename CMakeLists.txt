@@ -88,7 +88,7 @@ else()
     add_subdirectory(src)
     add_subdirectory(app)
     if(HOST_SIM)
-        # 宿主下位机：真实时钟 + PTY 上的 hal::UsbCdc，组装 firmware_sim。
+        # 宿主下位机：真实时钟 + PTY 上的 hal::usb_cdc，组装 firmware_sim。
         # 与 platform/mock 符号重复，二者只能选一个；这类构建不做宿主单测。
         add_subdirectory(platform/host_sim)
         # 宿主下位机：把 app/pc_link 与 platform_host_sim 组装成可执行文件，参数与 infantry_gimbal_dm_mc02 一致。

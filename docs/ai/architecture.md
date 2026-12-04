@@ -1,6 +1,6 @@
 # 架构判据与依赖规则（foray_mcu）
 
-> **版本**：v2.16（2026-12-04）。修订记录见文末附录。
+> **版本**：v2.17（2026-12-04）。修订记录见文末附录。
 > **权威来源**：[decision.md](../../decision.md) 中的 Accepted 条目，v2 起以 Decision-20261027-01 为准。[评审报告 v1.0](reviews/2026-10-25-foray_mcu-架构评审报告.md) 是历史记录，与本文件冲突的部分以本文件为准。
 > **修改流程**：新增或修改规则、例外、白名单，先在 decision.md 登记，再改本文件和对应的 CI 检查（§10）。
 
@@ -8,7 +8,7 @@
 
 - **写新代码前**：按 §2 判定位置，按 §3 的机制写，按 §5 核对依赖。
 - **评审 PR**：对照 §5 的规则表和 §7 的例外登记。违反规则又不在例外表里的改动，不合并。
-- **已定、未实施的方向**（Decision-20261204-02，按 [plan.md](../../plan.md) 阶段 G 实施）：§3.1 的硬件契约改为自由函数 + 不透明句柄（G2）；§3.2 的 OS 契约扩成完整的 OS 抽象（线程、互斥、队列、定时器，FreeRTOS 与裸机两套实现），§3.5 的任务运行器移入框架，能力仍只有 `init`/`step`、不用线程（G3）；参数与录制服务进 `src/middleware`（G4）；§3.7 的板级按厂商共用、`board.hpp` 从 `.ioc` 生成（G5）。这些步骤落地之前，本文件描述的是现状：新代码按现状写，由对应步骤统一改。进度只记在 plan.md。
+- **已定、未实施的方向**（Decision-20261204-02，按 [plan.md](../../plan.md) 阶段 G 实施）：§3.2 的 OS 契约扩成完整的 OS 抽象（线程、互斥、队列、定时器，FreeRTOS 与裸机两套实现），§3.5 的任务运行器移入框架，能力仍只有 `init`/`step`、不用线程（G3）；参数与录制服务进 `src/middleware`（G4）；§3.7 的板级按厂商共用、`board.hpp` 从 `.ioc` 生成（G5）。这些步骤落地之前，本文件描述的是现状：新代码按现状写，由对应步骤统一改。进度只记在 plan.md。
 
 ## 1. 原则与术语
 
@@ -42,7 +42,7 @@
 ```text
 foray_mcu/
 ├── src/                      框架：与产品、板都无关；零 RTOS；只靠 platform/mock 就能在宿主机构建
-│   ├── hal/                  硬件契约（C++ 句柄类）：can、spi、uart、gpio、pwm、usb_cdc，callback、init
+│   ├── hal/                  硬件契约（命名空间 + 自由函数 + 不透明句柄）：can、gpio、nvs、pwm、spi、uart、usb_cdc，callback、init、handle_access
 │   │   └── os/               OS 契约：临界区、单调时基、信号（等待/唤醒）
 │   ├── boot/                 启动入口 boot.h（extern "C"）：生成区只调它
 │   ├── utils/                无领域含义的基础件：math、crc、concurrency（SPSC 队列、最新值邮箱）
@@ -122,50 +122,65 @@ foray_mcu/
 
 ### 3.1 硬件契约 `src/hal`
 
-契约 v1 于 F2 第 5 步定稿（Decision-20261101-01）。
+契约 v1 于 F2 第 5 步定稿（Decision-20261101-01）；G2 把写法改为命名空间 + 自由函数 + 不透明句柄，函数、参数、返回值与语义不变（Decision-20261204-03）。
 
-- **写法：句柄类**。每类外设一个句柄类，成员函数由 port 实现（链接期绑定，没有虚函数，没有运行期分派），宿主测试由 `platform/mock` 实现：
+- **写法：命名空间 + 自由函数 + 不透明句柄**。每类外设一个命名空间 `hal::<外设>`，里面是句柄类型、结果枚举、POD 结构与自由函数，函数的第一个参数是句柄。函数由 port 实现（链接期绑定，没有虚函数，没有运行期分派），宿主测试由 `platform/mock` 实现：
 
   ```cpp
   // src/hal/can.hpp（节选）
-  namespace hal
+  namespace hal::can
   {
-  class Can final
+  inline constexpr std::size_t MAX_DATA_LENGTH{8U};
+  enum class SendResult : std::uint8_t { QUEUED, QUEUE_FULL, NOT_READY, BUS_OFF, INVALID_ARGUMENT, ERROR };
+  struct Frame { /* … */ };
+
+  class Bus final
   {
     public:
-      static constexpr std::size_t MAX_DATA_LENGTH{8U};
-      enum class SendResult : std::uint8_t { QUEUED, QUEUE_FULL, NOT_READY, BUS_OFF, INVALID_ARGUMENT, ERROR };
-      struct Frame { /* … */ };
-
-      constexpr explicit Can(std::uint8_t index) noexcept : index_{index} {}
-      [[nodiscard]] bool claim_receiver() const noexcept; // 每条总线一个接收方
-      [[nodiscard]] SendResult send(const Frame &frame) const noexcept;
-      [[nodiscard]] ReceiveResult receive(Frame &frame) const noexcept;
-      [[nodiscard]] bool set_receive_notification(Callback callback, void *context) const noexcept;
-      [[nodiscard]] Statistics statistics() const noexcept;
+      constexpr explicit Bus(std::uint8_t index) noexcept : index_{index} {}
 
     private:
-      std::uint8_t index_; // 只有 port 与 mock 能读
+      std::uint8_t index_; // 只有 platform 能读（hal/handle_access.hpp）
+      friend class hal::HandleAccess;
   };
+
+  [[nodiscard]] bool claim_receiver(Bus bus) noexcept; // 每条总线一个接收方
+  [[nodiscard]] SendResult send(Bus bus, const Frame &frame) noexcept;
+  [[nodiscard]] ReceiveResult receive(Bus bus, Frame &frame) noexcept;
+  [[nodiscard]] bool set_receive_notification(Bus bus, Callback callback, void *context) noexcept;
+  [[nodiscard]] Statistics statistics(Bus bus) noexcept;
   }
 
   // platform/st/dm_mc02/board/board.hpp
-  inline constexpr hal::Can CAN_1{0U};
+  inline constexpr hal::can::Bus CAN_1{0U};
 
-  // 组合根把句柄注入驱动；驱动按值保存，调用时 bus_.send(frame)
-  device::DjiMotor g_chassis_motors{board::CAN_1, device::DjiMotor::Profile::c620()};
+  // 组合根把句柄注入驱动；驱动按值保存，调用时 hal::can::send(bus_, frame)
+  device::CanBus g_can_1{board::CAN_1};
   ```
 
-- **外设**：`hal::Gpio`、`hal::Pwm`、`hal::Can`、`hal::Spi`（设备 = 总线 + 片选）、`hal::Uart`、`hal::UsbCdc`、`hal::Nvs`。`Uart` 与 `UsbCdc` 的读写接口同形（`read`、`write`、`WriteResult`），处理字节流的代码可以对两者写成同一个模板。
-- **`hal::Nvs` 是块设备**（Decision-20261125-03）：一个句柄 = 一块可整区擦除的 Flash 区，语义不隐藏物理约束——`read()` 任意偏移不阻塞，`write()` 只能写在擦除态上、按 `write_granularity()` 对齐，`erase()` 是整区、任务里调用、会停 CPU。日志式记录（`estimate::BiasStore`）建在它上面；`src/lib` 不直接依赖 `hal`，记录层的存储后端是函数指针（`BiasStore::Storage`），由能力接到 `hal::Nvs`。
-- **单例用自由函数**：全板只有一份、不需要句柄的用自由函数：`hal::init()`、`hal::os::now_us()`。与 hal/os 的规律相同：多实例的用类（`Signal`），单例的用自由函数。
-- **句柄**：只含一个私有编号（`std::uint8_t`），`constexpr explicit` 构造，可以拷贝，驱动按值存进自己的成员或 `Config`。编号由 `board.hpp` 给出，是 port 外设表的下标；驱动与能力读不到也改不了。
+- **外设与句柄**：
+
+  | 命名空间 | 句柄 | 说明 |
+  |---|---|---|
+  | `hal::gpio` | `Pin` | 输入、输出、外部中断 |
+  | `hal::pwm` | `Channel` | 频率与占空比都可以改 |
+  | `hal::can` | `Bus` | Classic CAN |
+  | `hal::spi` | `Device` | 总线 + 片选 |
+  | `hal::uart` | `Port` | 字节流 |
+  | `hal::usb_cdc` | `Port` | 虚拟串口字节流 |
+  | `hal::nvs` | `Region` | 可整区擦除的 Flash 区 |
+
+  `hal::uart` 与 `hal::usb_cdc` 的读写函数同名同参数（`read`、`write`、`WriteResult`）：处理字节流的模板不写命名空间、直接调用 `read(port, …)`，由参数类型找到对应的实现。
+- **`hal::nvs` 是块设备**（Decision-20261125-03）：一个句柄 = 一块可整区擦除的 Flash 区，语义不隐藏物理约束——`read()` 任意偏移不阻塞，`write()` 只能写在擦除态上、按 `write_granularity()` 对齐，`erase()` 是整区、任务里调用、会停 CPU。日志式记录（`estimate::BiasStore`）建在它上面；`src/lib` 不直接依赖 `hal`，记录层的存储后端是函数指针（`BiasStore::Storage`），由能力接到 `hal::nvs::Region`。
+- **单例不要句柄**：全板只有一份的函数不带句柄参数：`hal::init()`、`hal::os::now_us()`。hal/os 里的多实例对象（`Signal`）仍是类，G3 扩 OS 抽象时一起定写法。
+- **句柄**：只含一个私有编号（`std::uint8_t`），`constexpr explicit` 构造，可以拷贝，驱动按值存进自己的成员或 `Config`。编号由 `board.hpp` 给出，是 port 外设表的下标。只有 platform（port、mock、host_sim）经 `hal::HandleAccess::index()`（`src/hal/handle_access.hpp`）读编号；驱动、能力与测试读不到也改不了（规则 19）。宿主测试按编号构造句柄（`hal::can::Bus{0U}`），再按同一个编号操作 mock 的控制接口。
 - **设备不进契约**：契约头不枚举"这台车有哪些设备"。`board.hpp` 给出物理资源句柄（`board::CAN_1`、`board::SPI_IMU_GYRO`）；整车用哪个资源、接哪个设备，由组合根注入驱动。
-- **能力分级**：每个成员函数注明必选还是可选。可选能力不支持时返回 `UNSUPPORTED`（或 `false`），板级用 `board.hpp` 的 `constexpr` 常量声明（如 `board::SPI_ASYNC`）。要求可选能力的驱动给出编译期常量（`device::Bmi088::REQUIRES_SPI_ASYNC`），组合根 `static_assert`；能回退的驱动在运行期回退（WS2812 遇到 `UNSUPPORTED` 改用阻塞发送）。
-- **类型**：只用 `enum class`、POD 结构与句柄，收在类里（`hal::Can::Frame`），枚举只定义一份；不出现厂商或 RTOS 类型。时间参数用 `hal::os::Microseconds`。
+- **能力分级**：每个函数注明必选还是可选。可选能力不支持时返回 `UNSUPPORTED`（或 `false`），板级用 `board.hpp` 的 `constexpr` 常量声明（如 `board::SPI_ASYNC`）。要求可选能力的驱动给出编译期常量（`device::Bmi088::REQUIRES_SPI_ASYNC`），组合根 `static_assert`；能回退的驱动在运行期回退（WS2812 遇到 `UNSUPPORTED` 改用阻塞发送）。
+- **类型**：只用 `enum class`、POD 结构与句柄，放在外设的命名空间里（`hal::can::Frame`），枚举只定义一份；不出现厂商或 RTOS 类型。时间参数用 `hal::os::Microseconds`。
 - **回调**：`hal::Callback`（`void (*)(void *context) noexcept`，`src/hal/callback.hpp`），在框架中断里执行，只做取数据、发布 topic、`Signal::notify()`。
-- **文档**：每个成员函数注明在任务还是中断里调用、是否阻塞。
+- **文档**：每个函数注明在任务还是中断里调用、是否阻塞。
 - **初始化**：`hal::init()` 由 port 实现，组合根在 `boot_init()` 里调用；生成区不直接调用 port，只有 USB 生成桩例外（Q8 方案①，§6）。
+- **没有采用的写法**：句柄类（成员函数）、`enum class` 句柄、公开的编号结构、模板句柄 `Handle<Tag>`，理由见 Decision-20261204-03。
 
 ### 3.2 OS 契约 `src/hal/os`
 
@@ -319,7 +334,7 @@ void boot_run(void);        // 默认任务：留给 assembly 的周期工作（
 - **安全**：
   - `app/actuator` 的 `SafetyGate` 订阅 `safety.stop`：急停、或发布者超时时禁止它管的关节（`Joint::set_inhibited()`），要操作者重新确认才放开（D7）；发布者是仲裁 `command::Arbiter`（遥控的拨杆 → 运行功能，Decision-20261105-03）；
   - 关节的指令超时由驱动执行，超时按 0 力矩发。
-- **时间戳**：帧带接收时刻（`hal::Can::Frame::received_us`，Decision-20261102-04）。与本轮的 now 比较时用有符号差：时间戳可能比 now 晚一点。
+- **时间戳**：帧带接收时刻（`hal::can::Frame::received_us`，Decision-20261102-04）。与本轮的 now 比较时用有符号差：时间戳可能比 now 晚一点。
 - **性能**：1 kHz 控制环的上板对照见 `docs/ai/decisions/2026-11-02-电机控制环基准/README.md`。
 
 ### 3.9 上位机链路：RoboLink（Decision-20261103-01）
@@ -330,7 +345,7 @@ void boot_run(void);        // 默认任务：留给 assembly 的周期工作（
   - `messages`：8 条消息的载荷，按协议的"缺失/无效语义"拒收或改写；
   - `session`：握手、判活、序号、发送调度与计数。调用方喂收到的字节、取要发的帧、告诉它发没发出去。
 - **核对**：`tool/robolink/make_golden.py` 只照协议文本生成标准帧 `test/data/robolink/golden_v0_2.txt`，宿主测试逐字节对照；`tool/robolink/pc_crosscheck.cpp` 用 PC 端的编解码核对同一批标准帧。改协议先改生成器。
-- **能力 `app/pc_link`**：用 `hal::UsbCdc` 收发，`imu.attitude` → `GIMBAL_ATTITUDE`，发布收到的控制快照 `pc_link.control`。第一版只记账，不执行控制快照。
+- **能力 `app/pc_link`**：用 `hal::usb_cdc` 收发，`imu.attitude` → `GIMBAL_ATTITUDE`，发布收到的控制快照 `pc_link.control`。第一版只记账，不执行控制快照。
 
 ## 4. target 依赖图
 
@@ -396,13 +411,14 @@ EXECUTABLE  firmware_<profile>
 | 16 | C 链接只允许 §9.3 列出的几处；覆盖 HAL 弱符号的 `.cpp` 必须 include 对应 HAL 头 | `nm` 检查 `HAL_*Callback`：port 定义的回调都是强符号，没有被 C++ 改名的回调；文本扫描：`extern "C"` 只出现在 §9.3 的位置 | 已执行（回调自 F2 第 1 步，C 链接位置自 F2 第 5 步） |
 | 17 | topic 只在 `app/topics` 定义；每个 topic 一个发布者（一个固件之内，跨节点的见 `NODE_PUBLISHERS`）；消息可平凡拷贝，只用标准标量与定长数组 | `static_assert` + 初始化检查 + 文本扫描（定义位置、发布句柄只在一处取得、清单头的 include） | 已执行（F1） |
 | 18 | 能力之间只经 topic 通信：`app_<capability>` 不得依赖其他 `app_<capability>` | 依赖图（能力层只能依赖 `app_topics`，不能依赖能力层自己） | 已执行（F2 第 4 步，旧 app 归档后不再有放行） |
+| 19 | 只有 `platform`（port、mock、host_sim）可以 include `hal/handle_access.hpp` 读句柄里的编号；驱动、能力与测试只把句柄当不透明值传 | 文本扫描 | 已执行（G2，Decision-20261204-03） |
 
 ### 5.3 CI 检查
 
 | 作业 | 内容 | 变化 |
 |---|---|---|
 | `lint-python`、`lint-c`、`lint-naming` | ruff/black；clang-format 18.1.8；clang-tidy 18.1.8 命名 | F1 起命名检查加上 framework 的编译数据库 |
-| `lint-arch` | `arch_check.py scan` | F1 已加入规则 13、17；F2 加入规则 1（`board.hpp`）、4、7、10、16（C 链接位置） |
+| `lint-arch` | `arch_check.py scan` | F1 已加入规则 13、17；F2 加入规则 1（`board.hpp`）、4、7、10、16（C 链接位置）；G2 加入规则 19 |
 | `host-tests` | host-tests preset 的 ctest；宿主依赖图 | 不变 |
 | `framework` | 只取出框架文件（`git archive`），在副本里：framework preset 构建 + `graph --mode framework`；framework-m0plus 构建 + `atomics` | F1 新增（Decision-20261031-06）；X-17 关闭后 M0+ 编译全部框架（Decision-20261101-02） |
 | `firmware` | arm-debug、arm-release 构建；固件依赖图；HAL 回调符号检查（`arch_check.py callbacks`）；段大小报告（`symbols.py report`，写入作业摘要） | F2 第 1 步：与 P1 存档的符号对照退役，加入回调检查与段大小报告（Decision-20261031-08） |
@@ -419,11 +435,11 @@ EXECUTABLE  firmware_<profile>
 ## 6. 生成区与 vendor 治理
 
 - `platform/<厂商>/<board>/cubemx/` 只放生成物。手写内容只允许出现在 USER CODE 区，且只能是对 `boot_*` 的调用，以及 USB 生成桩对本板 port 的 `UsbCdcPort_*` 的调用。
-- **USB 生成桩归板级实现**（Q8 方案①，Decision-20261103-04）：`usb_device.c`、`usbd_cdc_if.c` 是本板 USB CDC 的一部分，USER CODE 区调用 port 私有的 `UsbCdcPort_*`（`port/UsbCdc.h`，C 接口，`port/usb_cdc.cpp` 实现）；能力只经 `hal::UsbCdc` 契约收发。CDC 类的回调表必须在 `USBD_Start` 之前登记，生成代码里总要有一处调用进 port，所以这不是待删的过渡接缝。这些行登记在 decision.md，由 CI 文本扫描检查。
+- **USB 生成桩归板级实现**（Q8 方案①，Decision-20261103-04）：`usb_device.c`、`usbd_cdc_if.c` 是本板 USB CDC 的一部分，USER CODE 区调用 port 私有的 `UsbCdcPort_*`（`port/UsbCdc.h`，C 接口，`port/usb_cdc.cpp` 实现）；能力只经 `hal::usb_cdc` 契约收发。CDC 类的回调表必须在 `USBD_Start` 之前登记，生成代码里总要有一处调用进 port，所以这不是待删的过渡接缝。这些行登记在 decision.md，由 CI 文本扫描检查。
 - 生成区的其他变更只能通过重新生成，并先在 decision.md 登记。
 - 再生成可复现：CI 用 sha256 清单校验；有装 CubeMX 的 runner 时再加 regenerate-diff。
 - 板级 CMake 的再生成防护保留：USB OTG HS 内部 DMA 必须开启；USB port 必须含 PA11/PA12 复用配置。
-- 链接脚本：生成的 `.ld` 不改，自定义段放 `platform/<厂商>/<board>/board/overlay.ld`，作为第二个 `-T` 追加（Q9，Decision-20261106-02）；不用 `INSERT`（`INSERT` 会把它之前的全部链接脚本语句搬到目标段之后：overlay 排在生成脚本后面时，连生成脚本带 `.dma_buffer` 一起被搬走，目标段反而找不到；overlay 提前又因 `RAM_D1` 先引用后声明而告警），追加的 `SECTIONS` 按内存区域放置。现在只有 `st/dm_mc02` 一个 overlay：`.axi_bss`（大块静态缓冲，不给 DMA 用，`NOLOAD`、启动时不清零），自带 `ASSERT` 防止压到中断栈；另有一条 `ASSERT` 保证程序镜像（`_sidata + SIZEOF(.data)`）不越过 `0x080E0000`——最后一个 Flash 扇区留给 `hal::Nvs`（Decision-20261125-03）。
+- 链接脚本：生成的 `.ld` 不改，自定义段放 `platform/<厂商>/<board>/board/overlay.ld`，作为第二个 `-T` 追加（Q9，Decision-20261106-02）；不用 `INSERT`（`INSERT` 会把它之前的全部链接脚本语句搬到目标段之后：overlay 排在生成脚本后面时，连生成脚本带 `.dma_buffer` 一起被搬走，目标段反而找不到；overlay 提前又因 `RAM_D1` 先引用后声明而告警），追加的 `SECTIONS` 按内存区域放置。现在只有 `st/dm_mc02` 一个 overlay：`.axi_bss`（大块静态缓冲，不给 DMA 用，`NOLOAD`、启动时不清零），自带 `ASSERT` 防止压到中断栈；另有一条 `ASSERT` 保证程序镜像（`_sidata + SIZEOF(.data)`）不越过 `0x080E0000`——最后一个 Flash 扇区留给 `hal::nvs`（Decision-20261125-03）。
 - vendor 生成头：`src/third_party/foray_interfaces/` 固定版本并记录 sha256，CI 校验，不手改（预留：RoboLink 没有生成器，见规则 11）。
 - 层级声明：`.foray-layer` 为 `layer: MCU`、`depends_on_layers: [X2]`，对 X2（`foray_interfaces`）只消费 vendor 的生成头。
 
@@ -520,5 +536,6 @@ EXECUTABLE  firmware_<profile>
 
 ## 附录 修订记录
 
+- v2.17（2026-12-04）：G2 落地，§3.1 改为命名空间 + 自由函数 + 不透明句柄，§5.2 加规则 19（Decision-20261204-03）。
 - v2.16（2026-12-04）：§0 去掉"现阶段"，改为列出已定、未实施的方向（Decision-20261204-02）；修订记录从文首移到这里。
 - v2.15（2026-11-05）。v2.0 见 Decision-20261027-01；v2.1 随 F1 第 1 步更新 utils、middleware、lib 的归类：math 进 utils，fsm 进 middleware（Decision-20261027-02）；v2.2 随 F1 第 2 步加入 utils 的并发原语 `concurrency`（Decision-20261029-01），§3.4 补充 seqlock 的读写竞态（Decision-20261029-02，待定）；v2.3 随 F1 第 3 步定稿 §3.2 的 OS 契约：1 µs 时基、`Signal` 的语义、临界区只屏蔽框架中断（Decision-20261031-01～03）；v2.4 随 F1 第 4 步定稿 §3.4 的 topic：发布时用临界区包住写入（Decision-20261029-02），接口、等待槽与清单约定（Decision-20261031-05）；v2.5 随 F1 的 CI 加入框架独立构建与 Cortex-M0+ 原子检查，规则 13、17 的文本扫描生效，新增例外 X-17（Decision-20261031-06）；v2.6 随 F2 第 1 步把固件的符号对照换成段大小报告，规则 16 的 HAL 回调符号检查生效（Decision-20261031-08）；v2.7 随 F2 第 4 步换上启动入口 `boot_*` 与 `hal::init()`，规则 7 的 include 检查生效，`boot` 在依赖图里单独成层，X-09 关闭（Decision-20261031-11）；v2.8 随 F2 第 4 步定下 §3.5 的任务运行器写法，加入第一个 topic 与 bringup 能力，`topics` 在依赖图里单独成层（Decision-20261031-12）；v2.9 随 F2 第 4 步归档旧能力代码（tag `archive/pre-rebuild`），X-04、X-10 关闭，规则 10、18 生效，`app/` 加入宿主构建（Decision-20261031-13）；v2.10 随 F2 第 5 步与 F3 定稿 §3.1 的 hal 契约 v1（句柄类）、`board.hpp`、C++ port 与 mock，删除 `hal/detail` 与 PortKit，X-07、X-08、X-14、X-17 关闭，规则 1（`board.hpp`）、4、14、16（C 链接位置）的检查生效；§3.5 加入 topic 触发的超时与能力 `Config` 的两部分（Decision-20261101-01～03）；v2.11 板级目录改为"厂商 / 板"两级：`platform/st/dm_mc02`（Decision-20261101-04）。v2.12 电机改为关节 `Joint` + 每条总线的 `CanBus` + 品牌驱动，型号做成数据，§3.8；`hal::Can::Frame` 带接收时刻；新增能力目录 `app/actuator`（Decision-20261102-03、-04）。v2.13 上位机链路用 RoboLink v0.2：编解码在 `src/middleware/robolink` 一处手写、用独立生成的标准帧核对，规则 11 改写并生效；链路能力目录 `app/pc_link`（Decision-20261103-01）。v2.14 USB 生成桩调用 port 的 C 接口按 Q8 方案①归入板级实现，X-01 关闭；X-02（`--wrap`）改为长期例外（Decision-20261103-04）。v2.15 加入操作输入与仲裁：统一的操作输入类型、`app/command`（功能映射与安全，`safety.stop` 的发布者）、`command.gimbal` 与 `gimbal.state`，白名单加 `command`（Decision-20261105-03）。v2 按负责人的骨架重写：迁移方式从"改造迁移源"改为"按新骨架重建，迁移源只作参考与零件来源"。v1.0–v1.4（P0–P2.5）见 git 历史与 decision.md。
