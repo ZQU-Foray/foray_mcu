@@ -2,7 +2,9 @@
 
 > 记录 fork patch、换版本、**破坏性接口变更**、架构取舍。
 > 格式见 `foray_docs/repository_structure.md` §7.2。
-> 状态约定：`Accepted` = 已生效；`Proposed` = 待评审/未生效；`Superseded` = 被新决策替代。
+> 状态约定：`Accepted` = 已生效；`Proposed` = 待评审/未生效；`Superseded` = 被新决策替代；`Rejected` = 负责人否决。
+> 什么时候登记（Decision-20261204-02 第 7 条）：只记影响架构的决策——分层与依赖规则、契约与接口、生成区、工具链与 HAL/RTOS 版本、产品线划分、负责人定的方向；缺陷修复、参数取值、上板记录写在提交信息、plan.md 与 `docs/ai/decisions/` 的记录里。
+> 不必通读本文件：用标题行（`## Decision-…`）找相关条目。
 
 ---
 
@@ -599,7 +601,7 @@
 ## Decision-20261027-01（按负责人骨架重建：架构 v2，Accepted）
 
 - **Date**：2026-10-27
-- **Status**：Accepted（负责人 2026-10-27 逐条答复 15 个骨架问题）。其中第 4 点"topic 清单放在 `app/topics`"与"不支持多发布者"是负责人提出疑问后 AI 给出的建议，随架构 v2 一并待负责人审阅确认。
+- **Status**：Accepted（负责人 2026-10-27 逐条答复 15 个骨架问题）。其中第 4 点"topic 清单放在 `app/topics`"与"不支持多发布者"是负责人提出疑问后 AI 给出的建议，随架构 v2 一并待负责人审阅确认（负责人 2026-12-04 已确认，Decision-20261204-02 第 10 条）。第 8 点（线程归组合根、任务运行器在 `app/common`）于 2026-12-04 被 Decision-20261204-02 第 2 条取代：调度器与 OS 抽象进框架；第 5 点的硬件契约回到"自由函数 + 不透明句柄"（Decision-20261204-02 第 3 条）
 - **Source**：负责人对 P2.5 结果的意见："我以为你的迁移是以原工程为参考，以我的想法为骨架然后重新构建，但是你现在的现状是充满了对原项目的妥协和新架构的适配"。负责人最初的提案见评审报告 §3.1。
 - **修订**：Decision-20261025-01 第 6 点的迁移方式（P3a–P5）及其 Reason 中的"重新切片而不是重写"；评审报告 §5.7 的"topic 第一版不引入"；评审报告中 platform 的厂商/芯片/板三级布局；Decision-20261026-10 第 2 点的 PortKit 拆分时机。其余 Accepted 条目不变。
 
@@ -1304,7 +1306,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 ## Decision-20261031-12（任务运行器、bringup 能力与 profile，第一个 topic，Accepted）
 
 - **Date**：2026-10-31
-- **Status**：Accepted（F2 第 4 步的第二部分；负责人选定 AI 推荐的三点：step 用函数指针、任务栈静态分配、公开 `TopicBase::add_waiter()`）
+- **Status**：Accepted（F2 第 4 步的第二部分；负责人选定 AI 推荐的三点：step 用函数指针、任务栈静态分配、公开 `TopicBase::add_waiter()`）。任务运行器于 2026-12-04 按 Decision-20261204-02 第 2 条移入框架（阶段 G3）
 - **Source**：架构 v2 §3.4、§3.5、§3.6；plan.md F2 第 4 步；Decision-20261031-05 第 9 点、`app/topics/README.md`"待第一个 topic 加入时处理"
 
 **Context**：
@@ -1428,7 +1430,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 ## Decision-20261101-01（hal 契约 v1 用句柄类写法；F2 第 5 步按外设纵向推进，Accepted）
 
 - **Date**：2026-11-01
-- **Status**：Accepted（负责人 2026-11-01："全部按照你认为的最优的方式就行，我想象中的架构就是文档那样"，由 AI 按建议推进，负责人事后学习、审阅）。2026-11-01 已上板验证（`docs/ai/decisions/2026-11-01-F2-外设上板验证/README.md`）
+- **Status**：Accepted（负责人 2026-11-01："全部按照你认为的最优的方式就行，我想象中的架构就是文档那样"，由 AI 按建议推进，负责人事后学习、审阅）。2026-11-01 已上板验证（`docs/ai/decisions/2026-11-01-F2-外设上板验证/README.md`）。"句柄类"写法于 2026-12-04 被 Decision-20261204-02 第 3 条取代：硬件契约改回自由函数 + 不透明句柄（阶段 G2）
 - **Source**：待登记中的"F2 第 5 步（外设）怎么做"与"hal 契约的写法与谁来写"；Decision-20261031-07 第 5 步；Decision-20261031-12 第 7 点（中断里发布的验收）
 - **修订**：架构 §3.1 的示意写法（命名空间 + 自由函数）；Decision-20261027-01 第 5 点"自由函数 + 不透明句柄"中的"自由函数"改为"句柄类的成员函数"。不透明句柄、链接期绑定、没有虚函数不变。**这是对负责人骨架答复的一处偏离**，理由见 Reason，负责人可以改回甲。
 
@@ -2092,10 +2094,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261105-01（云台能力：IMU 闭环串级、力矩模式、READY 后才出力、两轴同进同出；电源输出移到 actuator；遥控最小版发布 safety.stop，Proposed）
+## Decision-20261105-01（云台能力：IMU 闭环串级、力矩模式、READY 后才出力、两轴同进同出；电源输出移到 actuator；遥控最小版发布 safety.stop，Accepted）
 
 - **Date**：2026-11-05
-- **Status**：**Proposed**（设计登记；第 5 步的宿主测试与构建已通过，第 6 步上板调参后补结果、改 Accepted）
+- **Status**：**Accepted**（负责人 2026-12-04 认可设计，见 Decision-20261204-02 第 9 条；附修改：实车有小 yaw、小 pitch 后换 LQR + ESO，云台扩到大 yaw + 小 yaw + 小 pitch）。原记录：设计登记；第 5 步的宿主测试与构建已通过，第 6 步上板调参后补结果、改 Accepted
 - **Source**：负责人要求做两台 DM-J4310 的 yaw / pitch 双轴云台（按 IMU 稳住指向、跟踪上位机目标），并借机把框架从头走一遍；步骤与判据见工作笔记（`notes/`，不入库）。IMU 能力与链路见 Decision-20261103-01，安全门见 Decision-20261102-03
 - **影响范围**：新增能力 `app/gimbal`、`app/remote`，新 profile `infantry_dm_mc02` 与组合根；`PowerOutputs` 从 `app/bringup` 移到 `app/actuator`；`utils/math` 新增 `wrap_pi()`；`config/CMakeLists.txt` 的 profile 增加 `DRIVERS` 列表；阶段 A 的能力重建顺序
 
@@ -2190,10 +2192,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261105-03（操作输入与仲裁：遥控器为中心，仲裁集中管安全与功能，云台加手动模式与 `gimbal.state`，Proposed）
+## Decision-20261105-03（操作输入与仲裁：遥控器为中心，仲裁集中管安全与功能，云台加手动模式与 `gimbal.state`，Accepted）
 
 - **Date**：2026-11-05
-- **Status**：**Proposed**（设计登记；代码与宿主测试随后落地，上板验收后改 Accepted）
+- **Status**：**Accepted**（负责人 2026-12-04 认可设计，见 Decision-20261204-02 第 9 条）。原记录：设计登记；代码与宿主测试随后落地，上板验收后改 Accepted
 - **Source**：负责人的要求"机器人的功能开不开由遥控器决定；第一个功能是自瞄：大范围移动靠操作手，按住开火时自瞄才接管，手感接近游戏里的辅助瞄准"；工作笔记（`notes/`，不入库）。本条取代 Decision-20261105-01 第 10 条里"遥控临时发布 `safety.stop`"那部分
 - **影响范围**：新增能力 `app/command` 与 topic `operator_input`、`remote.input`、`command.gimbal`、`gimbal.state`；`app/remote` 的输出从 `safety.stop` 改成 `remote.input`；`app/gimbal` 改订 `command.gimbal`、加手动模式、发布 `gimbal.state`；组合根的任务表与参数；`arch_check.py` 与架构 §5.4 的白名单加 `command`
 
@@ -2261,10 +2263,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261106-01（控制律框架：线性 ESO、状态反馈、离线设计与辨识工具，Proposed）
+## Decision-20261106-01（控制律框架：线性 ESO、状态反馈、离线设计与辨识工具，Accepted）
 
 - **Date**：2026-11-06
-- **Status**：**Proposed**（设计登记；**第一部分（第 0–6 步，不上板）已于 2026-11-06 落地并通过宿主验证**；上板录到数据、第二部分的 LQR + ESO 验收后改 Accepted）
+- **Status**：**Accepted**（负责人 2026-12-04 认可设计，见 Decision-20261204-02 第 9 条）。原记录：设计登记；**第一部分（第 0–6 步，不上板）已于 2026-11-06 落地并通过宿主验证**；上板录到数据、第二部分的 LQR + ESO 验收后改 Accepted
 - **Source**：负责人的工作笔记（`notes/LQR与ESO框架指引.md`，不入库，对照 `dev` 的 `5202f1b`）；负责人的要求"做一套通用的控制律零件：线性 ESO、状态反馈，以及电脑上的设计工具和辨识工具"
 - **影响范围**：新增 `src/lib/estimate/eso.{hpp,cpp}`（删 `extended_state_observer.hpp`）、`src/lib/control/state_feedback.hpp`、`tool/control/`；`app/gimbal` 加录制与在线调参通道、`AxisLoop` 的约定加两条；链接脚本 overlay（另见 Decision-20261106-02）；Release 调试信息（另见 Decision-20261106-03）；`params.hpp` 的第二部分参数
 
@@ -2745,10 +2747,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261126-02（控制快照追加角加速度前馈，Proposed）
+## Decision-20261126-02（控制快照追加角加速度前馈，Accepted）
 
 - **Date**：2026-11-26
-- **Status**：**Proposed**（协议改动待 `foray_interfaces` 合入；本仓实现与宿主验证见下，PC 端待同步）
+- **Status**：**Accepted**（负责人 2026-12-04 认可设计，见 Decision-20261204-02 第 9 条）。原记录：协议改动待 `foray_interfaces` 合入；本仓实现与宿主验证见下，PC 端待同步
 - **影响范围**：`foray_interfaces` 的 `protocol/robolink.md`（§3.1、§4.7、§6）；本仓 `tool/robolink/make_golden.py`、`test/data/robolink/`、`src/middleware/robolink`、`topics::pc_link`、`topics::command`、`app/pc_link`、`app/command`、`app/gimbal`、`tool/robolink/link_probe.py`；不改生成区
 
 **Context**：
@@ -2799,10 +2801,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261126-03（电机台架：M3508 / GM6020 的驱动与控制验证，Proposed）
+## Decision-20261126-03（电机台架：M3508 / GM6020 的驱动与控制验证，Rejected）
 
 - **Date**：2026-11-26
-- **Status**：**Proposed**（代码与宿主测试完成；上板验证待做）
+- **Status**：**Rejected**（负责人 2026-12-04 否决保留台架：`app/motor_bench` 与它的宿主测试删除，见 Decision-20261204-02 第 9 条；台架上得到的方向、整定值与力矩上限仍然有效）。原记录：代码与宿主测试完成；上板验证待做
 - **影响范围**：新增 `app/motor_bench`、`config/profiles/infantry_chassis_dm_mc02/`、`config/assembly/infantry_chassis_dm_mc02.cpp`、`test/host/unit/motor_bench/`、[台架记录](docs/ai/decisions/2026-11-26-电机台架/README.md)；`tool/ci/arch_check.py` 的 app 目录白名单加 `motor_bench`，电机边界检查清单加 `motor_bench.hpp`；不改 `platform`、不改现有 profile
 
 **Context**：
@@ -2848,10 +2850,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261126-04（产品线收敛：云台/底盘两个节点 profile，退役 feature profile，Proposed）
+## Decision-20261126-04（产品线收敛：云台/底盘两个节点 profile，退役 feature profile，Accepted）
 
 - **Date**：2026-11-26
-- **Status**：**Proposed**（结构、构建与宿主验证完成；两节点上板待做）
+- **Status**：**Accepted**（负责人 2026-12-04 认可设计，见 Decision-20261204-02 第 9 条）。原记录：结构、构建与宿主验证完成；两节点上板待做
 - **影响范围**：`config/profiles` 与 `config/assembly` 的改名/删除；`.github/workflows/ci.yml` 的 firmware 与 naming 作业；`docs/`、`tool/` 与五件套里的 profile 名；不改能力代码、不改 `platform`、不改 CAN/电机驱动
 
 **Context**：
@@ -2897,10 +2899,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261127-01（M3508 268:17 手册参数与力矩上限，Proposed）
+## Decision-20261127-01（M3508 268:17 手册参数与力矩上限，Accepted）
 
 - **Date**：2026-11-27
-- **Status**：**Proposed**（代码、构建、宿主测试与上板烧录完成；个体抽检与底盘机械限幅待做）
+- **Status**：**Accepted**（负责人 2026-12-04 认可设计，见 Decision-20261204-02 第 9 条）。原记录：代码、构建、宿主测试与上板烧录完成；个体抽检与底盘机械限幅待做
 - **影响范围**：`config/profiles/infantry_chassis_dm_mc02/params.hpp` 的限幅与注释；`src/driver/motor/dji/{dji_motor,dji_models}.hpp` 的注释；不改接口、不改 CAN/驱动逻辑
 
 **Context**：
@@ -2957,10 +2959,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261128-01（底盘电机组：4+4 组合根与逐关节手动模式，Proposed）
+## Decision-20261128-01（底盘电机组：4+4 组合根与逐关节手动模式，Accepted）
 
 - **Date**：2026-11-28
-- **Status**：**Proposed**（代码、宿主测试与固件构建完成；上板接线/方向/零位待验证）
+- **Status**：**Accepted**（负责人 2026-12-04 认可设计，见 Decision-20261204-02 第 9 条）。原记录：代码、宿主测试与固件构建完成；上板接线/方向/零位待验证
 - **影响范围**：新增 `app/chassis`、重写 `infantry_chassis_dm_mc02` 的组合根与参数；`app/motor_bench` 从该 profile 退役（代码保留）；不改框架与 HAL
 
 **Context**：
@@ -3007,10 +3009,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261128-02（舵轮运动学：逆解/正解与舵角策略，Proposed）
+## Decision-20261128-02（舵轮运动学：逆解/正解与舵角策略，Accepted）
 
 - **Date**：2026-11-28
-- **Status**：**Proposed**（算法与宿主测试完成；几何参数与上板验证待做）
+- **Status**：**Accepted**（负责人 2026-12-04 认可设计，见 Decision-20261204-02 第 9 条）。原记录：算法与宿主测试完成；几何参数与上板验证待做
 - **影响范围**：新增 `src/lib/kinematics/swerve.{hpp,cpp}` 与宿主测试 `swerve`；不改现有的 `kinematics::Kinematics`
 
 **Context**：
@@ -3056,10 +3058,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261128-03（底盘功率钳位接口与速度环抗饱和，Proposed）
+## Decision-20261128-03（底盘功率钳位接口与速度环抗饱和，Accepted）
 
 - **Date**：2026-11-28
-- **Status**：**Proposed**（接口、抗饱和与宿主测试完成；电流计与功率模型待接）
+- **Status**：**Accepted**（负责人 2026-12-04 认可设计，见 Decision-20261204-02 第 9 条）。原记录：接口、抗饱和与宿主测试完成；电流计与功率模型待接
 - **影响范围**：`app/chassis` 增加 `Limit` 块、动态力矩上限与速度环积分回退；不改接口之外的代码
 
 **Context**：
@@ -3104,10 +3106,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261128-04（电流计分电板接入：UART 帧层与 power.measurement，Proposed）
+## Decision-20261128-04（电流计分电板接入：UART 帧层与 power.measurement，Accepted）
 
 - **Date**：2026-11-28
-- **Status**：**Proposed**（帧层、能力、topic、宿主测试与固件构建完成；分电板改 V+I+P、通道映射与功率策略待定）
+- **Status**：**Accepted**（负责人 2026-12-04 认可设计，见 Decision-20261204-02 第 9 条）。原记录：帧层、能力、topic、宿主测试与固件构建完成；分电板改 V+I+P、通道映射与功率策略待定
 - **影响范围**：新增 `src/driver/protocol/power_meter`、`app/power_meter`、`topics/power.hpp`；USART1 在 board/port 暴露；底盘 profile 增加 `power_meter` 能力与任务
 
 **Context**：
@@ -3224,10 +3226,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261202-01（底盘整车控制路线：速度闭环 → 辨识 → 力控与功率 → MPC（车体合力输入），Proposed）
+## Decision-20261202-01（底盘整车控制路线：速度闭环 → 辨识 → 力控与功率 → MPC（车体合力输入），Accepted）
 
 - **Date**：2026-12-02
-- **Status**：**Proposed**（负责人 2026-12-02 同意按推荐推进；各步实施并验证后补记，全部完成后改 Accepted）
+- **Status**：**Accepted**（负责人 2026-12-04 认可设计，见 Decision-20261204-02 第 9 条）。原记录：负责人 2026-12-02 同意按推荐推进；各步实施并验证后补记，全部完成后改 Accepted
 - **影响范围**：本条只登记路线，不改代码。后续涉及 `app/chassis`（整车模式、状态机、力控、MPC 组合）、`src/lib/kinematics`（力分配）、`src/lib/control`（MPC 求解器）、`tool/control`（车体模型、辨识、MPC 仿真）、`infantry_chassis_dm_mc02` 的 profile 与组合根（安全门、IMU、录制）；`Chassis::Limit` 的接口变更在 S4 前另行登记
 - **设计说明**：[docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/README.md)（含 MPC 方案的介绍与对比）
 
@@ -3403,10 +3405,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261203-03（底盘指令 topic 与仲裁的底盘输入：`command.chassis`、`chassis.state`，Proposed）
+## Decision-20261203-03（底盘指令 topic 与仲裁的底盘输入：`command.chassis`、`chassis.state`，Accepted）
 
 - **Date**：2026-12-03
-- **Status**：**Proposed**（负责人 2026-12-03 让 AI 直接写 L3a；字段与仲裁的做法待负责人审阅，摇杆满量程、小陀螺转速与 SPIN/FREE 的绑定上车（S2）再定）
+- **Status**：**Accepted**（负责人 2026-12-04 认可设计，见 Decision-20261204-02 第 9 条）。原记录：负责人 2026-12-03 让 AI 直接写 L3a；字段与仲裁的做法待负责人审阅，摇杆满量程、小陀螺转速与 SPIN/FREE 的绑定上车（S2）再定
 - **影响范围**：`app/topics`（新增 `command.chassis` 与 `chassis.state`，`gimbal.state` 加 yaw 关节角速度与有效位）；`app/command` 的 `Arbiter`（`Function` 加 `SPIN`、`FREE`，`FUNCTION_COUNT` 3 → 5；`Parameters` 在 `manual` 之后加 `chassis`——**破坏性接口变更**，按位置初始化的 profile 要跟着改）；`app/gimbal` 填两个新字段；云台节点的 profile。板间协议 v1 不变。
 - **设计说明**：Decision-20261202-02 第 5 条；[L2 协议说明](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L2-协议说明.md) §3.1、§3.2
 
@@ -3455,10 +3457,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261203-04（板间链路 L3：两端接 topic、底盘节点加安全门，Proposed）
+## Decision-20261203-04（板间链路 L3：两端接 topic、底盘节点加安全门，Accepted）
 
 - **Date**：2026-12-03
-- **Status**：**Proposed**（负责人 2026-12-03 让 AI 开始 L3；台架验收已做，见实现与验证；设计待负责人审阅）
+- **Status**：**Accepted**（负责人 2026-12-04 认可设计，见 Decision-20261204-02 第 9 条）。原记录：负责人 2026-12-03 让 AI 开始 L3；台架验收已做，见实现与验证；设计待负责人审阅
 - **影响范围**：`app/board_link` 加 `GimbalNode`、`ChassisNode`（接 topic 的两端，内部各用 L2 的 `GimbalEnd`、`ChassisEnd`）；`app/chassis` 加 `Status`（发布 `chassis.state`）；两个节点的 profile、组合根与任务表；**底盘节点加 `SafetyGate`，管 8 个关节**；`tool/debug/board_link_probe.py`。协议 v1 与 L2 的类不变。
 - **设计说明**：Decision-20261202-02 第 4、5 条，[L2 协议说明](docs/ai/decisions/2026-12-02-底盘整车控制与板间链路/L2-协议说明.md) §3、§4
 
@@ -3539,10 +3541,10 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
-## Decision-20261204-01（S2 宿主部分：底盘整车速度模式与状态机、录制、`chassis.state` 带阶段与实测速度、底盘节点加 IMU，Proposed）
+## Decision-20261204-01（S2 宿主部分：底盘整车速度模式与状态机、录制、`chassis.state` 带阶段与实测速度、底盘节点加 IMU，Accepted）
 
 - **Date**：2026-12-04
-- **Status**：**Proposed**（负责人 2026-12-03 同意按 AI 推荐的顺序做 S1、S2：S2 的宿主部分先做，标定值用占位；S1 等车装好再做；S2 上板放在 S1 之后。代码由负责人照 AI 的指引写，AI 验收。下面第 2–9 条是指引里 AI 替负责人定的取舍，负责人照着实现了，没有提出修改。S2 上板验证后改 Accepted）
+- **Status**：**Accepted**（负责人 2026-12-04 认可设计，见 Decision-20261204-02 第 9 条）。原记录：负责人 2026-12-03 同意按 AI 推荐的顺序做 S1、S2：S2 的宿主部分先做，标定值用占位；S1 等车装好再做；S2 上板放在 S1 之后。代码由负责人照 AI 的指引写，AI 验收。下面第 2–9 条是指引里 AI 替负责人定的取舍，负责人照着实现了，没有提出修改。S2 上板验证后改 Accepted
 - **影响范围**：
   - `app/chassis`：新增 `Drive`；`Chassis` 加整车模式、录制与轮速里程计；`Status::Config` 加底盘报告的指针。
   - **破坏性接口变更**：`Chassis::Parameters` 末尾加 `drive`、`vehicle`，按位置初始化的 profile 已跟着改；`Chassis::Report` 加 `phase`、`odometry`、`vehicle`，字段顺序变了。
@@ -3679,6 +3681,104 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - 停住云台时，`reason` 在最后一条指令之后 26.6–33.0 ms 之间变成指令超时，安全门约 49.7 ms 锁住；恢复后要 arm 变化才放开。
 
 **回退**：回退这 5 个提交。底盘回到 L3 的逐关节手动模式，`chassis.state` 回到固定 DISABLED。
+
+---
+
+## Decision-20261204-02（负责人方向对齐：通用中间件定位、OS 抽象与调度器进框架、硬件契约改回自由函数、参数服务、按厂商的板级适配、底盘构型族、流程减负；15 条 Proposed 的裁决，Accepted）
+
+- **Date**：2026-12-04
+- **Status**：**Accepted**（负责人 2026-12-04 逐项填写方向对齐确认表，共两轮）。第 2–6 条是已定的方向，按 plan.md 阶段 G 实施；每一步开始前登记接口细节
+- **影响范围**：
+  - 本次只改文档：
+    - 本条与 15 条 Proposed 的状态；
+    - plan.md 改写（旧内容存档到 `docs/ai/archive/`）；
+    - AGENTS.md、tree.md、README.md、`docs/ai/architecture.md` §0、`docs/ai/README.md` 去掉进度描述。
+  - 之后的代码改动见第 2–6、9 条。
+- **证据**：[方向对齐记录](docs/ai/decisions/2026-12-04-负责人方向对齐/README.md)（问题、负责人的答案、AI 的评估）
+
+**Context**：
+
+- 2026-10-27 起的重建大部分由 AI 按负责人的骨架答复与授权推进（"全部按照你认为的最优的方式就行"，见 Decision-20261101-01），负责人参与很少；到 12-04 有 15 条 Proposed 决策没有审过。
+- 负责人的目标是一套类似 XRobot 的电控中间件：换芯片时尽量不改上层业务与组件，业务好迭代维护，新人和 AI 都容易上手。
+- 12-04 AI 做了工程评估，把需要负责人确认的设计整理成确认表：
+  - 第一轮：骨架答复 15 条、AI 替负责人定的设计 10 条、15 条 Proposed、9 个方向问题、6 个开放问题；
+  - 第二轮：负责人第一轮拿不准的项，由 AI 解释后归成 6 题再答。
+
+**Decision**：
+
+1. **框架定位**（Q9）：`src/`、`platform/`、`cmake/` 做成通用电控中间件，与产品同仓开发，给其他项目复用。拆仓仍等第一个外部项目（阶段 E 不变）。
+2. **OS 抽象与调度器进框架**（第一部分第 8 条修改、第 9 条、A-06 修改、Q1 选 C、R5 选否）：
+   - 框架提供完整的 OS 契约：线程、互斥、信号、队列、定时器，加上现有的时基与临界区；FreeRTOS 与裸机各一份实现。
+   - 任务运行器从 `app/common` 移进框架，任务表的写法不变。
+   - **能力仍只有 `init`/`step`、零 RTOS，不自己建线程。** OS 契约只给框架内部（调度器、中间件服务）和登记过的模块用；CI 禁止能力使用线程、互斥、队列契约。
+   - 裸机上由框架的主循环按任务表调度。
+   - 取代 Decision-20261027-01 第 8 点的"线程归组合根、运行器在 `app/common`"。第 9 点"用 FreeRTOS 原生 API、不经 CMSIS-RTOS2"保留，只是原生 API 的位置从任务层移到框架的 FreeRTOS 实现。
+3. **硬件契约改回"自由函数 + 不透明句柄"**（第一部分第 5 条、A-01、Q2、R1）：
+   - 例如 `hal::can::send(board::CAN_1, frame)`，这是负责人 10-27 的原始答复。
+   - 句柄仍然不透明，驱动拿不到内部编号；链接期绑定、没有虚函数，这两点不变。
+   - 同一块板上不会用两种实现驱动同一类外设，所以不做虚接口。
+   - 取代 Decision-20261101-01 的"句柄类"写法。新的 OS 契约也按这种写法写。
+4. **参数**（第一部分第 11 条、Q7、A-07、R2、R3）：
+   - (a) `params.hpp` 改成具名字段写法：constexpr 函数里逐个字段赋值，不再按位置初始化。
+   - (b) 之后做中间件的参数与录制服务：
+     - 按名字登记参数，建在 `hal::Nvs` 上存 Flash，经通信口读写；
+     - 不接调试器也能调参，调好的参数掉电保存；
+     - 各能力里的调参（`Tuning`）与录制（`Capture`）结构由它取代；
+     - EmberProbe 留给台架用。
+   - 通信口用 RoboLink 还是调试串口，到实施前再定。
+   - 能力的 Config 仍分"依赖 + Parameters"两部分。
+5. **板级适配按厂商共用**（Q5 选 C、A-08、R4）：
+   - `platform/st/` 下放通用的 STM32 外设实现，每块板只给映射表；`board.hpp` 与映射表从 CubeMX 的 `.ioc` 生成。
+   - 以下机制不变：`board.hpp` 只给组合根与 port 看；可选的硬件能力用编译期常量声明。
+   - 用 F407 C 板验收，要求 `app/` 零改动。
+6. **底盘按构型族**（Q4、R6、P-06）：
+   - 对外统一用 `command.chassis` / `chassis.state`。
+   - 轮式（舵轮、全向、麦轮）一个能力，运动学作为策略；腿式（并联腿、连杆腿）另一个能力。
+   - 算法放 `src/lib` 共用：轮式与腿部运动学、VMC、LQR。安全门、功率预算、参数服务放在能力之外。
+   - 现在的 4 轮 + 4 舵是轮式族的第一个成员。第二种轮式底盘出现时再抽通用能力；腿式等立项再做。
+7. **流程减负**（Q8 选 B）：
+   - 决策只记影响架构的：分层与依赖规则、契约与接口、生成区、工具链与 HAL/RTOS 版本、产品线划分、负责人定的方向。
+   - 缺陷修复、参数取值、上板记录写在提交信息、plan.md 和 `docs/ai/decisions/` 下的记录里。
+   - 状态与进度只写在 plan.md，其他文档不写"现阶段"。plan.md 只留当前和后续的阶段，已完成的部分存档。
+   - 新增能力的脚手架脚本放在阶段 G 里做。
+8. **顺序**（负责人 2026-12-04）：
+   - 实车还要两周以上，现有功能没有车推进不了，所以**先做框架优化**，即 plan.md 阶段 G：G1 清理 → G2 硬件契约改写法 → G3 OS 抽象与调度器 → G4 参数与录制服务 → G5 按厂商的板级适配。
+   - 车到后先上车（S1、S2 与两节点联调），框架工作让路。
+   - 阶段 G 每一步合入 `dev` 之前，都要在两块板上做台架回归，保证 `dev` 随时能上车。
+9. **15 条 Proposed 决策的裁决**：
+   - **改为 Accepted（14 条）**：Decision-20261105-01、-20261105-03、-20261106-01、-20261126-02、-20261126-04、-20261127-01、-20261128-01、-20261128-02、-20261128-03、-20261128-04、-20261202-01、-20261203-03、-20261203-04、-20261204-01。
+     - 负责人认可的是设计；各条里写的上板验证照旧待做。
+     - Decision-20261105-01 附一条修改：实车有了小 yaw、小 pitch 之后换 LQR + ESO，云台扩到大 yaw + 小 yaw + 小 pitch。
+   - **改为 Rejected（1 条）**：Decision-20261126-03（电机台架）。
+     - 负责人在 Decision-20261128-01 已认可台架从固件退役、由底盘的逐关节手动模式接管；本条否决把 `app/motor_bench` 留作宿主回归，代码与测试删除。
+     - 台架上得到的结论仍然有效：方向、整定值、力矩上限（Decision-20261127-01）。
+10. **其余设计不变**（负责人认可）：
+    - 能力与组织：按能力划分；Config 注入；profile = 兵种 × 角色 × 板，步兵分云台、底盘两个节点。
+    - topic 机制：最新值、单发布者、64 字节、4 个等待槽，清单在 `app/topics`。
+    - 目录与启动：厂商 / 板两级目录；utils 与 middleware 的归类；生成区只调 `boot_*`。
+    - 推进顺序与验收：先框架后能力；F407 在 DM-MC02 之后；验收方式不变。
+    - 电机与链路：电机架构（Joint、CanBus、D2/D3、D7 安全门）；RoboLink 一处编解码；`hal::Nvs`。
+    - topic 的 64 字节上限需要时再定（控制快照已用到 60 字节）。
+
+**Reason**：
+
+- 评估的结论：分层、契约与 CI 检查是扎实的，值得原地优化。与"XRobot 类似物"的差距在四处：OS 抽象、按厂商的板级适配、中间件服务（参数、录制），以及能力的通用性。
+- 第 2 条的"能力不自己建线程"，是"完整的 OS 抽象"与"兼容裸机"能同时成立的前提：裸机上没有真正的线程。
+- 第 3 条：两种写法的能力与性能相同，选自由函数有两点理由：
+  - 它与 STM32 HAL 的调用习惯一致，新成员更熟悉；
+  - 它是负责人原来的答复。
+  - 代价是一次机械改写：约 100 个文件，其中一半是测试，不改行为。
+- 第 8 条：阶段 G 的各步都不依赖实车；每步都做台架回归，车到时 `dev` 可以直接上车。
+
+**Alternatives / Rejected**：
+
+- **推倒重写，或改用 XRobot/LibXR**：业务与验证记录都要重来，还会失去现有的静态检查与测试；否决（评估）。
+- **能力自己建线程**（XRobot 模块的写法）：裸机上做不到；否决（R5）。
+- **硬件契约改成虚接口**：同一块板不会有两种实现；否决（R1）。
+- **一个"通用底盘 + 运动学策略"能力装下全部构型**：腿式的平衡、腿长控制、起立与跳跃状态机装不下；否决（R6）。
+- **先上车，再改框架**：车两周以后才到；负责人改为先做框架（第 8 条）。
+
+**回退**：本条只改文档，回退本提交即可。之后各步的代码改动，按各自的提交回退。
 
 ---
 

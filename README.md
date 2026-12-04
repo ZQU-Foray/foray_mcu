@@ -37,8 +37,8 @@ cmake --preset framework   && cmake --build --preset framework     # 框架独�
 ```
 
 - 固件构建唯一的开关是 `-DPROFILE=<名称>`（preset 中为 `bringup_dm_mc02`，框架验证 × DM-MC02；a2cfd16 基线固件 `baseline` 只能从 tag `archive/pre-rebuild` 构建）；板卡由 profile 声明，工具链在 `cmake/toolchains/`。本机路径（工具链、Windows 上的宿主编译器）写在 `CMakeUserPresets.json`，不入库。
-- 兵种 profile 在阶段 A（能力重建）建立：`cmake -S . -B build/<目录> --toolchain cmake/toolchains/<工具链>.cmake -DPROFILE=<名称>`。
-- 两个产品节点：云台 `infantry_gimbal_dm_mc02`（IMU + 链路 + 遥控 + 仲裁 + 云台）与底盘 `infantry_chassis_dm_mc02`（电机台架 + 裁判系统）。例如云台：`cmake --preset arm-release -B build/arm-release-gimbal -DPROFILE=infantry_gimbal_dm_mc02`，再 `cmake --build build/arm-release-gimbal`；底盘把 `gimbal` 换成 `chassis`。PC 端探测脚本 `tool/robolink/link_probe.py`，见 [tool/robolink/README.md](tool/robolink/README.md)。
+- 不用 preset 时：`cmake -S . -B build/<目录> --toolchain cmake/toolchains/<工具链>.cmake -DPROFILE=<名称>`。
+- 两个产品节点：云台 `infantry_gimbal_dm_mc02`（IMU + 链路 + 遥控 + 仲裁 + 云台）与底盘 `infantry_chassis_dm_mc02`（4 轮 + 4 舵底盘、IMU、裁判系统、电流计、板间链路）。例如云台：`cmake --preset arm-release -B build/arm-release-gimbal -DPROFILE=infantry_gimbal_dm_mc02`，再 `cmake --build build/arm-release-gimbal`；底盘把 `gimbal` 换成 `chassis`。PC 端探测脚本 `tool/robolink/link_probe.py`，见 [tool/robolink/README.md](tool/robolink/README.md)。
 
 ## 4. 依赖
 

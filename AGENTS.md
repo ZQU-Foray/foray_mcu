@@ -1,12 +1,24 @@
 # AI 协作规范（foray_mcu）
 
 > 本文件与 [README.md](README.md)、[plan.md](plan.md)、[tree.md](tree.md)、[decision.md](decision.md) 构成仓库五件套。
-> 任何自动化代理或子代理在修改本仓之前，必须先读这五个文件，以及 [docs/ai/architecture.md](docs/ai/architecture.md)（架构 v2，分层、机制与依赖规则的唯一人读入口）。
+> 任何自动化代理或子代理在修改本仓之前，必须先读 README.md、本文件、plan.md、tree.md 与 [docs/ai/architecture.md](docs/ai/architecture.md)（架构 v2，分层、机制与依赖规则的唯一人读入口）；decision.md 不必通读，用标题行（`## Decision-…`）找与改动相关的条目。
 
 ## 0. 当前阶段
 
-本仓 **P0（基线与资产恢复）、P0.5（格式与命名统一）、P1（构建骨架）、P2（机械搬迁）、P2.5（混合文件拆分搬迁）已于 2026-10-26 验收。2026-10-27 起按负责人的骨架重建（Decision-20261027-01，架构 v2）：迁移源只作参考与零件来源，不为保持旧结构妥协；先建框架（F1–F4），负责人验收框架后再重建能力。F1 各项已完成、待验收；F2 第 1–5 步与 F3 的代码已完成（hal 契约 v1 为句柄类，Decision-20261101-01～03），2026-11-01 已上板验证（`docs/ai/decisions/2026-11-01-F2-外设上板验证/README.md`），待验收；F4 的示范与指南（`docs/ai/guide/框架使用指南.md`）已交付。2026-11-03 负责人指示开始阶段 A 的上位机链路（RoboLink v0.2、IMU 能力、链路能力，Decision-20261103-01），并确认 F1–F4 验收通过；第一版链路已上板联调通过**。评审报告 `docs/ai/reviews/2026-10-25-foray_mcu-架构评审报告.md` v1.0 是历史记录，与架构 v2 冲突处以 v2 为准。
-迁移源 ControllerCode `a2cfd16` 的历史已导入（基线 tag `baseline/a2cfd16`）；根工程（`CMakeLists.txt`、`CMakePresets.json`）已按目标结构建立 target，源码已全部搬到 `src/`、`app/`、`config/`、`platform/`（P2、P2.5），`legacy/` 只剩迁移源 README 与架构图；新代码的 include 写成相对层根目录的路径（`"hal/can.hpp"`、`"tasks/imu_task.hpp"`），文件名 snake_case、C++ 头用 `.hpp`（Decision-20261026-08）；宿主测试由根工程的 host-tests preset 引入（见 `test/host/README.md`）。target、函数、变量名一律不加项目前缀（Decision-20261026-06）；`src/lib` 的子目录与命名空间同名，不加 `alg_` 前缀（Decision-20261026-09）。**按 [plan.md](plan.md) 的阶段顺序推进，不跨阶段混做。**
+进度与当前阶段只记在 [plan.md](plan.md)。
+
+2026-12-04 负责人完成方向对齐（Decision-20261204-02）：
+- 框架（`src/`、`platform/`、`cmake/`）定位为通用电控中间件。
+- 先做阶段 G（框架优化），车到后上车优先。阶段 G 包括：
+  - 硬件契约改回自由函数 + 不透明句柄；
+  - OS 抽象与调度器进框架；
+  - 参数与录制服务；
+  - 按厂商的板级适配。
+- 这些方向已定、还没实施：新代码先按现有写法写，由阶段 G 的对应步骤统一改。
+
+评审报告 `docs/ai/reviews/2026-10-25-foray_mcu-架构评审报告.md` v1.0 是历史记录，与架构 v2 冲突处以 v2 为准。
+
+迁移源 ControllerCode 的历史已导入（基线 tag `baseline/a2cfd16`），`legacy/` 只剩迁移源 README 与架构图。新代码的 include 写成相对层根目录的路径（`"hal/can.hpp"`、`"tasks/imu_task.hpp"`），文件名 snake_case、C++ 头用 `.hpp`（Decision-20261026-08）；宿主测试由根工程的 host-tests preset 引入（见 `test/host/README.md`）。target、函数、变量名一律不加项目前缀（Decision-20261026-06）；`src/lib` 的子目录与命名空间同名，不加 `alg_` 前缀（Decision-20261026-09）。**按 [plan.md](plan.md) 的阶段顺序推进，不跨阶段混做。**
 
 ## 1. 语言与格式
 
@@ -23,13 +35,13 @@
 - `platform/**/cubemx/**`、`*.ioc`、`.mxproject`、startup 文件与链接脚本属于 **CubeMX 生成区**：只能通过重新生成修改，**禁止手工编辑**；唯一的例外是 USER CODE 区里对 `boot_*` 的调用（改动行登记在 decision.md，Decision-20261027-01；现行的改动行见 Decision-20261031-11）；自定义段用 `platform/.../board/overlay.ld` 以第二个 `-T` 追加（Q9），不改生成 `.ld`；生成前后必须可复现（CI regenerate-diff 或生成清单校验）。
 - `legacy/` 是迁移源的原样副本：只允许按 plan.md 的阶段做机械操作（搬出、改名、格式化），**禁止在 `legacy/` 里开发新功能或修 bug**；新代码从 P1 起按目标结构编写。
 - **链路协议只在一处编解码**：上下位机链路用 RoboLink v0.2（`foray_interfaces` 的 `protocol/robolink.md`）。组帧、链路 CRC 与消息编解码只在 `src/middleware/robolink`，由 `tool/robolink/make_golden.py` 独立生成的标准帧逐字节核对，改协议先改生成器；其他代码不得自己组帧（规则 11，Decision-20261103-01，取代"只用生成的 `lower_link.hpp`"）。
-- 禁止引入反向/跨层依赖：`app → platform 实现`、`src → platform/app/config`、任何层 → 厂商 HAL/RTOS 头。**例外**：`src/hal` 契约头本身不得出现 HAL/RTOS 类型；`platform` 实现 `src/hal` 时可以使用厂商头。硬件契约是句柄类（`hal::Can` 等，Decision-20261101-01），板级句柄在 `platform/<厂商>/<板>/board/board.hpp`（如 `platform/st/dm_mc02`，Decision-20261101-04），只有组合根与本板的 port 能 include 它；驱动在构造时接收句柄。规则以评审报告 §5 与 [docs/ai/architecture.md](docs/ai/architecture.md) 为准；后者是分层判据、16 条依赖规则与例外登记表的人读入口（v1，Decision-20261026-02）。
+- 禁止引入反向/跨层依赖：`app → platform 实现`、`src → platform/app/config`、任何层 → 厂商 HAL/RTOS 头。**例外**：`src/hal` 契约头本身不得出现 HAL/RTOS 类型；`platform` 实现 `src/hal` 时可以使用厂商头。硬件契约现在是句柄类（`hal::Can` 等，Decision-20261101-01），阶段 G2 改为自由函数 + 不透明句柄（Decision-20261204-02 第 3 条）；板级句柄在 `platform/<厂商>/<板>/board/board.hpp`（如 `platform/st/dm_mc02`，Decision-20261101-04），只有组合根与本板的 port 能 include 它；驱动在构造时接收句柄。规则以评审报告 §5 与 [docs/ai/architecture.md](docs/ai/architecture.md) 为准；后者是分层判据、16 条依赖规则与例外登记表的人读入口（v1，Decision-20261026-02）。
 - 禁止 `file(GLOB)` 收集业务源码；禁止全局 `include_directories()`；禁止把仓库根加入 include 路径。
 - CMake 文件按层组织：一层的全部 target 写在该层的一个 `CMakeLists.txt` 里（根、`src/`、`app/`、`config/`、每块板、`platform/mock`、`test/host`），不在子目录里各放一个；需要拆分时先在 [decision.md](decision.md) 登记（Decision-20261026-07）。
 - 禁止在 `app/` 与 `src/` 代码中用 `#if` 兵种/能力宏做裁剪（能力用 target/装配表达；`#if` 只允许出现在生成头与 platform 适配层）。
 - 框架（`src/`、`platform/`、`cmake/`）不得引用产品（`app/`、`config/`）的路径或 target；`src/` 零 RTOS，需要临界区或时间时只经 `src/hal/os` 最小契约。
 - 框架代码不直接使用 `std::atomic` 的 `fetch_*` / `exchange` / `compare_exchange_*`（Cortex-M0+ 不支持无锁实现），改用 `src/utils` 并发原语。
-- 能力之间只经 topic 通信：topic 只在 `app/topics` 定义，每个 topic 一个发布者，消息可平凡拷贝（架构 v2 §3.4）；能力零 RTOS，只提供 `init`/`step`，线程由组合根的任务表决定。
+- 能力之间只经 topic 通信：topic 只在 `app/topics` 定义，每个 topic 一个发布者，消息可平凡拷贝（架构 v2 §3.4）；能力零 RTOS，只提供 `init`/`step`，不自己建线程，线程由任务表决定（阶段 G3 起任务运行器与 OS 抽象在框架里，能力仍不用线程、互斥、队列；Decision-20261204-02 第 2 条）。
 - 框架代码开启 `-Wdouble-promotion`；只有 IMU 姿态解算中有意使用 double 的文件可豁免，新增豁免需在 [decision.md](decision.md) 登记（Decision-20261025-03）。
 - port 与 board 用 OBJECT 库，不用 STATIC（HAL 弱符号回调可能被链接器静默丢弃）。
 - 破坏性接口变更、换 HAL/RTOS 版本、生成区变更，必须先在 [decision.md](decision.md) 登记，再改代码。
@@ -39,7 +51,12 @@
 - 先读后改：读相关源码、当前阶段计划与最近决策记录，再动手。
 - 分支：功能分支从 `dev` 切出，PR 合到 `dev`；`main` 只放里程碑快照，阶段验收后由 `dev` 合入（组织规范 §6.1，Decision-20261026-01）。负责人暂缓 PR 期间，每步一个功能分支，验证通过后由 Lead 快进合入 `dev` 并推送，随即删除该分支；功能分支不推送、不长期叠放（Decision-20261103-05）。
 - 小步提交：**一个 PR 只做一类变更**；"目录搬迁"与"行为修改"不得混在同一个 PR。
-- 修改架构、接口、构建或目录 → 同步更新 [plan.md](plan.md)、[tree.md](tree.md)、[decision.md](decision.md) 及相关 `docs/`。
+- 决策只记影响架构的：分层与依赖规则、契约与接口、生成区、工具链与 HAL/RTOS 版本、产品线划分、负责人定的方向。缺陷修复、参数取值、上板记录写在提交信息、plan.md 与 `docs/ai/decisions/` 的记录里（Decision-20261204-02 第 7 条）。
+- 文档各管一件事：
+  - 进度只写 plan.md；
+  - 目录变了改 tree.md；
+  - 规则或机制变了改 architecture.md；
+  - 其他文档不写"现阶段"。
 - 每个阶段必须 **可构建、可验证、可回滚**；验收标准以 [plan.md](plan.md) 为准。
 - 不得在没有构建/测试证据时声称"已完成"；没有宿主测试的阶段，必须给出人工验证记录（测点、固件、日志/存档）。
 
