@@ -156,7 +156,9 @@ struct Rig
         return bus_wheels.init() && bus_steers.init() && driver_wheels.init() && driver_steers.init() &&
                chassis.init(Chassis::Config{{&joints[0], &joints[1], &joints[2], &joints[3]},
                                             {&joints[4], &joints[5], &joints[6], &joints[7]},
-                                            parameters()});
+                                            parameters(),
+                                            capture_buffer.data(),
+                                            capture_buffer.size()});
     }
 
     void feedback_wheel(std::size_t index, std::uint16_t angle, std::int16_t rpm)
@@ -222,6 +224,7 @@ struct Rig
     device::CanBus bus_wheels{hal::Can{BUS_WHEELS}};
     device::CanBus bus_steers{hal::Can{BUS_STEERS}};
     std::array<Joint, JOINT_COUNT> joints{};
+    std::array<Chassis::CaptureSample, 16> capture_buffer{};
     DjiMotor driver_wheels;
     DjiMotor driver_steers;
     Chassis chassis;
@@ -517,6 +520,67 @@ void test_antiwindup()
     assert(released > 0.45F && released < 0.55F);
 }
 
+void test_capture()
+{
+    reset();
+    Rig rig;
+    assert(rig.start());
+    rig.feedback_all();
+    rig.cycle();
+
+    std::array<std::uint32_t, JOINT_COUNT> modes{};
+    std::array<float, JOINT_COUNT> targets{};
+    modes.fill(static_cast<std::uint32_t>(Chassis::Mode::TORQUE));
+    modes[0] = static_cast<std::uint32_t>(Chassis::Mode::SPEED);
+    targets[0] = 5.0F;
+    rig.command(1U, modes, targets);
+
+    // 请求的那一拍就录第一条，每 2 拍一条
+    rig.chassis.request_capture(10U, 2U);
+    rig.cycle();
+    const float first_output = rig.chassis.report().axes[0].output_newton_meter;
+    for (int cycle = 0; cycle < 24; ++cycle)
+    {
+        rig.cycle();
+    }
+
+    const Chassis::Capture &capture = rig.chassis.capture();
+    assert(capture.count == 10U && capture.target == 10U && capture.every == 2U && capture.sequence == 1U);
+    for (std::size_t index = 0U; index < capture.count; ++index)
+    {
+        assert(rig.capture_buffer[index].phase == static_cast<std::uint32_t>(Chassis::Phase::MANUAL));
+        if (index > 0U)
+        {
+            assert(rig.capture_buffer[index].time_us - rig.capture_buffer[index - 1U].time_us == 2U * 1000U);
+        }
+    }
+    assert(near(rig.capture_buffer[0].target[0], 5.0F));
+    assert(near(rig.capture_buffer[0].output[0], first_output));
+
+    // 容量钳位、decimation 0 按 1
+    rig.chassis.request_capture(100U, 0U);
+    rig.cycle();
+    assert(capture.target == 16U && capture.every == 1U && capture.count == 1U && capture.sequence == 2U);
+
+    // 录到一半再请求：从头开始
+    for (int cycle = 0; cycle < 5; ++cycle)
+    {
+        rig.cycle();
+    }
+    assert(capture.count == 6U);
+    rig.chassis.request_capture(4U, 1U);
+    rig.cycle();
+    assert(capture.sequence == 3U && capture.count == 1U && capture.target == 4U);
+
+    // 没有存储：请求无效
+    Chassis bare;
+    assert(bare.init(Chassis::Config{{&rig.joints[0], &rig.joints[1], &rig.joints[2], &rig.joints[3]},
+                                     {&rig.joints[4], &rig.joints[5], &rig.joints[6], &rig.joints[7]},
+                                     parameters()}));
+    bare.request_capture(10U, 1U);
+    assert(bare.capture().sequence == 0U && bare.capture().request == 0U);
+}
+
 void test_disable()
 {
     reset();
@@ -557,5 +621,6 @@ int main()
     test_limit_invalid();
     test_antiwindup();
     test_disable();
+    test_capture();
     return 0;
 }

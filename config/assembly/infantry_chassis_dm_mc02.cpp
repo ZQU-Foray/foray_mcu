@@ -80,6 +80,10 @@ device::DjiMotor g_dji_can_2{g_can_2, steer_motors()};
 constexpr std::array POWER_RAILS{board::POWER_24V_0, board::POWER_24V_1, board::POWER_5V};
 actuator::PowerOutputs g_power_outputs;
 chassis::Chassis g_chassis;
+// 底盘录制的存储：151 552 B，放 AXI SRAM（DTCM 放不下）；启动时不清零，底盘只读自己写过的部分
+constexpr std::size_t CHASSIS_CAPTURE_CAPACITY{1024U};
+__attribute__((section(".axi_bss"))) std::array<chassis::Chassis::CaptureSample, CHASSIS_CAPTURE_CAPACITY>
+    g_chassis_capture;
 chassis::Status g_chassis_status;
 referee::Referee g_referee{board::UART_10};
 
@@ -166,7 +170,9 @@ bool boot_init(void)
                actuator::SafetyGate::Config{CHASSIS_JOINTS.data(), CHASSIS_JOINTS.size(), params::SAFETY}) &&
            g_chassis.init(chassis::Chassis::Config{{&g_wheels[0], &g_wheels[1], &g_wheels[2], &g_wheels[3]},
                                                    {&g_steers[0], &g_steers[1], &g_steers[2], &g_steers[3]},
-                                                   params::CHASSIS}) &&
+                                                   params::CHASSIS,
+                                                   g_chassis_capture.data(),
+                                                   g_chassis_capture.size()}) &&
            g_chassis_status.init(chassis::Status::Config{{&g_wheels[0], &g_wheels[1], &g_wheels[2], &g_wheels[3]},
                                                          {&g_steers[0], &g_steers[1], &g_steers[2], &g_steers[3]}}) &&
            g_power_meter.init(power_meter::PowerMeter::Config{board::UART_METER, params::POWER_METER}) &&

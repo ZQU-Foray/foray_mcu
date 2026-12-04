@@ -48,6 +48,41 @@ class Chassis final
         POSITION = 2U
     };
 
+    /** 底盘这一拍处于什么阶段。前三个取值与 topics::chassis::Phase 相同。 */
+    enum class Phase : std::uint32_t
+    {
+        DISABLED = 0U, // 不出力
+        ALIGN = 1U,    // 舵在对位，轮力矩 0
+        RUN = 2U,
+        MANUAL = 3U // 逐关节手动（调试器写 command_），整车模式让路
+    };
+
+    /** 一拍的录制，全是 32 位，导出成 CSV 给电脑上的工具。 */
+    struct CaptureSample
+    {
+        hal::os::Microseconds time_us; // 这一拍的时刻
+        std::uint32_t phase;           // Phase 的数值
+        float vx;                      // 这一拍交给逆解的车体系速度（手动、DISABLED 时为 0）
+        float vy;
+        float wz;
+        std::array<float, JOINT_COUNT> target;   // 同 report_.axes[i].target
+        std::array<float, JOINT_COUNT> position; // 关节位置原值（舵是连续角，工具自己回绕）
+        std::array<float, JOINT_COUNT> velocity;
+        std::array<float, JOINT_COUNT> output; // 这一拍下发的力矩
+    };
+    static_assert(sizeof(CaptureSample) == 148U, "录制的一条必须是 37 个 32 位量");
+
+    /** 录制的状态：调试器先写 decimation，再把 request 写成要录的条数。 */
+    struct Capture
+    {
+        volatile std::uint32_t request{0U};    // 调试器写；开始录时清零
+        volatile std::uint32_t decimation{0U}; // 每几拍录一条；0 按 1
+        std::uint32_t count{0U};               // 这一次已录的条数
+        std::uint32_t target{0U};              // 这一次要录的条数（不超过容量）
+        std::uint32_t every{0U};               // 这一次实际的间隔（开始时锁存）
+        std::uint32_t sequence{0U};            // 每开始一次加 1
+    };
+
     /** 这个关节为什么在输出 0（或为什么在开环）。 */
     enum class AxisStatus : std::uint32_t
     {
@@ -129,6 +164,7 @@ class Chassis final
 
     struct Report
     {
+        Phase phase{Phase::DISABLED};
         std::uint32_t applied_sequence{0U}; // 最近一条被接受的指令
         std::uint32_t rejected_count{0U};
         float torque_limit_newton_meter{0.0F};      // 这一拍生效的每关节力矩上限
@@ -140,6 +176,8 @@ class Chassis final
         std::array<device::Joint *, WHEEL_COUNT> wheels{};
         std::array<device::Joint *, STEER_COUNT> steers{};
         Parameters parameters{};
+        CaptureSample *capture_buffer{nullptr}; // 录制缓冲；nullptr 或容量 0 表示不录
+        std::size_t capture_capacity{0U};       // 缓冲能放多少条
     };
 
     [[nodiscard]] bool init(const Config &config) noexcept;
@@ -155,6 +193,14 @@ class Chassis final
 
     /** 测试/功率模块用：设置每关节的力矩上限（调试器走 limit_ + sequence）。 */
     [[nodiscard]] bool request_limit(float torque_limit_newton_meter) noexcept;
+
+    /** 请求录 count 条、每 decimation 拍一条（给测试用；板上是调试器直接写 capture()）。没有存储时无效。 */
+    void request_capture(std::uint32_t count, std::uint32_t decimation) noexcept;
+
+    [[nodiscard]] const Capture &capture() const noexcept
+    {
+        return capture_;
+    }
 
     [[nodiscard]] const Limit &limit() const noexcept
     {
@@ -192,6 +238,7 @@ class Chassis final
     [[nodiscard]] bool apply_tuning() noexcept;
     [[nodiscard]] bool apply_limit() noexcept;
     void disable_joints() noexcept;
+    void record(hal::os::Microseconds now) noexcept;
     [[nodiscard]] float axis_output(std::size_t index, Mode mode, float target, float dt) noexcept;
 
     std::array<device::Joint *, WHEEL_COUNT> wheels_{};
@@ -208,6 +255,10 @@ class Chassis final
     std::array<AxisState, JOINT_COUNT> axes_{};
     std::array<std::uint32_t, JOINT_COUNT> applied_mode_{};
     std::uint32_t applied_sequence_{0U};
+    Capture capture_{};
+    CaptureSample *capture_buffer_{nullptr};
+    std::size_t capture_capacity_{0U};
+    std::uint32_t capture_skip_{0U}; // 还要空过几拍才录下一条
     bool enabled_{false};
     bool initialized_{false};
     hal::os::Microseconds last_step_us_{0U};

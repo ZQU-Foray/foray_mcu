@@ -59,6 +59,10 @@ bool Chassis::init(const Config &config) noexcept
     axes_ = {};
     applied_sequence_ = 0U;
     applied_mode_ = {};
+    capture_ = Capture{};
+    capture_buffer_ = config.capture_buffer;
+    capture_capacity_ = config.capture_buffer != nullptr ? config.capture_capacity : 0U;
+    capture_skip_ = 0U;
     enabled_ = false;
     last_step_us_ = 0U;
     initialized_ = true;
@@ -116,6 +120,7 @@ void Chassis::step(const hal::os::Microseconds now) noexcept
         }
     }
     enabled_ = enabled;
+    report_.phase = enabled ? Phase::MANUAL : Phase::DISABLED;
     if (!enabled)
     {
         disable_joints();
@@ -172,11 +177,19 @@ void Chassis::step(const hal::os::Microseconds now) noexcept
             axis.status = AxisStatus::OUTPUT_FAILED;
         }
     }
+    record(now);
 }
 
 void Chassis::request_command(const Command &command) noexcept
 {
     command_ = command;
+}
+
+void Chassis::request_capture(const std::uint32_t count, const std::uint32_t decimation) noexcept
+{
+    // 没有存储时请求无效：免得调试器写了一个不会生效的数
+    capture_.decimation = decimation;
+    capture_.request = capture_capacity_ != 0U ? count : 0U;
 }
 
 bool Chassis::request_tuning(const Parameters &parameters) noexcept
@@ -324,6 +337,56 @@ bool Chassis::apply_limit() noexcept
     }
     torque_limit_newton_meter_ = value;
     return true;
+}
+
+void Chassis::record(const hal::os::Microseconds now) noexcept
+{
+    if (capture_buffer_ == nullptr || capture_capacity_ == 0U)
+    {
+        return;
+    }
+    // request 只读一次：开始录时自己清零，调试器再写就是下一段
+    const std::uint32_t requested = capture_.request;
+    if (requested != 0U)
+    {
+        // 开始新的一段：target 不超过容量；录到一半来了新请求就重新开始
+        const std::uint32_t capacity = capture_capacity_ < static_cast<std::size_t>(0xFFFFFFFFU)
+                                           ? static_cast<std::uint32_t>(capture_capacity_)
+                                           : 0xFFFFFFFFU;
+        const std::uint32_t decimation = capture_.decimation;
+        capture_.target = requested < capacity ? requested : capacity;
+        capture_.count = 0U;
+        capture_.every = decimation > 1U ? decimation : 1U;
+        capture_skip_ = 0U;
+        ++capture_.sequence;
+        capture_.request = 0U;
+    }
+    if (capture_.count >= capture_.target)
+    {
+        return;
+    }
+    if (capture_skip_ > 0U)
+    {
+        --capture_skip_;
+        return;
+    }
+    capture_skip_ = capture_.every - 1U;
+
+    CaptureSample &sample = capture_buffer_[capture_.count];
+    sample.time_us = now;
+    sample.phase = static_cast<std::uint32_t>(report_.phase);
+    // 第 1 步还没有整车模式：交给逆解的速度记 0
+    sample.vx = 0.0F;
+    sample.vy = 0.0F;
+    sample.wz = 0.0F;
+    for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
+    {
+        sample.target[index] = report_.axes[index].target;
+        sample.position[index] = report_.axes[index].position_rad;
+        sample.velocity[index] = report_.axes[index].velocity_rad_per_second;
+        sample.output[index] = report_.axes[index].output_newton_meter;
+    }
+    ++capture_.count;
 }
 
 void Chassis::disable_joints() noexcept
