@@ -259,28 +259,16 @@ void Chassis::vehicle_step(const hal::os::Microseconds now, const float dt) noex
         return;
     }
 
-    if (phase_ == Phase::DISABLED)
+    // 要从 DISABLED 进 ALIGN：斜坡清零，舵参考用实测角初始化，之后一律用上一拍的目标
+    const bool entering = phase_ == Phase::DISABLED;
+    if (entering)
     {
-        if (!device::enable_all(joints_.data(), JOINT_COUNT))
-        {
-            stop(DisableReason::ENABLE_FAILED);
-            return;
-        }
-        for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
-        {
-            speed_pid_[index].reset();
-            position_pid_[index].reset();
-        }
         drive_.reset();
-        // 进 ALIGN 时用实测角初始化舵参考，之后一律用上一拍的目标
         for (std::size_t index = 0U; index < STEER_COUNT; ++index)
         {
             steer_reference_[index] = math::wrap_pi(steers_[index]->state().position_rad);
         }
         steer_reference_valid_ = false;
-        phase_ = Phase::ALIGN;
-        align_start_us_ = now;
-        ++vehicle_.enable_count;
     }
 
     Drive::Input input{};
@@ -295,11 +283,29 @@ void Chassis::vehicle_step(const hal::os::Microseconds now, const float dt) noex
     input.age_us = age > 0 ? static_cast<hal::os::Microseconds>(age) : 0U;
 
     Drive::Output output{};
-    if (!drive_.update(input, steer_reference_, phase_ == Phase::ALIGN, dt, output))
+    // 先换算、后使能：指令换算不了时，关节不会每拍被使能一下又撤销
+    if (!drive_.update(input, steer_reference_, entering || phase_ == Phase::ALIGN, dt, output))
     {
         ++vehicle_.drive_failures;
         stop(DisableReason::DRIVE_FAILED);
         return;
+    }
+
+    if (entering)
+    {
+        if (!device::enable_all(joints_.data(), JOINT_COUNT))
+        {
+            stop(DisableReason::ENABLE_FAILED);
+            return;
+        }
+        for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
+        {
+            speed_pid_[index].reset();
+            position_pid_[index].reset();
+        }
+        phase_ = Phase::ALIGN;
+        align_start_us_ = now;
+        ++vehicle_.enable_count;
     }
 
     std::array<float, STEER_COUNT> steer_target{};
@@ -455,6 +461,12 @@ void Chassis::stop(const DisableReason reason) noexcept
     drive_.reset();
     steer_reference_valid_ = false;
     vehicle_.reason = reason;
+    // 不出力时，报告里不留上一拍的整车量
+    vehicle_.yaw_joint_rad = 0.0F;
+    vehicle_.target = kinematics::ChassisVelocity{};
+    vehicle_.command = kinematics::ChassisVelocity{};
+    vehicle_.steer_error_rad = {};
+    vehicle_.wheel_rad_per_second = {};
     capture_vx_ = 0.0F;
     capture_vy_ = 0.0F;
     capture_wz_ = 0.0F;

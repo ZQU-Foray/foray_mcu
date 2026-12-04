@@ -575,10 +575,51 @@ void scenario_timeout()
     require(rig.reason() == Chassis::DisableReason::COMMAND_TIMEOUT, "原因该是 COMMAND_TIMEOUT");
     require(rig.stop_reason() == Chassis::DisableReason::COMMAND_TIMEOUT, "停下来的原因该保留");
     require(no_joint_requested(rig), "停之后不该有任何出力请求");
+    const Chassis::VehicleReport &stopped = rig.chassis.report().vehicle;
+    require(stopped.target.vx == 0.0F && stopped.command.vx == 0.0F, "停下后报告里不该留着上一拍的目标与指令");
+    for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
+    {
+        require(stopped.wheel_rad_per_second[index] == 0.0F && stopped.steer_error_rad[index] == 0.0F,
+                "停下后报告里不该留着上一拍的轮速与舵误差");
+    }
 
     rig.publishing = true;
     rig.run(0.3);
     require(rig.phase() == Chassis::Phase::RUN, "恢复之后该重新跑起来");
+    require(rig.chassis.report().vehicle.enable_count == 2U, "恢复该重新进一次 ALIGN");
+}
+
+void scenario_drive_failed()
+{
+    // 指令换算不了（模式的取值非法）：不进 ALIGN，关节不被使能一下又撤销
+    Rig rig;
+    rig.set_command(static_cast<ChassisMode>(7U), 1.0F, 0.0F, 0.0F);
+    while (rig.now < us(0.1) + STEP_US)
+    {
+        rig.step();
+        require(rig.phase() == Chassis::Phase::DISABLED, "换算不了时该是 DISABLED");
+        require(rig.reason() == Chassis::DisableReason::DRIVE_FAILED, "原因该是 DRIVE_FAILED");
+        require(no_joint_requested(rig), "换算不了时不该有出力请求");
+    }
+    require(rig.chassis.report().vehicle.enable_count == 0U, "换算不了时不该进 ALIGN");
+    require(rig.chassis.report().vehicle.drive_failures > 0U, "换算失败该计数");
+
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(0.3);
+    require(rig.phase() == Chassis::Phase::RUN, "指令正常后该跑起来");
+    require(rig.chassis.report().vehicle.enable_count == 1U, "只该进一次 ALIGN");
+
+    // 运行中换算失败：停下、原因保留，指令正常后重新 ALIGN
+    rig.set_command(static_cast<ChassisMode>(7U), 1.0F, 0.0F, 0.0F);
+    rig.run(0.01);
+    require(rig.phase() == Chassis::Phase::DISABLED, "运行中换算失败该停");
+    require(rig.stop_reason() == Chassis::DisableReason::DRIVE_FAILED, "停下来的原因该保留");
+    require(no_joint_requested(rig), "停之后不该有任何出力请求");
+    require(rig.chassis.report().vehicle.enable_count == 1U, "换算不了时不该再进 ALIGN");
+
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(0.3);
+    require(rig.phase() == Chassis::Phase::RUN, "恢复后该重新跑起来");
     require(rig.chassis.report().vehicle.enable_count == 2U, "恢复该重新进一次 ALIGN");
 }
 
@@ -820,6 +861,10 @@ int main(int argc, char **argv)
     else if (scenario == "timeout")
     {
         scenario_timeout();
+    }
+    else if (scenario == "drive_failed")
+    {
+        scenario_drive_failed();
     }
     else if (scenario == "disabled")
     {

@@ -67,7 +67,7 @@ host_test(chassis_vehicle NO_TEST
     LINK app_chassis platform_mock)
 foreach(scenario
         straight lateral gimbal_frame spin spin_translate follow stop restart hold
-        timeout disabled no_command vehicle_off gate joint_fault wrap manual capture reject)
+        timeout drive_failed disabled no_command vehicle_off gate joint_fault wrap manual capture reject)
     add_test(NAME chassis_vehicle_${scenario} COMMAND test_chassis_vehicle ${scenario})
 endforeach()
 # 底盘的 chassis.state（L3 的最小版本）：关节由测试经 JointLink 扮演驱动。

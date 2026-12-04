@@ -195,7 +195,7 @@ class Chassis final
         bool enabled{false};
     };
 
-    /** 整车模式的报告（调试器可读）。 */
+    /** 整车模式的报告（调试器可读）。不出力时，θ、目标、指令、舵误差与轮速清零。 */
     struct VehicleReport
     {
         DisableReason reason{DisableReason::VEHICLE_OFF}; // 这一拍为什么不出力（出力时 NONE）
@@ -210,7 +210,7 @@ class Chassis final
         hal::os::Microseconds align_duration_us{0U};           // 最近一次 ALIGN 用了多久
         std::uint32_t commands{0U};                            // 收到的 command.chassis 条数
         std::uint32_t enable_count{0U};                        // 进 ALIGN 的次数
-        std::uint32_t drive_failures{0U};
+        std::uint32_t drive_failures{0U};                      // Drive::update 失败的拍数
     };
 
     struct Report
