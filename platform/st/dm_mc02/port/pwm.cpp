@@ -1,6 +1,7 @@
-// hal::Pwm 在 DM-MC02 上的实现。通道表的下标就是 board.hpp 里句柄的编号。
+// hal::pwm 在 DM-MC02 上的实现。通道表的下标就是 board.hpp 里句柄的编号。
 // 两个定时器都在 APB1 上，CubeMX 把预分频配成 1 MHz 计数；init_pwm() 按实际时钟核对，不对就拒绝启动。
 #include "hal/pwm.hpp"
+#include "hal/handle_access.hpp"
 
 #include "board.hpp"
 #include "port.hpp"
@@ -12,7 +13,7 @@
 namespace
 {
 
-struct Channel
+struct ChannelEntry
 {
     TIM_HandleTypeDef *timer;
     std::uint32_t timer_channel;
@@ -20,8 +21,8 @@ struct Channel
 
 // 顺序与 board.hpp 一致
 const std::array CHANNELS{
-    Channel{&htim12, TIM_CHANNEL_2}, // PWM_BUZZER
-    Channel{&htim3, TIM_CHANNEL_4},  // PWM_IMU_HEATER
+    ChannelEntry{&htim12, TIM_CHANNEL_2}, // PWM_BUZZER
+    ChannelEntry{&htim3, TIM_CHANNEL_4},  // PWM_IMU_HEATER
 };
 static_assert(std::tuple_size_v<decltype(CHANNELS)> == board::PWM_COUNT, "表长必须与 board.hpp 一致");
 
@@ -60,7 +61,7 @@ bool port::init_pwm() noexcept
 {
     g_ready = false;
     const std::uint32_t timer_clock_hz = apb1_timer_clock_hz();
-    for (const Channel &channel : CHANNELS)
+    for (const ChannelEntry &channel : CHANNELS)
     {
         if (channel.timer->State != HAL_TIM_STATE_READY ||
             timer_clock_hz / (channel.timer->Init.Prescaler + 1U) != COUNTER_FREQUENCY_HZ)
@@ -71,7 +72,7 @@ bool port::init_pwm() noexcept
 
     for (std::size_t started = 0U; started < CHANNELS.size(); ++started)
     {
-        const Channel &channel = CHANNELS[started];
+        const ChannelEntry &channel = CHANNELS[started];
         __HAL_TIM_SET_COMPARE(channel.timer, channel.timer_channel, 0U);
         if (HAL_TIM_PWM_Start(channel.timer, channel.timer_channel) != HAL_OK)
         {
@@ -86,17 +87,19 @@ bool port::init_pwm() noexcept
     return true;
 }
 
-namespace hal
+namespace hal::pwm
 {
 
-bool Pwm::is_ready() const noexcept
+bool is_ready(Channel channel) noexcept
 {
-    return g_ready && index_ < CHANNELS.size();
+    const std::uint8_t index = HandleAccess::index(channel);
+    return g_ready && index < CHANNELS.size();
 }
 
-Pwm::Result Pwm::set(std::uint32_t frequency_hz, std::uint16_t duty_permille) const noexcept
+Result set(Channel channel, std::uint32_t frequency_hz, std::uint16_t duty_permille) noexcept
 {
-    if (index_ >= CHANNELS.size() || frequency_hz == 0U || duty_permille > MAX_DUTY_PERMILLE)
+    const std::uint8_t index = HandleAccess::index(channel);
+    if (index >= CHANNELS.size() || frequency_hz == 0U || duty_permille > MAX_DUTY_PERMILLE)
     {
         return Result::INVALID_ARGUMENT;
     }
@@ -115,17 +118,18 @@ Pwm::Result Pwm::set(std::uint32_t frequency_hz, std::uint16_t duty_permille) co
         (period_counts * duty_permille + MAX_DUTY_PERMILLE / 2U) / static_cast<std::uint32_t>(MAX_DUTY_PERMILLE);
 
     // 先把比较值清零再改周期，避免新旧周期交替时出现一个过长的脉冲
-    const Channel &channel = CHANNELS[index_];
-    __HAL_TIM_SET_COMPARE(channel.timer, channel.timer_channel, 0U);
-    __HAL_TIM_SET_AUTORELOAD(channel.timer, period_counts - 1U);
-    __HAL_TIM_SET_COUNTER(channel.timer, 0U);
-    __HAL_TIM_SET_COMPARE(channel.timer, channel.timer_channel, compare_counts);
+    const ChannelEntry &entry = CHANNELS[index];
+    __HAL_TIM_SET_COMPARE(entry.timer, entry.timer_channel, 0U);
+    __HAL_TIM_SET_AUTORELOAD(entry.timer, period_counts - 1U);
+    __HAL_TIM_SET_COUNTER(entry.timer, 0U);
+    __HAL_TIM_SET_COMPARE(entry.timer, entry.timer_channel, compare_counts);
     return Result::COMPLETED;
 }
 
-Pwm::Result Pwm::off() const noexcept
+Result off(Channel channel) noexcept
 {
-    if (index_ >= CHANNELS.size())
+    const std::uint8_t index = HandleAccess::index(channel);
+    if (index >= CHANNELS.size())
     {
         return Result::INVALID_ARGUMENT;
     }
@@ -133,8 +137,8 @@ Pwm::Result Pwm::off() const noexcept
     {
         return Result::NOT_READY;
     }
-    __HAL_TIM_SET_COMPARE(CHANNELS[index_].timer, CHANNELS[index_].timer_channel, 0U);
+    __HAL_TIM_SET_COMPARE(CHANNELS[index].timer, CHANNELS[index].timer_channel, 0U);
     return Result::COMPLETED;
 }
 
-} // namespace hal
+} // namespace hal::pwm

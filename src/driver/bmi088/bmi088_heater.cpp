@@ -20,7 +20,7 @@ bool Bmi088Heater::init() noexcept
             TEMPERATURE_UPDATE_PERIOD_S, Bmi088Temperature::CELSIUS_PER_LSB, TEMPERATURE_READ_LAG_S},
         config_.tuning,
     };
-    initialized_ = control_.init(control_config) && pwm_.is_ready();
+    initialized_ = control_.init(control_config) && hal::pwm::is_ready(pwm_);
     enabled_ = false;
     sample_seen_ = false;
     state_ = initialized_ ? State::DISABLED : State::FAULT;
@@ -31,8 +31,8 @@ bool Bmi088Heater::init() noexcept
     last_sample_us_ = hal::os::now_us();
     last_change_us_ = last_sample_us_;
     last_control_us_ = last_sample_us_;
-    last_pwm_result_ = pwm_.off();
-    if (last_pwm_result_ != hal::Pwm::Result::COMPLETED)
+    last_pwm_result_ = hal::pwm::off(pwm_);
+    if (last_pwm_result_ != hal::pwm::Result::COMPLETED)
     {
         initialized_ = false;
         state_ = State::FAULT;
@@ -135,19 +135,19 @@ void Bmi088Heater::process(const Bmi088Temperature &temperature) noexcept
 
 void Bmi088Heater::disable_output(State next_state) noexcept
 {
-    last_pwm_result_ = pwm_.off();
+    last_pwm_result_ = hal::pwm::off(pwm_);
     duty_permille_ = 0U;
-    state_ = last_pwm_result_ == hal::Pwm::Result::COMPLETED ? next_state : State::FAULT;
+    state_ = last_pwm_result_ == hal::pwm::Result::COMPLETED ? next_state : State::FAULT;
 }
 
 bool Bmi088Heater::set_duty(std::uint16_t duty_permille) noexcept
 {
-    last_pwm_result_ = pwm_.set(PWM_FREQUENCY_HZ, duty_permille);
-    if (last_pwm_result_ != hal::Pwm::Result::COMPLETED)
+    last_pwm_result_ = hal::pwm::set(pwm_, PWM_FREQUENCY_HZ, duty_permille);
+    if (last_pwm_result_ != hal::pwm::Result::COMPLETED)
     {
         duty_permille_ = 0U;
         state_ = State::FAULT;
-        (void)pwm_.off();
+        (void)hal::pwm::off(pwm_);
         return false;
     }
 

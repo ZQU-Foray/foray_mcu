@@ -7,7 +7,7 @@
 int main()
 {
     mock::pwm::reset();
-    device::Buzzer buzzer{hal::Pwm{1U}};
+    device::Buzzer buzzer{hal::pwm::Channel{1U}};
     assert(buzzer.is_ready());
     assert(buzzer.get_state() == device::Buzzer::State::STOPPED);
 

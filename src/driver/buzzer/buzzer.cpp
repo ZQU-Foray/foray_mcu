@@ -5,7 +5,7 @@ namespace device
 
 bool Buzzer::is_ready() const noexcept
 {
-    return pwm_.is_ready();
+    return hal::pwm::is_ready(pwm_);
 }
 
 Buzzer::Result Buzzer::play(std::uint32_t frequency_hz, std::uint8_t volume) noexcept
@@ -21,7 +21,7 @@ Buzzer::Result Buzzer::play(std::uint32_t frequency_hz, std::uint8_t volume) noe
         return last_result_;
     }
 
-    last_result_ = pwm_.set(frequency_hz, volume_to_duty_permille(volume));
+    last_result_ = hal::pwm::set(pwm_, frequency_hz, volume_to_duty_permille(volume));
     if (last_result_ == Result::COMPLETED)
     {
         state_ = State::PLAYING;
@@ -34,7 +34,7 @@ Buzzer::Result Buzzer::play(std::uint32_t frequency_hz, std::uint8_t volume) noe
 
 Buzzer::Result Buzzer::stop() noexcept
 {
-    last_result_ = pwm_.off();
+    last_result_ = hal::pwm::off(pwm_);
     if (last_result_ == Result::COMPLETED)
     {
         state_ = State::STOPPED;

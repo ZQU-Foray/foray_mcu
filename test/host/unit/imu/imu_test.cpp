@@ -149,7 +149,7 @@ imu::Imu::Parameters fast_parameters(const estimate::AxisMapping &mounting)
 }
 
 device::Bmi088 g_sensor{hal::Spi{ACCEL}, hal::Spi{GYRO}};
-device::Bmi088Heater g_heater{hal::Pwm{HEATER},
+device::Bmi088Heater g_heater{hal::pwm::Channel{HEATER},
                               device::Bmi088Heater::Config{control::HeaterControl::Model{0.967F, 15.5F, 0.95F}}};
 
 // 驱动初始化：按时间推进（任务的 1 ms 超时）

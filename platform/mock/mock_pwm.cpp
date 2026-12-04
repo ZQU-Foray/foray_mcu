@@ -1,5 +1,6 @@
-// hal::Pwm 的宿主替身。参数检查与 DM-MC02 的 port 一致，频率上限不检查。
+// hal::pwm 的宿主替身。参数检查与 DM-MC02 的 port 一致，频率上限不检查。
 #include "hal/pwm.hpp"
+#include "hal/handle_access.hpp"
 #include "mock_hal.hpp"
 
 #include <array>
@@ -8,62 +9,65 @@
 namespace
 {
 
-struct Channel
+struct ChannelState
 {
     bool ready{true};
     mock::pwm::Output output{0U, 0U, 0U};
 };
 
 std::mutex g_mutex;
-std::array<Channel, mock::pwm::CHANNEL_COUNT> g_channels{};
+std::array<ChannelState, mock::pwm::CHANNEL_COUNT> g_channels{};
 
 } // namespace
 
-namespace hal
+namespace hal::pwm
 {
 
-bool Pwm::is_ready() const noexcept
+bool is_ready(Channel channel) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(channel);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    return index_ < g_channels.size() && g_channels[index_].ready;
+    return index < g_channels.size() && g_channels[index].ready;
 }
 
-Pwm::Result Pwm::set(std::uint32_t frequency_hz, std::uint16_t duty_permille) const noexcept
+Result set(Channel channel, std::uint32_t frequency_hz, std::uint16_t duty_permille) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(channel);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index_ >= g_channels.size() || frequency_hz == 0U || duty_permille > MAX_DUTY_PERMILLE)
+    if (index >= g_channels.size() || frequency_hz == 0U || duty_permille > MAX_DUTY_PERMILLE)
     {
         return Result::INVALID_ARGUMENT;
     }
-    Channel &channel = g_channels[index_];
-    if (!channel.ready)
+    ChannelState &state = g_channels[index];
+    if (!state.ready)
     {
         return Result::NOT_READY;
     }
-    channel.output.frequency_hz = frequency_hz;
-    channel.output.duty_permille = duty_permille;
-    ++channel.output.set_count;
+    state.output.frequency_hz = frequency_hz;
+    state.output.duty_permille = duty_permille;
+    ++state.output.set_count;
     return Result::COMPLETED;
 }
 
-Pwm::Result Pwm::off() const noexcept
+Result off(Channel channel) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(channel);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index_ >= g_channels.size())
+    if (index >= g_channels.size())
     {
         return Result::INVALID_ARGUMENT;
     }
-    Channel &channel = g_channels[index_];
-    if (!channel.ready)
+    ChannelState &state = g_channels[index];
+    if (!state.ready)
     {
         return Result::NOT_READY;
     }
-    channel.output.duty_permille = 0U;
-    ++channel.output.set_count;
+    state.output.duty_permille = 0U;
+    ++state.output.set_count;
     return Result::COMPLETED;
 }
 
-} // namespace hal
+} // namespace hal::pwm
 
 namespace mock::pwm
 {
@@ -71,7 +75,7 @@ namespace mock::pwm
 void reset() noexcept
 {
     const std::lock_guard<std::mutex> lock{g_mutex};
-    g_channels.fill(Channel{});
+    g_channels.fill(ChannelState{});
 }
 
 void set_ready(std::uint8_t channel, bool ready) noexcept

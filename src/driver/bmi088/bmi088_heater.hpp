@@ -49,7 +49,7 @@ class Bmi088Heater final
         FAULT
     };
 
-    constexpr Bmi088Heater(hal::Pwm pwm, const Config &config) noexcept : pwm_{pwm}, config_{config} {}
+    constexpr Bmi088Heater(hal::pwm::Channel pwm, const Config &config) noexcept : pwm_{pwm}, config_{config} {}
 
     /**
    * @brief 初始化控制器并确保加热输出为零。
@@ -94,7 +94,7 @@ class Bmi088Heater final
     {
         return duty_permille_;
     }
-    [[nodiscard]] hal::Pwm::Result get_last_pwm_result() const noexcept
+    [[nodiscard]] hal::pwm::Result get_last_pwm_result() const noexcept
     {
         return last_pwm_result_;
     }
@@ -108,7 +108,7 @@ class Bmi088Heater final
     void disable_output(State next_state) noexcept;
     [[nodiscard]] bool set_duty(std::uint16_t duty_permille) noexcept;
 
-    hal::Pwm pwm_;
+    hal::pwm::Channel pwm_;
     Config config_;
     control::HeaterControl control_{};
     State state_{State::DISABLED};
@@ -123,7 +123,7 @@ class Bmi088Heater final
     hal::os::Microseconds last_change_us_{0U}; // 读数最近一次变化的那次读取完成的时刻
     hal::os::Microseconds last_sample_us_{0U};
     hal::os::Microseconds last_control_us_{0U};
-    hal::Pwm::Result last_pwm_result_{hal::Pwm::Result::NOT_READY};
+    hal::pwm::Result last_pwm_result_{hal::pwm::Result::NOT_READY};
 };
 
 } // namespace device
