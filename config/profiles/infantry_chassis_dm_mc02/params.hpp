@@ -5,6 +5,7 @@
 #include "actuator/safety_gate.hpp"
 #include "board_link/chassis_node.hpp"
 #include "chassis/chassis.hpp"
+#include "imu/imu.hpp"
 #include "power_meter/power_meter.hpp"
 #include "referee/referee.hpp"
 
@@ -80,6 +81,24 @@ inline constexpr chassis::Chassis::Parameters CHASSIS{
     },
     // enabled = 0：S1 标定完之前整车模式关着，手动模式照常可用
     chassis::Chassis::VehicleParameters{0U, 0.10F, 1.0F, 30000U},
+};
+
+// 底盘板的 IMU 加热与零偏标定照云台板（同一块板、同一个 Flash 扇区）。底盘板的扇区里还没有零偏记录，
+// 上电走快窗口（BiasSource::QUICK），这是正常的；温度模型等底盘节点真用上 yaw 的时候再补。
+inline constexpr device::Bmi088Heater::Config HEATER{control::HeaterControl::Model{0.967F, 15.5F, 0.95F}};
+
+// IMU 的安装方向：占位，按 S1 记下的板子朝向改，S2 上板核对。零偏与其余参数照云台。
+inline constexpr imu::Imu::Parameters IMU{
+    device::Bmi088::Config{device::Bmi088Gyro::Bandwidth::ODR_2000_HZ_532_HZ},
+    estimate::AxisMapping{{0U, 1U, 2U}, {1, 1, 1}},
+    1000U,
+    50.0F,
+    estimate::GyroBiasCalibration::Config{},
+    imu::power_on_calibration(),
+    estimate::BiasStore::Config{},
+    0.0F,
+    0.35F,
+    0.05F,
 };
 
 // 电流计分电板（USART1，115200）：每个轮用分电板的哪一路，0xFF = 未接。

@@ -9,15 +9,19 @@
 #include "chassis/chassis.hpp"
 #include "chassis/status.hpp"
 #include "common/task_runner.hpp"
+#include "driver/bmi088/bmi088.hpp"
+#include "driver/bmi088/bmi088_heater.hpp"
 #include "driver/can_bus/can_bus.hpp"
 #include "driver/motor/dji/dji_models.hpp"
 #include "driver/motor/dji/dji_motor.hpp"
 #include "driver/motor/joint.hpp"
 #include "hal/init.hpp"
 #include "hal/os/clock.hpp"
+#include "imu/imu.hpp"
 #include "params.hpp"
 #include "power_meter/power_meter.hpp"
 #include "referee/referee.hpp"
+#include "topics/imu.hpp"
 
 #include <array>
 #include <cstddef>
@@ -25,6 +29,9 @@
 
 namespace
 {
+
+// 可选能力的编译期检查（架构 §3.1"能力分级"）：BMI088 驱动只用 SPI 异步事务
+static_assert(!device::Bmi088::REQUIRES_SPI_ASYNC || board::SPI_ASYNC, "BMI088 驱动需要板支持 SPI 异步");
 
 // 编译期检查：每条总线 1 kHz 的带宽（4 台电机：4 条反馈 + 1 条控制帧）。
 constexpr device::DjiMotor::Config LOAD_CONFIG_WHEELS{
@@ -79,6 +86,10 @@ device::DjiMotor g_dji_can_2{g_can_2, steer_motors()};
 
 constexpr std::array POWER_RAILS{board::POWER_24V_0, board::POWER_24V_1, board::POWER_5V};
 actuator::PowerOutputs g_power_outputs;
+// 底盘的 IMU：给 chassis.state 的 wz 用（小陀螺时比轮速里程计准）
+device::Bmi088 g_bmi088{board::SPI_IMU_ACCEL, board::SPI_IMU_GYRO};
+device::Bmi088Heater g_heater{board::PWM_IMU_HEATER, params::HEATER};
+imu::Imu g_imu;
 chassis::Chassis g_chassis;
 // 底盘录制的存储：151 552 B，放 AXI SRAM（DTCM 放不下）；启动时不清零，底盘只读自己写过的部分
 constexpr std::size_t CHASSIS_CAPTURE_CAPACITY{1024U};
@@ -96,6 +107,11 @@ board_link::ChassisNode g_board_link;
 constexpr std::array<device::Joint *, chassis::Chassis::JOINT_COUNT> CHASSIS_JOINTS{
     &g_wheels[0], &g_wheels[1], &g_wheels[2], &g_wheels[3], &g_steers[0], &g_steers[1], &g_steers[2], &g_steers[3]};
 actuator::SafetyGate g_safety_gate;
+
+void imu_step(hal::os::Microseconds now)
+{
+    g_imu.step(now);
+}
 
 void can_receive(hal::os::Microseconds)
 {
@@ -142,8 +158,9 @@ void can_transmit(hal::os::Microseconds now)
 }
 
 // 1 kHz：两条总线各收反馈 → 算一拍 → 发布状态 → 安全门 → 各发控制帧。两条总线都只归这一个任务。
-// 板间链路 1 ms 一轮、仅次于底盘：收到指令的同一轮回应答（云台等 4 ms），加在最后，前三个任务的序号不变。
-constexpr std::array<common::TaskSpec, 4> TASKS{{
+// 板间链路 1 ms 一轮、仅次于底盘：收到指令的同一轮回应答（云台等 4 ms）。
+// IMU 最高（数据就绪按 imu.event 触发，1 ms 超时让驱动初始化按时间推进），加在末尾：前四个任务的序号不变。
+constexpr std::array<common::TaskSpec, 5> TASKS{{
     {"chassis",
      1024U,
      27U,
@@ -154,6 +171,7 @@ constexpr std::array<common::TaskSpec, 4> TASKS{{
     // 电流计 2 ms 轮询：100 帧/s、每帧 25–57 B，端口队列 256 B 够用。
     {"power_meter", 512U, 22U, common::every_ms(2U), {power_meter_step}},
     {"board_link", 768U, 26U, common::every_ms(1U), {board_link_step}},
+    {"imu", 1024U, 28U, common::on_topic(topics::imu::event, 1U), {imu_step}},
 }};
 
 common::TaskRunner<TASKS> g_runner;
@@ -165,6 +183,12 @@ bool boot_init(void)
     return hal::init() &&
            g_power_outputs.init(actuator::PowerOutputs::Config{
                POWER_RAILS.data(), POWER_RAILS.size(), hal::Gpio::Level::HIGH, params::POWER_OUTPUTS}) &&
+           g_imu.init(imu::Imu::Config{&g_bmi088,
+                                       &g_heater,
+                                       board::IMU_ACCEL_INTERRUPT,
+                                       board::IMU_GYRO_INTERRUPT,
+                                       board::NVS_BIAS,
+                                       params::IMU}) &&
            g_can_1.init() && g_can_2.init() && g_dji_can_1.init() && g_dji_can_2.init() &&
            g_safety_gate.init(
                actuator::SafetyGate::Config{CHASSIS_JOINTS.data(), CHASSIS_JOINTS.size(), params::SAFETY}) &&
