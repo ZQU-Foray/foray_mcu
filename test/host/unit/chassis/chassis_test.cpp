@@ -35,6 +35,25 @@ void reset()
     mock::set_now_us(1000U);
 }
 
+// 附录 B.1 的整车参数：模块 ±0.2 m、轮半径 0.06、单轮上限 1.75
+chassis::Drive::Parameters drive_parameters()
+{
+    return chassis::Drive::Parameters{
+        {{{0.2F, 0.2F}, {-0.2F, 0.2F}, {-0.2F, -0.2F}, {0.2F, -0.2F}}},
+        0.06F,
+        1.75F,
+        0.02F,
+        2.0F,
+        8.0F,
+        3.0F,
+        20.0F,
+        6.0F,
+        0.3F,
+        10000U,
+    };
+}
+
+// 原有测试用纯 P 的逐关节增益；整车模式关着（0），手动模式与之前一样
 Chassis::Parameters parameters()
 {
     Chassis::Parameters value{};
@@ -55,6 +74,8 @@ Chassis::Parameters parameters()
         value.maximum_speed_rad_per_second[index] = 30.0F;
     }
     value.default_dt_seconds = 0.001F;
+    value.drive = drive_parameters();
+    value.vehicle = {0U, 0.1F, 1.0F, 30000U};
     return value;
 }
 

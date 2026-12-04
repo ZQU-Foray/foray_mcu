@@ -1,0 +1,866 @@
+// 底盘的整车速度模式：8 个关节由测试经 JointLink 扮演驱动，车体、轮、舵是 vehicle_sim.hpp 的模型；
+// command.chassis 由测试发布（云台的 yaw 在世界系里给定，θ = 云台 yaw − 车体 yaw）。
+// 场景按参数分进程运行（每个 topic 只能有一个发布者）。
+#include "chassis/chassis.hpp"
+#include "driver/motor/joint.hpp"
+#include "mock_hal.hpp"
+#include "mock_os.hpp"
+#include "topics/command.hpp"
+#include "unit/chassis/vehicle_sim.hpp"
+#include "utils/math/basic_math.hpp"
+
+#include <array>
+#include <cassert>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+
+namespace
+{
+
+using chassis::Chassis;
+using topics::command::ChassisMode;
+
+constexpr std::size_t WHEEL_COUNT{Chassis::WHEEL_COUNT};
+constexpr std::size_t STEER_COUNT{Chassis::STEER_COUNT};
+constexpr std::size_t JOINT_COUNT{Chassis::JOINT_COUNT};
+constexpr hal::os::Microseconds STEP_US{1000U};
+constexpr double TWO_PI{6.28318530717958647692};
+
+void require(bool condition, const char *message)
+{
+    if (!condition)
+    {
+        std::fprintf(stderr, "失败：%s\n", message);
+        assert(false);
+    }
+}
+
+bool near(double actual, double expected, double tolerance)
+{
+    return std::fabs(actual - expected) <= tolerance;
+}
+
+constexpr hal::os::Microseconds us(double seconds)
+{
+    return static_cast<hal::os::Microseconds>(seconds * 1.0e6);
+}
+
+// 附录 B.1：模块 ±0.2 m、轮半径 0.06、单轮上限 1.75、平移上限 2、角速度上限 8
+chassis::Drive::Parameters drive_parameters()
+{
+    return chassis::Drive::Parameters{
+        {{{0.2F, 0.2F}, {-0.2F, 0.2F}, {-0.2F, -0.2F}, {0.2F, -0.2F}}},
+        0.06F,
+        1.75F,
+        0.02F,
+        2.0F,
+        8.0F,
+        3.0F,
+        20.0F,
+        6.0F,
+        0.3F,
+        10000U,
+    };
+}
+
+// 附录 B.2：轮 0–3 速度环 0.5/2.5、舵 4–7 角度环 15、速度环 0.15/0.5
+chassis::Chassis::Parameters parameters(std::uint32_t vehicle_enabled)
+{
+    Chassis::Parameters value{};
+    for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
+    {
+        value.speed[index] = {0.5F, 2.5F, 0.0F, 0.3F, 2.46F};
+        value.position[index] = {8.0F, 0.0F, 0.0F, 0.0F, 10.0F};
+        value.maximum_torque_newton_meter[index] = 3.69F;
+        value.maximum_speed_rad_per_second[index] = 30.0F;
+    }
+    for (std::size_t index = WHEEL_COUNT; index < JOINT_COUNT; ++index)
+    {
+        value.speed[index] = {0.15F, 0.5F, 0.0F, 0.3F, 2.0F};
+        value.position[index] = {15.0F, 0.0F, 0.0F, 0.0F, 20.0F};
+        value.maximum_torque_newton_meter[index] = 2.0F;
+        value.maximum_speed_rad_per_second[index] = 30.0F;
+    }
+    value.default_dt_seconds = 0.001F;
+    value.drive = drive_parameters();
+    value.vehicle = {vehicle_enabled, 0.1F, 1.0F, 30000U};
+    return value;
+}
+
+/** 一拍里关节的期望：位置、速度、上一拍的力矩由车体模型给，出力按底盘请求。 */
+struct Rig
+{
+    explicit Rig(bool vehicle_enabled = true) : chassis_parameters(parameters(vehicle_enabled ? 1U : 0U))
+    {
+        mock::reset();
+        mock::set_now_us(0U);
+        online.fill(true);
+        for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
+        {
+            device::JointLink::Binding binding{};
+            binding.modes = device::JointLink::TORQUE_ONLY;
+            binding.motor_maximum_torque_newton_meter = 3.69F;
+            require(device::JointLink::bind(wheels[index], binding), "绑不上轮关节");
+            device::JointLink::set_available(wheels[index], true);
+            device::JointLink::set_status(wheels[index], true, false, false, 0U);
+        }
+        for (std::size_t index = 0U; index < STEER_COUNT; ++index)
+        {
+            device::JointLink::Binding binding{};
+            binding.modes = device::JointLink::TORQUE_ONLY;
+            binding.motor_maximum_torque_newton_meter = 2.223F;
+            binding.position_absolute = true;
+            require(device::JointLink::bind(steers[index], binding), "绑不上舵关节");
+            device::JointLink::set_available(steers[index], true);
+            device::JointLink::set_status(steers[index], true, false, false, 0U);
+        }
+        const bool initialized = chassis.init(Chassis::Config{{&wheels[0], &wheels[1], &wheels[2], &wheels[3]},
+                                                              {&steers[0], &steers[1], &steers[2], &steers[3]},
+                                                              chassis_parameters,
+                                                              capture.data(),
+                                                              capture.size()});
+        require(initialized, "底盘 init 失败");
+        publisher = topics::command::chassis.claim_publisher();
+        require(static_cast<bool>(publisher), "拿不到 command.chassis 的发布者");
+    }
+
+    void set_command(ChassisMode new_mode, float vx, float vy, float wz)
+    {
+        mode = new_mode;
+        command_vx = vx;
+        command_vy = vy;
+        command_wz = wz;
+    }
+
+    void set_acceleration(float value)
+    {
+        chassis_parameters.drive.acceleration_mps2 = value;
+        require(chassis.request_tuning(chassis_parameters), "调参该被接受");
+    }
+
+    void step()
+    {
+        mock::set_now_us(now);
+        // 1. 把车体模型的状态写进 8 个关节
+        for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
+        {
+            device::MotorFeedback feedback{};
+            feedback.position_rad = plant.wheel_position(index);
+            feedback.velocity_rad_per_second = plant.wheel_velocity(index);
+            feedback.torque_newton_meter = static_cast<float>(wheel_torque[index]);
+            feedback.temperature_celsius = 30.0F;
+            feedback.stamp_us = now;
+            device::JointLink::publish(wheels[index], feedback);
+            device::JointLink::set_status(
+                wheels[index], online[index], device::JointLink::enable_requested(wheels[index]), false, 0U);
+        }
+        for (std::size_t index = 0U; index < STEER_COUNT; ++index)
+        {
+            device::MotorFeedback feedback{};
+            feedback.position_rad = plant.steer_position(index);
+            feedback.velocity_rad_per_second = plant.steer_velocity(index);
+            feedback.torque_newton_meter = static_cast<float>(steer_torque[index]);
+            feedback.temperature_celsius = 30.0F;
+            feedback.stamp_us = now;
+            device::JointLink::publish(steers[index], feedback);
+            device::JointLink::set_status(steers[index],
+                                          online[WHEEL_COUNT + index],
+                                          device::JointLink::enable_requested(steers[index]),
+                                          false,
+                                          0U);
+        }
+        // 2. 2 ms 一帧（和链路一样）
+        if (publishing && (steps % 2U) == 0U)
+        {
+            topics::command::Chassis message{};
+            message.mode = mode;
+            message.vx = command_vx;
+            message.vy = command_vy;
+            message.wz = command_wz;
+            message.yaw_joint_rad = math::wrap_pi(gimbal_yaw - static_cast<float>(plant.yaw));
+            message.yaw_joint_rate = gimbal_rate - static_cast<float>(plant.wz);
+            message.timestamp_us = now;
+            publisher.publish(message);
+            last_publish_us = now;
+        }
+        // 3. 底盘算一拍
+        chassis.step(now);
+        // 4. 取这一拍的力矩
+        for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
+        {
+            wheel_torque[index] = device::JointLink::command(wheels[index], now).torque_newton_meter;
+        }
+        for (std::size_t index = 0U; index < STEER_COUNT; ++index)
+        {
+            steer_torque[index] = device::JointLink::command(steers[index], now).torque_newton_meter;
+        }
+        // 5. 车体模型走 1 ms
+        plant.advance(wheel_torque, steer_torque, 1.0e-3);
+        now += STEP_US;
+        ++steps;
+    }
+
+    /** 从现在起再跑 seconds 秒。 */
+    void run(double seconds)
+    {
+        run_until(now + us(seconds));
+    }
+
+    /** 跑到 target 那一拍也执行完（now 变成 target + 1 ms）。 */
+    void run_until(hal::os::Microseconds target)
+    {
+        while (now < target + STEP_US)
+        {
+            step();
+        }
+    }
+
+    void run_steps(std::uint32_t count)
+    {
+        for (std::uint32_t index = 0U; index < count; ++index)
+        {
+            step();
+        }
+    }
+
+    [[nodiscard]] double theta() const
+    {
+        return math::wrap_pi(gimbal_yaw - static_cast<float>(plant.yaw));
+    }
+
+    [[nodiscard]] Chassis::Phase phase() const
+    {
+        return chassis.report().phase;
+    }
+
+    [[nodiscard]] Chassis::DisableReason reason() const
+    {
+        return chassis.report().vehicle.reason;
+    }
+
+    [[nodiscard]] Chassis::DisableReason stop_reason() const
+    {
+        return chassis.report().vehicle.stop_reason;
+    }
+
+    vehicle_sim::Plant plant{};
+    std::array<device::Joint, WHEEL_COUNT> wheels{};
+    std::array<device::Joint, STEER_COUNT> steers{};
+    Chassis::Parameters chassis_parameters;
+    Chassis chassis;
+    topic::Publisher<topics::command::Chassis> publisher{};
+    std::array<Chassis::CaptureSample, 256U> capture{};
+    std::array<bool, JOINT_COUNT> online{};
+    std::array<double, WHEEL_COUNT> wheel_torque{};
+    std::array<double, STEER_COUNT> steer_torque{};
+    ChassisMode mode{ChassisMode::FREE};
+    float command_vx{0.0F};
+    float command_vy{0.0F};
+    float command_wz{0.0F};
+    float gimbal_yaw{0.0F};
+    float gimbal_rate{0.0F};
+    bool publishing{true};
+    hal::os::Microseconds now{0U};
+    hal::os::Microseconds last_publish_us{0U};
+    std::uint32_t steps{0U};
+};
+
+bool no_joint_requested(const Rig &rig)
+{
+    for (const device::Joint &joint : rig.wheels)
+    {
+        if (device::JointLink::enable_requested(joint))
+        {
+            return false;
+        }
+    }
+    for (const device::Joint &joint : rig.steers)
+    {
+        if (device::JointLink::enable_requested(joint))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** 一段时间里车体速度的平均与极值。 */
+struct Window
+{
+    double sum_vx{0.0};
+    double sum_vy{0.0};
+    double sum_wz{0.0};
+    double min_wz{0.0};
+    double max_wz{0.0};
+    std::size_t count{0U};
+
+    void add(const vehicle_sim::Plant &plant)
+    {
+        sum_vx += plant.vx;
+        sum_vy += plant.vy;
+        sum_wz += plant.wz;
+        min_wz = std::fmin(min_wz, plant.wz);
+        max_wz = std::fmax(max_wz, plant.wz);
+        ++count;
+    }
+
+    [[nodiscard]] double vx() const
+    {
+        return count > 0U ? sum_vx / static_cast<double>(count) : 0.0;
+    }
+
+    [[nodiscard]] double vy() const
+    {
+        return count > 0U ? sum_vy / static_cast<double>(count) : 0.0;
+    }
+
+    [[nodiscard]] double wz() const
+    {
+        return count > 0U ? sum_wz / static_cast<double>(count) : 0.0;
+    }
+};
+
+/** 从 from 跑到 to，边跑边统计；每一步之后调用 check（可空）。 */
+template <typename Check>
+Window window(Rig &rig, double from, double to, Check check)
+{
+    Window result{};
+    rig.run_until(us(from));
+    while (rig.now < us(to) + STEP_US)
+    {
+        rig.step();
+        // 这一步之后车体模型已经走完，车体状态对应这一步
+        result.add(rig.plant);
+        check();
+    }
+    return result;
+}
+
+void scenario_straight()
+{
+    Rig rig;
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(0.2);
+    require(rig.plant.vx <= 0.7, "0.2 s 时车速该还在斜坡上");
+    require(rig.phase() == Chassis::Phase::RUN, "舵已经在 0，第一帧之后就该是 RUN");
+
+    const Window steady = window(rig, 1.0, 2.0, [] {});
+    require(steady.count > 900U, "统计窗口不对");
+    require(near(steady.vx(), 1.0, 0.03), "1–2 s 的 vx 平均该是 1 m/s");
+    require(std::fabs(steady.vy()) <= 0.03, "直行时侧向速度该接近 0");
+    require(std::fabs(steady.wz()) <= 0.02, "直行时角速度该接近 0");
+    require(rig.phase() == Chassis::Phase::RUN, "该一直是 RUN");
+    require(near(rig.chassis.report().odometry.vx, rig.plant.vx, 0.03), "里程计该跟上轮速");
+    require(rig.chassis.report().vehicle.command.vx > 0.99F, "交给逆解的 vx 该到 1");
+}
+
+void scenario_lateral()
+{
+    Rig rig;
+    rig.set_command(ChassisMode::FREE, 0.0F, 1.0F, 0.0F);
+    // ALIGN 期间轮力矩精确为 0
+    while (rig.phase() != Chassis::Phase::RUN)
+    {
+        rig.step();
+        if (rig.phase() == Chassis::Phase::ALIGN)
+        {
+            for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
+            {
+                require(rig.chassis.report().axes[index].output_newton_meter == 0.0F, "ALIGN 期间轮不该出力");
+            }
+        }
+        require(rig.now < us(1.0), "ALIGN 拖太久");
+        require(rig.reason() == Chassis::DisableReason::NONE, "对位期间不该被挡");
+    }
+    require(rig.chassis.report().vehicle.align_duration_us <= us(0.4), "ALIGN 该在 0.4 s 内结束");
+    require(rig.chassis.report().vehicle.enable_count == 1U, "只该进一次 ALIGN");
+
+    const Window steady = window(rig, 1.0, 2.0, [] {});
+    require(near(steady.vy(), 1.0, 0.03), "1–2 s 的 vy 平均该是 1 m/s");
+    require(std::fabs(steady.vx()) <= 0.03, "横移时纵向速度该接近 0");
+    for (std::size_t index = 0U; index < STEER_COUNT; ++index)
+    {
+        require(std::fabs(std::sin(math::wrap_pi(rig.plant.steer_position(index)))) >= 0.998F, "四个舵该转到 ±π/2");
+    }
+}
+
+void scenario_gimbal_frame()
+{
+    Rig rig;
+    rig.gimbal_yaw = 1.5707963F; // 云台朝左：云台系的"前"就是车体的"左"
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(1.0);
+    const Window steady = window(rig, 1.0, 2.0, [] {});
+    require(near(steady.vy(), 1.0, 0.03), "云台朝左时向云台前方走就是车往左走");
+    require(std::fabs(steady.vx()) <= 0.03, "车体 x 方向该接近 0");
+    require(rig.phase() == Chassis::Phase::RUN, "该是 RUN");
+}
+
+void scenario_spin()
+{
+    Rig rig;
+    rig.set_command(ChassisMode::SPIN, 0.0F, 0.0F, 4.0F);
+    rig.run(1.0);
+    require(rig.chassis.report().vehicle.align_duration_us <= us(0.4), "ALIGN 该在 0.4 s 内结束");
+
+    const Window steady = window(rig, 1.0, 2.0, [] {});
+    require(near(steady.wz(), 4.0, 0.2), "1–2 s 的角速度该是 4 rad/s");
+    require(std::fabs(steady.vx()) <= 0.03 && std::fabs(steady.vy()) <= 0.03, "小陀螺不该有平移");
+    require(near(rig.chassis.report().odometry.wz, rig.plant.wz, 0.1), "里程计的 wz 该跟上");
+}
+
+void scenario_spin_translate()
+{
+    Rig rig;
+    rig.set_acceleration(1.0F);
+    rig.set_command(ChassisMode::SPIN, 0.5F, 0.0F, 4.0F);
+    rig.run(1.5);
+    const double start_x = rig.plant.x;
+    const double start_y = rig.plant.y;
+    double sum_wz = 0.0;
+    double max_error = 0.0;
+    std::size_t count = 0U;
+    while (rig.now < us(2.5) + STEP_US)
+    {
+        rig.step();
+        sum_wz += rig.plant.wz;
+        for (const float error : rig.chassis.report().vehicle.steer_error_rad)
+        {
+            max_error = std::fmax(max_error, std::fabs(error));
+        }
+        ++count;
+    }
+    require(count > 900U, "统计窗口不对");
+    require(rig.plant.x - start_x >= 0.45, "小陀螺平移一个世界系 x 方向该走够");
+    require(std::fabs(rig.plant.y - start_y) <= 0.10, "世界系 y 方向的偏移该小");
+    require(near(sum_wz / static_cast<double>(count), 4.0, 0.2), "角速度平均该是 4");
+    require(max_error <= 0.15, "舵误差最大值该被前馈压住");
+}
+
+void scenario_follow()
+{
+    Rig rig;
+    rig.set_command(ChassisMode::FOLLOW, 0.0F, 0.0F, 0.0F);
+    rig.run(0.5);
+    rig.gimbal_yaw = 0.5F; // 云台跳一下，角速度保持 0
+    rig.run(1.0);
+    require(std::fabs(rig.theta()) < 0.05, "1.5 s 时 θ 该小于 0.05");
+    double min_theta = 1.0;
+    double max_wz = 0.0;
+    while (rig.now < us(3.0) + STEP_US)
+    {
+        rig.step();
+        min_theta = std::fmin(min_theta, rig.theta());
+        max_wz = std::fmax(max_wz, rig.plant.wz);
+    }
+    require(std::fabs(rig.theta()) < 0.02, "3.0 s 时 θ 该小于 0.02");
+    require(min_theta >= -0.05, "跟随不该超调");
+    require(max_wz > 0.0, "跟随的转向该对");
+    require(rig.phase() == Chassis::Phase::RUN, "零速跟随该一直是 RUN");
+}
+
+void scenario_stop()
+{
+    Rig rig;
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(1.5);
+    require(rig.plant.vx > 0.9, "停车前该在跑");
+    rig.set_command(ChassisMode::FREE, 0.0F, 0.0F, 0.0F);
+    bool stopped = false;
+    hal::os::Microseconds stopped_at{0U};
+    while (rig.now < us(2.0) + STEP_US)
+    {
+        rig.step();
+        require(rig.phase() == Chassis::Phase::RUN, "停车不该退出 RUN");
+        if (!stopped && std::fabs(rig.plant.vx) < 0.05)
+        {
+            stopped = true;
+            stopped_at = rig.now;
+        }
+    }
+    require(stopped && stopped_at <= us(2.0), "半秒内该停住");
+
+    std::array<float, STEER_COUNT> targets{};
+    bool has_targets = false;
+    while (rig.now < us(3.0) + STEP_US)
+    {
+        rig.step();
+        require(rig.phase() == Chassis::Phase::RUN, "停车后该一直是 RUN");
+        for (std::size_t index = 0U; index < STEER_COUNT; ++index)
+        {
+            const float target = rig.chassis.report().axes[WHEEL_COUNT + index].target;
+            if (!has_targets)
+            {
+                targets[index] = target;
+            }
+            else
+            {
+                require(target == targets[index], "零速时舵目标该保持不变");
+            }
+        }
+        has_targets = true;
+    }
+}
+
+void scenario_restart()
+{
+    Rig rig;
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(1.0);
+    rig.set_command(ChassisMode::FREE, 0.0F, 0.0F, 0.0F);
+    rig.run(1.0);
+    rig.set_command(ChassisMode::FREE, 0.0F, 1.0F, 0.0F);
+    const double start_x = rig.plant.x;
+    while (rig.now < us(2.2) + STEP_US)
+    {
+        rig.step();
+        require(rig.phase() == Chassis::Phase::RUN, "停下再走不该重新 ALIGN");
+        for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
+        {
+            const float cosine = std::cos(rig.chassis.report().vehicle.steer_error_rad[index]);
+            const float expected =
+                rig.chassis.report().vehicle.wheel_rad_per_second[index] * (cosine > 0.0F ? cosine : 0.0F);
+            require(near(rig.chassis.report().axes[index].target, expected, 1.0e-4), "轮速目标该是逆解值乘 cos 舵误差");
+        }
+    }
+    while (rig.now < us(3.0) + STEP_US)
+    {
+        rig.step();
+        require(rig.phase() == Chassis::Phase::RUN, "该一直是 RUN");
+    }
+    require(std::fabs(rig.plant.x - start_x) <= 0.03, "横移时世界系 x 方向不该走");
+}
+
+void scenario_hold()
+{
+    Rig rig;
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(1.5);
+    rig.set_command(ChassisMode::FREE, 0.0F, 0.0F, 0.0F);
+    rig.run_until(us(1.79));
+    const double before = rig.plant.steer_angle[0];
+    while (rig.now < us(1.8) + STEP_US)
+    {
+        rig.step();
+    }
+    while (rig.now < us(1.9) + STEP_US)
+    {
+        rig.plant.steer_disturbance[0] = 0.5;
+        rig.step();
+    }
+    rig.plant.steer_disturbance[0] = 0.0;
+    while (rig.now < us(3.0) + STEP_US)
+    {
+        rig.step();
+    }
+    require(std::fabs(rig.plant.steer_angle[0] - before) <= 0.03, "扰动后舵该回到原来的角（参考是上一拍目标）");
+}
+
+void scenario_timeout()
+{
+    Rig rig;
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(1.0);
+    require(rig.phase() == Chassis::Phase::RUN, "先该跑起来");
+    rig.publishing = false;
+    const hal::os::Microseconds last = rig.last_publish_us;
+
+    rig.run_until(last + 29000U);
+    require(rig.phase() == Chassis::Phase::RUN, "29 ms 时还该是 RUN");
+    rig.run_until(last + 30000U);
+    require(rig.phase() == Chassis::Phase::DISABLED, "30 ms 时该停");
+    require(rig.reason() == Chassis::DisableReason::COMMAND_TIMEOUT, "原因该是 COMMAND_TIMEOUT");
+    require(rig.stop_reason() == Chassis::DisableReason::COMMAND_TIMEOUT, "停下来的原因该保留");
+    require(no_joint_requested(rig), "停之后不该有任何出力请求");
+
+    rig.publishing = true;
+    rig.run(0.3);
+    require(rig.phase() == Chassis::Phase::RUN, "恢复之后该重新跑起来");
+    require(rig.chassis.report().vehicle.enable_count == 2U, "恢复该重新进一次 ALIGN");
+}
+
+void scenario_disabled()
+{
+    Rig rig;
+    rig.set_command(ChassisMode::DISABLED, 0.0F, 0.0F, 0.0F);
+    while (rig.now < us(0.5) + STEP_US)
+    {
+        rig.step();
+        require(rig.phase() == Chassis::Phase::DISABLED, "指令 DISABLED 时该是 DISABLED");
+        require(rig.reason() == Chassis::DisableReason::COMMAND_DISABLED, "原因该是 COMMAND_DISABLED");
+        require(no_joint_requested(rig), "不该有出力请求");
+    }
+    rig.set_command(ChassisMode::FREE, 0.5F, 0.0F, 0.0F);
+    rig.run(0.5);
+    require(rig.phase() == Chassis::Phase::RUN, "改成 FREE 之后该跑起来");
+}
+
+void scenario_no_command()
+{
+    Rig rig;
+    rig.publishing = false;
+    rig.run(0.2);
+    require(rig.phase() == Chassis::Phase::DISABLED, "没收到指令时该是 DISABLED");
+    require(rig.reason() == Chassis::DisableReason::NO_COMMAND, "原因该是 NO_COMMAND");
+    require(no_joint_requested(rig), "不该有出力请求");
+}
+
+void scenario_vehicle_off()
+{
+    Rig rig(false); // 参数里整车模式关着
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(0.2);
+    require(rig.phase() == Chassis::Phase::DISABLED, "整车模式关着时该是 DISABLED");
+    require(rig.reason() == Chassis::DisableReason::VEHICLE_OFF, "原因该是 VEHICLE_OFF");
+    require(no_joint_requested(rig), "不该有出力请求");
+
+    rig.chassis_parameters.vehicle.enabled = 1U;
+    require(rig.chassis.request_tuning(rig.chassis_parameters), "调参该被接受");
+    rig.run(0.4);
+    require(rig.phase() == Chassis::Phase::RUN, "打开整车模式之后该跑起来");
+}
+
+void scenario_gate()
+{
+    Rig rig;
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(1.0);
+    require(rig.phase() == Chassis::Phase::RUN, "先该跑起来");
+    rig.steers[2].set_inhibited(true);
+    rig.step();
+    require(rig.phase() == Chassis::Phase::DISABLED, "被安全门禁止时该停");
+    require(rig.reason() == Chassis::DisableReason::GATE_LOCKED, "原因该是 GATE_LOCKED");
+    require(no_joint_requested(rig), "停之后不该有任何出力请求");
+
+    rig.run(0.1);
+    rig.steers[2].set_inhibited(false);
+    rig.run(0.4);
+    require(rig.phase() == Chassis::Phase::RUN, "解除之后该重新跑起来");
+    require(rig.stop_reason() == Chassis::DisableReason::GATE_LOCKED, "停下来的原因该保留");
+}
+
+void scenario_joint_fault()
+{
+    Rig rig;
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(1.0);
+    require(rig.phase() == Chassis::Phase::RUN, "先该跑起来");
+    rig.online[1] = false; // 左下轮离线
+    rig.step();
+    require(rig.phase() == Chassis::Phase::DISABLED, "关节离线时该停");
+    require(rig.reason() == Chassis::DisableReason::JOINT_FAULT, "原因该是 JOINT_FAULT");
+    require(no_joint_requested(rig), "停之后不该有任何出力请求");
+
+    rig.online[1] = true;
+    rig.run(0.4);
+    require(rig.phase() == Chassis::Phase::RUN, "恢复之后该重新跑起来");
+    require(rig.stop_reason() == Chassis::DisableReason::JOINT_FAULT, "停下来的原因该保留");
+}
+
+void scenario_wrap()
+{
+    Rig rig;
+    rig.plant.steer_offset = 1000.0 * TWO_PI; // 舵的位置多转了一千圈（float）
+    rig.set_command(ChassisMode::FREE, 0.6F, 0.6F, 0.0F);
+    rig.run(1.0);
+    const Window steady = window(rig, 1.0, 2.0, [] {});
+    require(near(steady.vx(), 0.6, 0.03), "舵角多圈时 vx 该跟指令一致");
+    require(near(steady.vy(), 0.6, 0.03), "舵角多圈时 vy 该跟指令一致");
+    require(std::fabs(steady.wz()) <= 0.02, "斜走时角速度该接近 0");
+    require(rig.phase() == Chassis::Phase::RUN, "该是 RUN");
+}
+
+void scenario_manual()
+{
+    Rig rig;
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(1.0);
+    require(rig.phase() == Chassis::Phase::RUN, "先该跑起来");
+
+    Chassis::Command manual{};
+    manual.sequence = 1U;
+    manual.enable = 1U;
+    rig.chassis.request_command(manual);
+    rig.step();
+    require(rig.phase() == Chassis::Phase::MANUAL, "手动指令进来该切到 MANUAL");
+    require(rig.reason() == Chassis::DisableReason::MANUAL, "原因该是 MANUAL");
+    require(rig.stop_reason() == Chassis::DisableReason::MANUAL, "停整车的原因为 MANUAL");
+
+    manual.enable = 0U;
+    manual.sequence = 2U;
+    rig.chassis.request_command(manual);
+    rig.run(0.5);
+    require(rig.phase() == Chassis::Phase::RUN, "退回整车模式该重新对位、跑起来");
+}
+
+void scenario_capture()
+{
+    Rig rig;
+    rig.chassis.request_capture(100U, 2U);
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    while (rig.now < us(0.3) + STEP_US)
+    {
+        const std::uint32_t before = rig.chassis.capture().count;
+        rig.step();
+        const Chassis::Capture &capture = rig.chassis.capture();
+        if (capture.count > before)
+        {
+            const Chassis::CaptureSample &sample = rig.capture[capture.count - 1U];
+            require(sample.phase == static_cast<std::uint32_t>(rig.chassis.report().phase), "录制的阶段该与报告一致");
+            if (rig.phase() == Chassis::Phase::RUN)
+            {
+                require(near(sample.vx, rig.chassis.report().vehicle.command.vx, 1.0e-5), "录制里该是交给逆解的速度");
+                require(near(sample.target[4], rig.chassis.report().axes[4].target, 1.0e-5),
+                        "录制里该是这一拍的舵目标");
+            }
+        }
+    }
+    const Chassis::Capture &capture = rig.chassis.capture();
+    require(capture.count == 100U && capture.target == 100U && capture.every == 2U, "录制的条数与间隔不对");
+    for (std::size_t index = 1U; index < capture.count; ++index)
+    {
+        require(rig.capture[index].time_us - rig.capture[index - 1U].time_us == 2U * STEP_US, "相邻两条该差 2 ms");
+    }
+}
+
+void scenario_reject()
+{
+    // init 时轮半径 0 → 返回 false
+    std::array<device::Joint, JOINT_COUNT> joints{};
+    for (device::Joint &joint : joints)
+    {
+        device::JointLink::Binding binding{};
+        binding.modes = device::JointLink::TORQUE_ONLY;
+        binding.motor_maximum_torque_newton_meter = 3.0F;
+        require(device::JointLink::bind(joint, binding), "绑不上关节");
+        device::JointLink::set_available(joint, true);
+    }
+    Chassis::Parameters bad = parameters(1U);
+    bad.drive.wheel_radius_m = 0.0F;
+    Chassis rejected;
+    require(!rejected.init(Chassis::Config{{&joints[0], &joints[1], &joints[2], &joints[3]},
+                                           {&joints[4], &joints[5], &joints[6], &joints[7]},
+                                           bad}),
+            "轮半径 0 时 init 该失败");
+
+    Rig rig;
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(0.5);
+    require(rig.phase() == Chassis::Phase::RUN, "先该跑起来");
+
+    Chassis::Parameters value = rig.chassis_parameters;
+    value.drive.wheel_radius_m = 0.0F;
+    require(!rig.chassis.request_tuning(value), "轮半径 0 的调参该被拒");
+    require(rig.chassis.tuning().rejected_count == 1U, "拒绝次数该加 1");
+
+    value = rig.chassis_parameters;
+    value.drive.maximum_wheel_speed_mps = value.drive.wheel_radius_m * 30.0F + 0.1F;
+    require(!rig.chassis.request_tuning(value), "单轮上限超过轮最大转速的调参该被拒");
+    require(rig.chassis.tuning().rejected_count == 2U, "拒绝次数该加 1");
+
+    value = rig.chassis_parameters;
+    value.vehicle.align_tolerance_rad = 2.0F;
+    require(!rig.chassis.request_tuning(value), "对位容差 2.0 的调参该被拒");
+    require(rig.chassis.tuning().rejected_count == 3U, "拒绝次数该加 1");
+
+    value = rig.chassis_parameters;
+    value.vehicle.enabled = 2U;
+    require(!rig.chassis.request_tuning(value), "enabled = 2 的调参该被拒");
+    require(rig.chassis.tuning().rejected_count == 4U, "拒绝次数该加 1");
+
+    // 旧参数照用，车照常跑
+    rig.run(0.5);
+    require(rig.phase() == Chassis::Phase::RUN && rig.plant.vx > 0.8, "被拒的调参不该影响运行");
+}
+
+} // namespace
+
+int main(int argc, char **argv)
+{
+    const std::string scenario = argc > 1 ? argv[1] : "";
+    if (scenario == "straight")
+    {
+        scenario_straight();
+    }
+    else if (scenario == "lateral")
+    {
+        scenario_lateral();
+    }
+    else if (scenario == "gimbal_frame")
+    {
+        scenario_gimbal_frame();
+    }
+    else if (scenario == "spin")
+    {
+        scenario_spin();
+    }
+    else if (scenario == "spin_translate")
+    {
+        scenario_spin_translate();
+    }
+    else if (scenario == "follow")
+    {
+        scenario_follow();
+    }
+    else if (scenario == "stop")
+    {
+        scenario_stop();
+    }
+    else if (scenario == "restart")
+    {
+        scenario_restart();
+    }
+    else if (scenario == "hold")
+    {
+        scenario_hold();
+    }
+    else if (scenario == "timeout")
+    {
+        scenario_timeout();
+    }
+    else if (scenario == "disabled")
+    {
+        scenario_disabled();
+    }
+    else if (scenario == "no_command")
+    {
+        scenario_no_command();
+    }
+    else if (scenario == "vehicle_off")
+    {
+        scenario_vehicle_off();
+    }
+    else if (scenario == "gate")
+    {
+        scenario_gate();
+    }
+    else if (scenario == "joint_fault")
+    {
+        scenario_joint_fault();
+    }
+    else if (scenario == "wrap")
+    {
+        scenario_wrap();
+    }
+    else if (scenario == "manual")
+    {
+        scenario_manual();
+    }
+    else if (scenario == "capture")
+    {
+        scenario_capture();
+    }
+    else if (scenario == "reject")
+    {
+        scenario_reject();
+    }
+    else
+    {
+        std::fprintf(stderr, "未知场景 %s\n", scenario.c_str());
+        return 1;
+    }
+    return 0;
+}

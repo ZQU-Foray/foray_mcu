@@ -10,6 +10,8 @@ namespace chassis
 namespace
 {
 
+constexpr float HALF_PI{1.57079632679F};
+
 bool gains_valid(const Chassis::Gains &gains, float maximum_output) noexcept
 {
     return std::isfinite(gains.kp) && std::isfinite(gains.ki) && std::isfinite(gains.kd) &&
@@ -34,6 +36,7 @@ bool Chassis::init(const Config &config) noexcept
         {
             return false;
         }
+        joints_[index] = config.wheels[index];
     }
     for (std::size_t index = 0U; index < STEER_COUNT; ++index)
     {
@@ -41,8 +44,9 @@ bool Chassis::init(const Config &config) noexcept
         {
             return false;
         }
+        joints_[WHEEL_COUNT + index] = config.steers[index];
     }
-    if (!parameters_valid(config.parameters) || !init_pids(config.parameters))
+    if (!parameters_valid(config.parameters) || !init_pids(config.parameters) || !drive_.init(config.parameters.drive))
     {
         return false;
     }
@@ -63,6 +67,17 @@ bool Chassis::init(const Config &config) noexcept
     capture_buffer_ = config.capture_buffer;
     capture_capacity_ = config.capture_buffer != nullptr ? config.capture_capacity : 0U;
     capture_skip_ = 0U;
+    capture_vx_ = 0.0F;
+    capture_vy_ = 0.0F;
+    capture_wz_ = 0.0F;
+    command_message_ = topics::command::Chassis{};
+    command_received_us_ = 0U;
+    has_command_ = false;
+    phase_ = Phase::DISABLED;
+    steer_reference_ = {};
+    steer_reference_valid_ = false;
+    align_start_us_ = 0U;
+    vehicle_ = VehicleReport{};
     enabled_ = false;
     last_step_us_ = 0U;
     initialized_ = true;
@@ -85,6 +100,7 @@ void Chassis::step(const hal::os::Microseconds now) noexcept
     (void)apply_limit();
     report_.torque_limit_newton_meter = torque_limit_newton_meter_;
 
+    // 手动指令：sequence 变了就整条检查、合格才生效（调试器写）
     if (command_.sequence != applied_sequence_)
     {
         applied_sequence_ = command_.sequence;
@@ -110,22 +126,18 @@ void Chassis::step(const hal::os::Microseconds now) noexcept
         }
     }
 
-    const bool enabled = applied_.enable != 0U;
-    if (enabled && !enabled_)
+    // 整车指令：收下就是这一拍的输入，新鲜度按收到的时刻算
+    topics::command::Chassis message{};
+    if (command_sub_.update(message))
     {
-        for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
-        {
-            speed_pid_[index].reset();
-            position_pid_[index].reset();
-        }
-    }
-    enabled_ = enabled;
-    report_.phase = enabled ? Phase::MANUAL : Phase::DISABLED;
-    if (!enabled)
-    {
-        disable_joints();
+        command_message_ = message;
+        command_received_us_ = now;
+        has_command_ = true;
+        vehicle_.mode = message.mode;
+        ++vehicle_.commands;
     }
 
+    // 每个关节的测量：反馈计数与这一份反馈的物理量，出力在下面按模式算
     for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
     {
         device::Joint &joint = *joint_at(index);
@@ -145,15 +157,62 @@ void Chassis::step(const hal::os::Microseconds now) noexcept
         axis.online = state.online;
         axis.feedback_valid = state.feedback_valid;
         axis.enabled = state.enabled;
+        axis.output_newton_meter = 0.0F;
+    }
+
+    // 手动优先：调试器写的 enable 为 1 时整车模式让路
+    if (applied_.enable != 0U)
+    {
+        manual_step(dt);
+    }
+    else
+    {
+        vehicle_step(now, dt);
+    }
+
+    update_odometry();
+    report_.phase = phase_;
+    report_.vehicle = vehicle_;
+    record(now);
+}
+
+void Chassis::request_command(const Command &command) noexcept
+{
+    command_ = command;
+}
+
+void Chassis::manual_step(const float dt) noexcept
+{
+    if (phase_ != Phase::MANUAL)
+    {
+        // 刚进手动：复位全部 PID；从 ALIGN/RUN 进来的记下原因
+        for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
+        {
+            speed_pid_[index].reset();
+            position_pid_[index].reset();
+        }
+        if (phase_ == Phase::ALIGN || phase_ == Phase::RUN)
+        {
+            vehicle_.stop_reason = DisableReason::MANUAL;
+        }
+        phase_ = Phase::MANUAL;
+    }
+    enabled_ = true;
+    vehicle_.reason = DisableReason::MANUAL;
+    capture_vx_ = 0.0F;
+    capture_vy_ = 0.0F;
+    capture_wz_ = 0.0F;
+
+    for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
+    {
+        device::Joint &joint = *joint_at(index);
+        const device::JointState &state = joint.state();
+        AxisReport &axis = report_.axes[index];
+
         axis.mode = static_cast<Mode>(applied_.mode[index]);
         axis.target = applied_.target[index];
         axis.output_newton_meter = 0.0F;
 
-        if (!enabled)
-        {
-            axis.status = AxisStatus::DISABLED;
-            continue;
-        }
         if (!state.feedback_valid || !state.online)
         {
             axis.status = AxisStatus::FEEDBACK_INVALID;
@@ -177,12 +236,260 @@ void Chassis::step(const hal::os::Microseconds now) noexcept
             axis.status = AxisStatus::OUTPUT_FAILED;
         }
     }
-    record(now);
 }
 
-void Chassis::request_command(const Command &command) noexcept
+void Chassis::vehicle_step(const hal::os::Microseconds now, const float dt) noexcept
 {
-    command_ = command;
+    // 刚离开手动：先撤销全部出力，这一拍接着按整车模式的判断走
+    if (phase_ == Phase::MANUAL)
+    {
+        device::disable_all(joints_.data(), JOINT_COUNT);
+        phase_ = Phase::DISABLED;
+    }
+    enabled_ = false;
+    capture_vx_ = 0.0F;
+    capture_vy_ = 0.0F;
+    capture_wz_ = 0.0F;
+
+    vehicle_.command_age_us = has_command_ ? static_cast<hal::os::Microseconds>(now - command_received_us_) : 0U;
+    const DisableReason blocked = blocked_reason(now);
+    if (blocked != DisableReason::NONE)
+    {
+        stop(blocked);
+        return;
+    }
+
+    if (phase_ == Phase::DISABLED)
+    {
+        if (!device::enable_all(joints_.data(), JOINT_COUNT))
+        {
+            stop(DisableReason::ENABLE_FAILED);
+            return;
+        }
+        for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
+        {
+            speed_pid_[index].reset();
+            position_pid_[index].reset();
+        }
+        drive_.reset();
+        // 进 ALIGN 时用实测角初始化舵参考，之后一律用上一拍的目标
+        for (std::size_t index = 0U; index < STEER_COUNT; ++index)
+        {
+            steer_reference_[index] = math::wrap_pi(steers_[index]->state().position_rad);
+        }
+        steer_reference_valid_ = false;
+        phase_ = Phase::ALIGN;
+        align_start_us_ = now;
+        ++vehicle_.enable_count;
+    }
+
+    Drive::Input input{};
+    input.mode = command_message_.mode;
+    input.vx = command_message_.vx;
+    input.vy = command_message_.vy;
+    input.wz = command_message_.wz;
+    input.yaw_joint_rad = command_message_.yaw_joint_rad;
+    input.yaw_joint_rate = command_message_.yaw_joint_rate;
+    // 指令里的时刻是链路任务的，可能比本轮的 now 晚：有符号差，负的按 0
+    const std::int32_t age = static_cast<std::int32_t>(now - command_message_.timestamp_us);
+    input.age_us = age > 0 ? static_cast<hal::os::Microseconds>(age) : 0U;
+
+    Drive::Output output{};
+    if (!drive_.update(input, steer_reference_, phase_ == Phase::ALIGN, dt, output))
+    {
+        ++vehicle_.drive_failures;
+        stop(DisableReason::DRIVE_FAILED);
+        return;
+    }
+
+    std::array<float, STEER_COUNT> steer_target{};
+    for (std::size_t index = 0U; index < STEER_COUNT; ++index)
+    {
+        steer_target[index] = math::wrap_pi(output.modules[index].steer_rad);
+        const float measured = math::wrap_pi(steers_[index]->state().position_rad);
+        vehicle_.steer_error_rad[index] = math::wrap_pi(steer_target[index] - measured);
+    }
+
+    if (phase_ == Phase::ALIGN)
+    {
+        bool aligned = true;
+        for (const float error : vehicle_.steer_error_rad)
+        {
+            aligned = aligned && std::fabs(error) <= parameters_.vehicle.align_tolerance_rad;
+        }
+        if (aligned)
+        {
+            phase_ = Phase::RUN;
+            vehicle_.align_duration_us = now - align_start_us_;
+        }
+    }
+
+    bool failed = false;
+    for (std::size_t index = 0U; index < STEER_COUNT; ++index)
+    {
+        const std::size_t joint_index = WHEEL_COUNT + index;
+        // 舵速前馈：一拍要转的目标差太大就当跳变，不给前馈（免得冲一下）
+        float feedforward = 0.0F;
+        if (steer_reference_valid_)
+        {
+            const float difference = math::wrap_pi(steer_target[index] - steer_reference_[index]);
+            if (std::fabs(difference) <= parameters_.maximum_speed_rad_per_second[joint_index] * dt)
+            {
+                feedforward = parameters_.vehicle.steer_rate_feedforward * difference / dt;
+            }
+        }
+        AxisReport &axis = report_.axes[joint_index];
+        axis.mode = Mode::POSITION;
+        axis.target = steer_target[index];
+        axis.status = AxisStatus::ACTIVE;
+        const float torque = steer_output(joint_index, vehicle_.steer_error_rad[index], feedforward, dt);
+        axis.output_newton_meter = torque;
+        if (!steers_[index]->set_torque(torque))
+        {
+            failed = true;
+        }
+    }
+    for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
+    {
+        AxisReport &axis = report_.axes[index];
+        axis.mode = Mode::SPEED;
+        axis.status = AxisStatus::ACTIVE;
+        float torque = 0.0F;
+        float target = 0.0F;
+        if (phase_ == Phase::ALIGN)
+        {
+            // 对位时轮不出力
+            speed_pid_[index].reset();
+        }
+        else
+        {
+            // 舵没转到位时少推歪：轮速目标乘 max(0, cos 舵误差)
+            const float cosine = std::cos(vehicle_.steer_error_rad[index]);
+            target = output.wheel_rad_per_second[index] * (cosine > 0.0F ? cosine : 0.0F);
+            torque = axis_output(index, Mode::SPEED, target, dt);
+        }
+        axis.target = target;
+        axis.output_newton_meter = torque;
+        if (!wheels_[index]->set_torque(torque))
+        {
+            failed = true;
+        }
+    }
+
+    for (std::size_t index = 0U; index < STEER_COUNT; ++index)
+    {
+        steer_reference_[index] = steer_target[index];
+    }
+    steer_reference_valid_ = true;
+
+    vehicle_.mode = command_message_.mode;
+    vehicle_.yaw_joint_rad = output.yaw_joint_rad;
+    vehicle_.target = output.target;
+    vehicle_.command = output.command;
+    for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
+    {
+        vehicle_.wheel_rad_per_second[index] = output.wheel_rad_per_second[index];
+    }
+    vehicle_.reason = DisableReason::NONE;
+    capture_vx_ = output.command.vx;
+    capture_vy_ = output.command.vy;
+    capture_wz_ = output.command.wz;
+
+    if (failed)
+    {
+        stop(DisableReason::OUTPUT_FAILED);
+    }
+}
+
+Chassis::DisableReason Chassis::blocked_reason(const hal::os::Microseconds now) const noexcept
+{
+    if (parameters_.vehicle.enabled == 0U)
+    {
+        return DisableReason::VEHICLE_OFF;
+    }
+    if (!has_command_)
+    {
+        return DisableReason::NO_COMMAND;
+    }
+    if (hal::os::has_elapsed(command_received_us_, parameters_.vehicle.command_timeout_us, now))
+    {
+        return DisableReason::COMMAND_TIMEOUT;
+    }
+    if (command_message_.mode == topics::command::ChassisMode::DISABLED)
+    {
+        return DisableReason::COMMAND_DISABLED;
+    }
+    for (const device::Joint *joint : joints_)
+    {
+        if (joint->inhibited())
+        {
+            return DisableReason::GATE_LOCKED;
+        }
+    }
+    for (const device::Joint *joint : joints_)
+    {
+        const device::JointState &state = joint->state();
+        if (!state.online || !state.feedback_valid || state.fault)
+        {
+            return DisableReason::JOINT_FAULT;
+        }
+    }
+    for (const device::Joint *joint : joints_)
+    {
+        if (!joint->available())
+        {
+            return DisableReason::JOINT_UNAVAILABLE;
+        }
+    }
+    return DisableReason::NONE;
+}
+
+void Chassis::stop(const DisableReason reason) noexcept
+{
+    if (phase_ == Phase::ALIGN || phase_ == Phase::RUN)
+    {
+        vehicle_.stop_reason = reason;
+    }
+    phase_ = Phase::DISABLED;
+    disable_joints();
+    drive_.reset();
+    steer_reference_valid_ = false;
+    vehicle_.reason = reason;
+    capture_vx_ = 0.0F;
+    capture_vy_ = 0.0F;
+    capture_wz_ = 0.0F;
+    for (AxisReport &axis : report_.axes)
+    {
+        axis.status = AxisStatus::DISABLED;
+    }
+}
+
+void Chassis::update_odometry() noexcept
+{
+    bool valid = true;
+    for (const device::Joint *joint : joints_)
+    {
+        valid = valid && joint->state().feedback_valid;
+    }
+    kinematics::ChassisVelocity odometry{};
+    if (valid)
+    {
+        std::array<float, WHEEL_COUNT> wheel_rates{};
+        std::array<float, STEER_COUNT> steer_angles{};
+        for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
+        {
+            wheel_rates[index] = wheels_[index]->state().velocity_rad_per_second;
+        }
+        for (std::size_t index = 0U; index < STEER_COUNT; ++index)
+        {
+            steer_angles[index] = math::wrap_pi(steers_[index]->state().position_rad);
+        }
+        if (!drive_.odometry(wheel_rates, steer_angles, odometry))
+        {
+            odometry = kinematics::ChassisVelocity{};
+        }
+    }
+    report_.odometry = odometry;
 }
 
 void Chassis::request_capture(const std::uint32_t count, const std::uint32_t decimation) noexcept
@@ -224,6 +531,37 @@ bool Chassis::parameters_valid(const Parameters &parameters) const noexcept
         {
             return false;
         }
+    }
+    if (!Drive::parameters_valid(parameters.drive))
+    {
+        return false;
+    }
+    // 轮速目标超过关节的最大转速时会被速度环削掉，四个轮不再按比例，车会走歪
+    for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
+    {
+        if (parameters.drive.maximum_wheel_speed_mps >
+            parameters.drive.wheel_radius_m * parameters.maximum_speed_rad_per_second[index])
+        {
+            return false;
+        }
+    }
+    if (parameters.vehicle.enabled > 1U)
+    {
+        return false;
+    }
+    if (!std::isfinite(parameters.vehicle.align_tolerance_rad) || parameters.vehicle.align_tolerance_rad <= 0.0F ||
+        parameters.vehicle.align_tolerance_rad > HALF_PI)
+    {
+        return false;
+    }
+    if (!std::isfinite(parameters.vehicle.steer_rate_feedforward) || parameters.vehicle.steer_rate_feedforward < 0.0F ||
+        parameters.vehicle.steer_rate_feedforward > 2.0F)
+    {
+        return false;
+    }
+    if (parameters.vehicle.command_timeout_us == 0U || parameters.vehicle.command_timeout_us > 1000000U)
+    {
+        return false;
     }
     return true;
 }
@@ -317,6 +655,7 @@ bool Chassis::apply_tuning() noexcept
         return false;
     }
     parameters_ = tuning_.parameters;
+    (void)drive_.retune(parameters_.drive);
     tuning_.applied_sequence = sequence;
     return true;
 }
@@ -337,6 +676,16 @@ bool Chassis::apply_limit() noexcept
     }
     torque_limit_newton_meter_ = value;
     return true;
+}
+
+void Chassis::disable_joints() noexcept
+{
+    for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
+    {
+        joint_at(index)->disable();
+        speed_pid_[index].reset();
+        position_pid_[index].reset();
+    }
 }
 
 void Chassis::record(const hal::os::Microseconds now) noexcept
@@ -375,10 +724,9 @@ void Chassis::record(const hal::os::Microseconds now) noexcept
     CaptureSample &sample = capture_buffer_[capture_.count];
     sample.time_us = now;
     sample.phase = static_cast<std::uint32_t>(report_.phase);
-    // 第 1 步还没有整车模式：交给逆解的速度记 0
-    sample.vx = 0.0F;
-    sample.vy = 0.0F;
-    sample.wz = 0.0F;
+    sample.vx = capture_vx_;
+    sample.vy = capture_vy_;
+    sample.wz = capture_wz_;
     for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
     {
         sample.target[index] = report_.axes[index].target;
@@ -387,16 +735,6 @@ void Chassis::record(const hal::os::Microseconds now) noexcept
         sample.output[index] = report_.axes[index].output_newton_meter;
     }
     ++capture_.count;
-}
-
-void Chassis::disable_joints() noexcept
-{
-    for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
-    {
-        joint_at(index)->disable();
-        speed_pid_[index].reset();
-        position_pid_[index].reset();
-    }
 }
 
 float Chassis::axis_output(const std::size_t index, const Mode mode, const float target, const float dt) noexcept
@@ -456,6 +794,37 @@ float Chassis::axis_output(const std::size_t index, const Mode mode, const float
         return 0.0F;
     }
     return math::limit(output, -maximum_torque, maximum_torque);
+}
+
+float Chassis::steer_output(const std::size_t index,
+                            const float error_rad,
+                            const float feedforward,
+                            const float dt) noexcept
+{
+    const device::JointState &state = joint_at(index)->state();
+    const float maximum_speed = parameters_.maximum_speed_rad_per_second[index];
+    // 整车模式下舵不受功率钳位：6020 不在裁判系统的底盘输出口上
+    const float maximum_torque = parameters_.maximum_torque_newton_meter[index];
+    // 角度环只看到回绕后的误差，看不到连续角
+    if (!position_pid_[index].calculate_loop(0.0F, error_rad, dt))
+    {
+        report_.axes[index].status = AxisStatus::LOOP_FAILED;
+        return 0.0F;
+    }
+    const float speed_target = math::limit(position_pid_[index].get_out() + feedforward, -maximum_speed, maximum_speed);
+    const float integral_before = speed_pid_[index].get_integral_error();
+    if (!speed_pid_[index].calculate_loop(state.velocity_rad_per_second, speed_target, dt))
+    {
+        report_.axes[index].status = AxisStatus::LOOP_FAILED;
+        return 0.0F;
+    }
+    const float raw = speed_pid_[index].get_out();
+    const float output = math::limit(raw, -maximum_torque, maximum_torque);
+    if (output != raw)
+    {
+        (void)speed_pid_[index].set_integral_error(integral_before);
+    }
+    return output;
 }
 
 } // namespace chassis

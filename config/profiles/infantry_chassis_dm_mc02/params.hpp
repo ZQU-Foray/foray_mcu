@@ -64,6 +64,22 @@ inline constexpr chassis::Chassis::Parameters CHASSIS{
     {3.69F, 3.69F, 3.69F, 3.69F, 2.0F, 2.0F, 2.0F, 2.0F},
     {30.0F, 30.0F, 30.0F, 30.0F, 30.0F, 30.0F, 30.0F, 30.0F},
     0.001F,
+    // 整车：模块坐标、轮半径是占位，S1 实测后改；速度、加速度先按落地低速给，S2 上板逐步放开。
+    chassis::Drive::Parameters{
+        {{{0.20F, 0.20F}, {-0.20F, 0.20F}, {-0.20F, -0.20F}, {0.20F, -0.20F}}}, // 左上、左下、右下、右上
+        0.060F,                                                                 // wheel_radius_m
+        1.50F,  // maximum_wheel_speed_mps：≤ 0.06 × 30 = 1.8
+        0.02F,  // standstill_speed_mps
+        0.50F,  // maximum_speed_mps：落地低速
+        2.0F,   // maximum_rate_rad_per_second
+        1.0F,   // acceleration_mps2
+        4.0F,   // angular_acceleration_rad_per_second2
+        4.0F,   // follow_kp
+        0.2F,   // follow_kd
+        10000U, // extrapolation_limit_us
+    },
+    // enabled = 0：S1 标定完之前整车模式关着，手动模式照常可用
+    chassis::Chassis::VehicleParameters{0U, 0.10F, 1.0F, 30000U},
 };
 
 // 电流计分电板（USART1，115200）：每个轮用分电板的哪一路，0xFF = 未接。

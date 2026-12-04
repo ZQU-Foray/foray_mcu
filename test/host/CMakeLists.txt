@@ -60,6 +60,16 @@ host_test(chassis
 host_test(chassis_drive
     SOURCES unit/chassis/drive_test.cpp
     LINK app_chassis)
+# 底盘整车模式：8 个关节由测试经 JointLink 扮演驱动，车体、轮、舵是 vehicle_sim.hpp 的模型；
+# command.chassis 由测试发布（云台的 yaw 在世界系里给定，θ = 云台 yaw − 车体 yaw）。场景按参数分进程运行。
+host_test(chassis_vehicle NO_TEST
+    SOURCES unit/chassis/vehicle_test.cpp
+    LINK app_chassis platform_mock)
+foreach(scenario
+        straight lateral gimbal_frame spin spin_translate follow stop restart hold
+        timeout disabled no_command vehicle_off gate joint_fault wrap manual capture reject)
+    add_test(NAME chassis_vehicle_${scenario} COMMAND test_chassis_vehicle ${scenario})
+endforeach()
 # 底盘的 chassis.state（L3 的最小版本）：关节由测试经 JointLink 扮演驱动。
 host_test(chassis_status
     SOURCES unit/chassis/status_test.cpp

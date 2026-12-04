@@ -52,8 +52,8 @@ target_link_libraries(app_motor_bench PUBLIC
     hal_os
     utils_math)
 
-# app_chassis：底盘能力（当前是 4 轮 + 4 舵的电机组：力矩/转速/位置闭环，逐关节手动指令）。
-# 关节由组合根注入；能力不认识电机品牌。Status 发布最小的 chassis.state。
+# app_chassis：4 轮 + 4 舵：整车速度模式（状态机、舵轮逆解）与逐关节手动模式，外加录制。
+# 关节由组合根注入；能力不认识电机品牌。Status 发布 chassis.state。
 app_library(app_chassis
     chassis/chassis.cpp
     chassis/chassis.hpp
