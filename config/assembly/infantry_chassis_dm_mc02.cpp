@@ -182,7 +182,7 @@ bool boot_init(void)
 {
     return hal::init() &&
            g_power_outputs.init(actuator::PowerOutputs::Config{
-               POWER_RAILS.data(), POWER_RAILS.size(), hal::Gpio::Level::HIGH, params::POWER_OUTPUTS}) &&
+               POWER_RAILS.data(), POWER_RAILS.size(), hal::gpio::Level::HIGH, params::POWER_OUTPUTS}) &&
            g_imu.init(imu::Imu::Config{&g_bmi088,
                                        &g_heater,
                                        board::IMU_ACCEL_INTERRUPT,

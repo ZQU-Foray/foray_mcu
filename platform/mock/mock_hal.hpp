@@ -72,10 +72,10 @@ void reset() noexcept;
 void set_capabilities(std::uint8_t pin, bool output, bool interrupt) noexcept;
 
 /** 设置输入电平（read() 读到的值）。 */
-void set_level(std::uint8_t pin, hal::Gpio::Level level) noexcept;
+void set_level(std::uint8_t pin, hal::gpio::Level level) noexcept;
 
 /** 当前电平：write()、toggle() 或 set_level() 最后设定的值。 */
-[[nodiscard]] hal::Gpio::Level level(std::uint8_t pin) noexcept;
+[[nodiscard]] hal::gpio::Level level(std::uint8_t pin) noexcept;
 
 /** write() 与 toggle() 成功的次数。 */
 [[nodiscard]] std::uint32_t write_count(std::uint8_t pin) noexcept;

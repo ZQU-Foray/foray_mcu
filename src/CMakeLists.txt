@@ -38,6 +38,7 @@ framework_interface(hal
     hal/callback.hpp
     hal/can.hpp
     hal/gpio.hpp
+    hal/handle_access.hpp
     hal/init.hpp
     hal/nvs.hpp
     hal/pwm.hpp

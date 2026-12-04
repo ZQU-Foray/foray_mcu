@@ -86,8 +86,8 @@ class Imu final
     {
         device::Bmi088 *imu;
         device::Bmi088Heater *heater; // 精确标定与恒温要用；快窗口不依赖它，但恒温是长期精度的前提
-        hal::Gpio accel_interrupt; // 加速度计数据就绪（外部中断）
-        hal::Gpio gyro_interrupt;  // 陀螺仪数据就绪（外部中断）
+        hal::gpio::Pin accel_interrupt; // 加速度计数据就绪（外部中断）
+        hal::gpio::Pin gyro_interrupt;  // 陀螺仪数据就绪（外部中断）
         hal::Nvs nvs; // 零偏-温度记录存这里；这块区不可用时只影响"复位后沿用标定"
         Parameters parameters;
     };
@@ -158,7 +158,7 @@ class Imu final
     void settle(topics::imu::State state, hal::os::Microseconds now) noexcept;
     [[nodiscard]] topics::imu::Attitude make_attitude(const estimate::Vqf::State &estimate) const noexcept;
 
-    Config config_{nullptr, nullptr, hal::Gpio{0U}, hal::Gpio{0U}, hal::Nvs{0U}, Parameters{}};
+    Config config_{nullptr, nullptr, hal::gpio::Pin{0U}, hal::gpio::Pin{0U}, hal::Nvs{0U}, Parameters{}};
     topic::Publisher<topics::imu::Event> event_publisher_{};
     topic::Subscriber<topics::imu::Event> event_{topics::imu::event};
     topic::Publisher<topics::imu::Attitude> attitude_publisher_{};

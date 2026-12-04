@@ -37,8 +37,8 @@ bool ImuCheck::init(const Config &config) noexcept
     config.imu->init(config.parameters.driver);
     config.imu->set_completion_notification(on_transfer_complete, this);
     // 中断最后打开：之前的状态都已就绪
-    if (!config.accel_interrupt.set_interrupt(on_accel_ready, this) ||
-        !config.gyro_interrupt.set_interrupt(on_gyro_ready, this))
+    if (!hal::gpio::set_interrupt(config.accel_interrupt, on_accel_ready, this) ||
+        !hal::gpio::set_interrupt(config.gyro_interrupt, on_gyro_ready, this))
     {
         return false;
     }

@@ -42,9 +42,9 @@ class ImuCheck final
     struct Config
     {
         device::Bmi088 *imu;
-        device::Bmi088Heater *heater; // 可以为空：不加热
-        hal::Gpio accel_interrupt;    // 加速度计数据就绪（外部中断）
-        hal::Gpio gyro_interrupt;     // 陀螺仪数据就绪（外部中断）
+        device::Bmi088Heater *heater;   // 可以为空：不加热
+        hal::gpio::Pin accel_interrupt; // 加速度计数据就绪（外部中断）
+        hal::gpio::Pin gyro_interrupt;  // 陀螺仪数据就绪（外部中断）
         Parameters parameters;
     };
 
@@ -82,7 +82,7 @@ class ImuCheck final
 
     void handle_sample(const device::Bmi088SampleRecord &record, bool gyroscope) noexcept;
 
-    Config config_{nullptr, nullptr, hal::Gpio{0U}, hal::Gpio{0U}, Parameters{}};
+    Config config_{nullptr, nullptr, hal::gpio::Pin{0U}, hal::gpio::Pin{0U}, Parameters{}};
     topic::Publisher<topics::bringup::ImuEvent> event_publisher_{};
     topic::Subscriber<topics::bringup::ImuEvent> event_{topics::bringup::imu_event};
     topic::Publisher<topics::bringup::Imu> imu_publisher_{};

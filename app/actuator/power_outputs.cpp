@@ -9,13 +9,13 @@ bool PowerOutputs::init(const Config &config) noexcept
     {
         return false;
     }
-    const hal::Gpio::Level off_level =
-        config.on_level == hal::Gpio::Level::HIGH ? hal::Gpio::Level::LOW : hal::Gpio::Level::HIGH;
-    const hal::Gpio::Level level = config.parameters.on ? config.on_level : off_level;
+    const hal::gpio::Level off_level =
+        config.on_level == hal::gpio::Level::HIGH ? hal::gpio::Level::LOW : hal::gpio::Level::HIGH;
+    const hal::gpio::Level level = config.parameters.on ? config.on_level : off_level;
     bool written = true;
     for (std::size_t index = 0U; index < config.count; ++index)
     {
-        written = config.outputs[index].write(level) && written; // 一路失败也继续写其余各路
+        written = hal::gpio::write(config.outputs[index], level) && written; // 一路失败也继续写其余各路
     }
     on_ = written && config.parameters.on;
     return written;

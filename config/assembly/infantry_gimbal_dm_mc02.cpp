@@ -147,7 +147,7 @@ bool boot_init(void)
     // 电源输出最先打开：达妙电机上电自检约 1 s。达妙驱动的 init() 接上关节，所以排在云台之前
     return hal::init() &&
            g_power_outputs.init(actuator::PowerOutputs::Config{
-               POWER_RAILS.data(), POWER_RAILS.size(), hal::Gpio::Level::HIGH, params::POWER_OUTPUTS}) &&
+               POWER_RAILS.data(), POWER_RAILS.size(), hal::gpio::Level::HIGH, params::POWER_OUTPUTS}) &&
            g_imu.init(imu::Imu::Config{&g_bmi088,
                                        &g_heater,
                                        board::IMU_ACCEL_INTERRUPT,

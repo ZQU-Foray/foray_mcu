@@ -143,7 +143,7 @@ bool boot_init(void)
     // 电源输出最先打开：达妙电机上电自检约 1 s
     return hal::init() &&
            g_power_outputs.init(actuator::PowerOutputs::Config{
-               POWER_RAILS.data(), POWER_RAILS.size(), hal::Gpio::Level::HIGH, params::POWER_OUTPUTS}) &&
+               POWER_RAILS.data(), POWER_RAILS.size(), hal::gpio::Level::HIGH, params::POWER_OUTPUTS}) &&
            g_heartbeat.init() && g_monitor.init(params::MONITOR) &&
            g_imu_check.init(bringup::ImuCheck::Config{
                &g_imu, &g_heater, board::IMU_ACCEL_INTERRUPT, board::IMU_GYRO_INTERRUPT, params::IMU}) &&

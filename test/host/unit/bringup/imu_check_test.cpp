@@ -84,10 +84,11 @@ int main()
     bringup::ImuCheck check;
     const bringup::ImuCheck::Parameters parameters{
         device::Bmi088::Config{}, estimate::IDENTITY_AXIS_MAPPING, 1000U, 200U, 50.0F};
-    assert(check.init(bringup::ImuCheck::Config{&imu, &heater, hal::Gpio{ACCEL_PIN}, hal::Gpio{GYRO_PIN}, parameters}));
+    assert(check.init(
+        bringup::ImuCheck::Config{&imu, &heater, hal::gpio::Pin{ACCEL_PIN}, hal::gpio::Pin{GYRO_PIN}, parameters}));
     bringup::ImuCheck second;
-    assert(
-        !second.init(bringup::ImuCheck::Config{&imu, nullptr, hal::Gpio{ACCEL_PIN}, hal::Gpio{GYRO_PIN}, parameters}));
+    assert(!second.init(
+        bringup::ImuCheck::Config{&imu, nullptr, hal::gpio::Pin{ACCEL_PIN}, hal::gpio::Pin{GYRO_PIN}, parameters}));
 
     // 驱动初始化：按时间推进（任务的 1 ms 超时），完成中断会发布 imu_event
     for (int round = 0; round < 1000 && !check.report().ready; ++round)

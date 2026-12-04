@@ -26,14 +26,14 @@ inline constexpr std::uint8_t CAN_COUNT{3U};
 
 // ---- GPIO（port/gpio.cpp）----
 // 电源输出：高电平打开，上电为关。
-inline constexpr hal::Gpio POWER_24V_0{0U};
-inline constexpr hal::Gpio POWER_24V_1{1U};
-inline constexpr hal::Gpio POWER_5V{2U};
+inline constexpr hal::gpio::Pin POWER_24V_0{0U};
+inline constexpr hal::gpio::Pin POWER_24V_1{1U};
+inline constexpr hal::gpio::Pin POWER_5V{2U};
 // BMI088 的数据就绪：输入，上升沿外部中断（set_interrupt 可用）。
-inline constexpr hal::Gpio IMU_ACCEL_INTERRUPT{3U};
-inline constexpr hal::Gpio IMU_GYRO_INTERRUPT{4U};
+inline constexpr hal::gpio::Pin IMU_ACCEL_INTERRUPT{3U};
+inline constexpr hal::gpio::Pin IMU_GYRO_INTERRUPT{4U};
 // 板上的用户按键：输入，没有外部中断。
-inline constexpr hal::Gpio USER_KEY{5U};
+inline constexpr hal::gpio::Pin USER_KEY{5U};
 inline constexpr std::uint8_t GPIO_COUNT{6U};
 
 // ---- PWM（port/pwm.cpp）----
