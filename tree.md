@@ -29,7 +29,7 @@ foray_mcu/
 │   ├── lib/                  control（pid、slope、heater_control、state_feedback）、estimate（vqf、四元数 EKF、零偏标定、bias_store、eso）、filter、kinematics（omni/mecanum 的 Kinematics、四舵轮的 Swerve）、component（目录名即命名空间名）
 │   └── driver/               can_bus（CAN 总线分发）、motor（joint.hpp 关节；dji/、dm/ 品牌驱动与型号常量，Decision-20261102-03）、bmi088、buzzer、ws2812、protocol/{dji,dm,sbus}（构造时接收 hal 句柄，F2 第 5 步）、protocol/referee（裁判系统帧层、命令表与接收解码，Decision-20261126-01）、protocol/power_meter（电流计分电板帧层与解码，Decision-20261128-04）、protocol/board_link（板间链路帧层：定界与组帧，Decision-20261202-02）
 ├── app/                      产品（include 根：#include "topics/bringup.hpp"）；固件与宿主构建都加入
-│   ├── CMakeLists.txt        产品的全部 target：app_topics、app_actuator、app_imu、app_pc_link、app_referee、app_gimbal、app_remote、app_command、app_bringup、app_motor_bench、app_chassis、app_power_meter、app_board_link、app_common（只在固件构建中）
+│   ├── CMakeLists.txt        产品的全部 target：app_topics、app_actuator、app_imu、app_pc_link、app_referee、app_gimbal、app_remote、app_command、app_bringup、app_chassis、app_power_meter、app_board_link、app_common（只在固件构建中）
 │   ├── topics/               topic 清单：bringup.hpp（heartbeat、imu_event、imu、sbus）、safety.hpp（stop）、imu.hpp（event、attitude）、pc_link.hpp（control）、operator_input.hpp（共用的操作输入类型）、remote.hpp（input）、command.hpp（gimbal、chassis）、gimbal.hpp（state）、chassis.hpp（state）、referee.hpp（match、self、power、ammo、team、field、events、link、map_command）、power.hpp（measurement）、all.hpp（topics::ALL）；约定见 README.md
 │   ├── imu/                  IMU 能力 Imu：云台姿态 imu.attitude、上电快速零偏（0.5 s）与后台精确标定、Flash 零偏-温度记录、yaw 归零（Decision-20261103-01、20261125-02、20261125-03）
 │   ├── pc_link/              上位机链路能力 PcLink：RoboLink v0.2 经 USB，姿态上传、控制快照发布到 pc_link.control（Decision-20261103-01）；快照的角加速度前馈见 Decision-20261126-02
@@ -38,7 +38,6 @@ foray_mcu/
 │   ├── chassis/              底盘能力 Chassis：4 轮（M3508，CAN1）+ 4 舵（GM6020，CAN2）。整车速度模式：command.chassis → Drive（drive.*：钳位、云台系斜坡、按 θ 转到车体系、Swerve 逆解）→ 轮速度环、舵角度环 + 舵速前馈，状态机 DISABLED → ALIGN → RUN；逐关节手动模式与在线调参（Decision-20261128-01）；录制、轮速里程计（Decision-20261204-01）；Status 发布 chassis.state（阶段、实测速度，wz 优先用 IMU，Decision-20261203-04、Decision-20261204-01）
 │   ├── power_meter/          电流计分电板 PowerMeter：USART1 私有协议 → power.measurement（4 轮功率/电压/电流、有效位、总功率；通道映射在 profile）（Decision-20261128-04）
 │   ├── board_link/           板间链路（RS485，USART2）：协议 v1 的消息与附加组、组轮换、云台端 GimbalEnd 与底盘端 ChassisEnd（收发，不接 topic；Decision-20261202-02）；接 topic 的两端 GimbalNode、ChassisNode（含调试器注入，Decision-20261203-04）
-│   ├── motor_bench/          电机台架 MotorBench：两轴力矩/转速/位置闭环，EmberProbe 写指令与增益、读报告；3508/6020 上板验证用（Decision-20261126-03）；2026-11-28 起从底盘 profile 退役，保留作宿主回归
 │   ├── gimbal/               云台能力 Gimbal：IMU 闭环双轴串级、力矩模式、DISABLED/ENABLING/HOLD/TRACK、安全门（Decision-20261105-01）；axis_loop.hpp 是单轴控制律；调试接口：录制与在线调参（Decision-20261106-01）
 │   ├── remote/               遥控能力 Remote：SBUS → 统一的操作输入 remote.input（Decision-20261105-03）
 │   ├── command/              仲裁 Arbiter：操作输入 → 功能（RUN/AUTO_AIM/FIRE/SPIN/FREE）与安全；发布 safety.stop、command.gimbal 与 command.chassis（Decision-20261105-03、Decision-20261203-03）

@@ -292,7 +292,7 @@ jobs:
           cmake --preset arm-release -B build/arm-release-gimbal -DPROFILE=infantry_gimbal_dm_mc02
           cmake --build build/arm-release-gimbal
 
-      # 底盘节点：电机台架（M3508 + GM6020）+ 裁判系统；以后底盘能力在这条线上增量加
+      # 底盘节点：4 轮 + 4 舵底盘、IMU、裁判系统、电流计、板间链路
       - name: 构建固件（infantry_chassis_dm_mc02）
         shell: bash
         run: |

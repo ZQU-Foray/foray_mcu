@@ -344,7 +344,6 @@ WHITELIST = {
         "board_link",  # 板间链路（RS485）：消息、附加组与两端的收发
         "command",  # 仲裁：功能映射与安全
         "launch",
-        "motor_bench",  # 电机台架：3508/6020 的力矩/转速/位置闭环
         "host_sim",  # 宿主下位机的组合点（Decision-20261113-01）
     },
     "src": {

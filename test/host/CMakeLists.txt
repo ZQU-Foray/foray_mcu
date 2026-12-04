@@ -44,10 +44,6 @@ host_test(angle_wrap
 host_test(dm_motor
     SOURCES unit/motor/dm_motor_test.cpp
     LINK driver_motor_dm platform_mock)
-# 电机台架：M3508 + GM6020 经 DjiMotor 与 mock CAN，台架闭环只经关节 Joint。
-host_test(motor_bench
-    SOURCES unit/motor_bench/motor_bench_test.cpp
-    LINK app_motor_bench driver_motor_dji platform_mock)
 # 舵轮运动学：逆解/正解、就近展开、±π 翻转换向、零速保持与饱和缩放
 host_test(swerve
     SOURCES unit/kinematics/swerve_test.cpp
@@ -317,7 +313,6 @@ host_test(axis_loop
 set(MOTOR_BOUNDARY_FILES
     "${PROJECT_SOURCE_DIR}/src/driver/motor/joint.hpp"
     "${PROJECT_SOURCE_DIR}/app/gimbal/gimbal.hpp"
-    "${PROJECT_SOURCE_DIR}/app/motor_bench/motor_bench.hpp"
     "${PROJECT_SOURCE_DIR}/app/chassis/chassis.hpp")
 foreach(source IN LISTS MOTOR_BOUNDARY_FILES)
     if(NOT EXISTS "${source}")

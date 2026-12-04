@@ -36,7 +36,6 @@ CI 的 `host-tests` 作业（`.github/workflows/ci.yml`）在 GitHub Actions 的
 | `angle_wrap` | `unit/motor/angle_wrap_test.cpp` | `driver_motor_dji` + `platform_mock`（转子多圈累计按不超过半圈解释） |
 | `can_bus` | `unit/can_bus/can_bus_test.cpp` | `driver_can_bus` + `platform_mock`（按帧 ID 分发、区间重叠、兜底、没人认领、每周期回调顺序、总线占用、负载估算） |
 | `joint` | `unit/motor/joint_test.cpp` | `driver_motor` + `platform_mock`（关节：绑定检查、机构换算、出力门控、指令超时、时间戳晚于 now、安全门禁止、全组使能，Decision-20261102-03） |
-| `motor_bench` | `unit/motor_bench/motor_bench_test.cpp` | `app_motor_bench` + `driver_motor_dji` + `platform_mock`（M3508（CAN1）+ GM6020（CAN2）经 DjiMotor 与 mock CAN；台架力矩帧逐字节、转速/位置方向、无效指令、反馈无效、在线调参与拒绝、失能，Decision-20261126-03） |
 | `dm_motor` | `unit/motor/dm_motor_test.cpp` | `driver_motor_dm` + `platform_mock`（经 CanBus 收帧、经关节控制：启动核对的帧顺序、重发、各项不符、配置检查、清错与使能确认、指令超时、时间戳晚于本轮 now、使能失败、运行中故障与复位、离线、多圈位置与机构换算、阻抗的位置回绕、共用 MST_ID、同一 CanBus 上两组）。电机由 `unit/motor/dm_fake_motor.hpp` 按说明书的帧格式扮演 |
 | `bmi088_acquisition` | `unit/imu_acquisition/bmi088_acquisition_test.cpp` | `driver_bmi088` + `platform_mock`（SPI 应答函数扮演 BMI088：初始化、进行中的数据就绪、共享 SPI、合并、有界队列、提前完成、时基回绕、DMA 错误） |
 | `hal_gpio_pwm`、`hal_can`、`hal_spi`、`hal_uart`、`hal_usb_cdc` | `unit/hal/*_test.cpp` | `platform_mock`：hal 契约 v1 在替身上的语义（参数检查、结果优先级、通知时机、能力分级、Uart 与 UsbCdc 同形）。替身是驱动测试的依据 |

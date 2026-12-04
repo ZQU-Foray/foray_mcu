@@ -40,18 +40,6 @@ app_library(app_actuator
     actuator/power_outputs.hpp)
 target_link_libraries(app_actuator PUBLIC app_topics middleware_topic driver_motor hal_os)
 
-# app_motor_bench：电机台架（两轴力矩/转速/位置闭环），只给 infantry_chassis_dm_mc02 profile 用。
-# 关节由组合根注入；台架不认识电机品牌，也不依赖 topic。
-app_library(app_motor_bench
-    motor_bench/motor_bench.cpp
-    motor_bench/motor_bench.hpp)
-target_link_libraries(app_motor_bench PUBLIC
-    driver_motor
-    lib_control
-    hal
-    hal_os
-    utils_math)
-
 # app_chassis：4 轮 + 4 舵：整车速度模式（状态机、舵轮逆解）与逐关节手动模式，外加录制。
 # 关节由组合根注入；能力不认识电机品牌。Status 发布 chassis.state。
 app_library(app_chassis

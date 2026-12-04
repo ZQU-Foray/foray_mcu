@@ -34,7 +34,7 @@
 - [ ] **G1 清理**（不改固件行为）
   - [x] 登记方向对齐（Decision-20261204-02），15 条 Proposed 改状态（14 条 Accepted、1 条 Rejected）
   - [x] 文档减负：plan.md 存档后改写；AGENTS.md、tree.md、README.md、architecture.md §0、`docs/ai/README.md` 去掉进度描述
-  - [ ] 删除电机台架：`app/motor_bench` 与宿主测试 `motor_bench`（Decision-20261126-03 Rejected）
+  - [x] 删除电机台架：`app/motor_bench` 与宿主测试 `motor_bench`（Decision-20261126-03 Rejected）
   - [ ] `params.hpp` 改具名字段写法（三个 profile）。验收：三个 profile 的 Debug 与 Release `.bin` 与改前逐字节一致
 - [ ] **G2 硬件契约改写法**：自由函数 + 不透明句柄（gpio、pwm、can、spi、uart、usb_cdc、nvs），port、mock、host_sim、驱动、能力、测试一起改；不改行为
   - 验收：宿主测试全过；固件的函数与对象除改名外大小一致；两块板台架冒烟（bringup 探测、两节点链路）
