@@ -57,6 +57,8 @@ target_link_libraries(app_motor_bench PUBLIC
 app_library(app_chassis
     chassis/chassis.cpp
     chassis/chassis.hpp
+    chassis/drive.cpp
+    chassis/drive.hpp
     chassis/status.cpp
     chassis/status.hpp)
 target_link_libraries(app_chassis PUBLIC
@@ -64,6 +66,7 @@ target_link_libraries(app_chassis PUBLIC
     middleware_topic
     driver_motor
     lib_control
+    lib_kinematics
     hal
     hal_os
     utils_math)

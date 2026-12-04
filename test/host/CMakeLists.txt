@@ -56,6 +56,10 @@ host_test(swerve
 host_test(chassis
     SOURCES unit/chassis/chassis_test.cpp
     LINK app_chassis driver_motor_dji platform_mock)
+# 整车的指令换算与舵轮逆解：纯计算，不碰关节。
+host_test(chassis_drive
+    SOURCES unit/chassis/drive_test.cpp
+    LINK app_chassis)
 # 底盘的 chassis.state（L3 的最小版本）：关节由测试经 JointLink 扮演驱动。
 host_test(chassis_status
     SOURCES unit/chassis/status_test.cpp
