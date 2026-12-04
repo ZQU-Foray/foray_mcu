@@ -27,7 +27,7 @@ class Bmi088 final
 {
   public:
     static constexpr hal::os::Microseconds TEMPERATURE_PERIOD_US{40000U};
-    /** 可选能力：本驱动只用 hal::Spi 的异步事务，没有阻塞回退。 */
+    /** 可选能力：本驱动只用 hal::spi 的异步事务，没有阻塞回退。 */
     static constexpr bool REQUIRES_SPI_ASYNC{true};
 
     struct Config final
@@ -42,7 +42,7 @@ class Bmi088 final
         ERROR
     };
 
-    constexpr Bmi088(hal::Spi accelerometer, hal::Spi gyroscope) noexcept
+    constexpr Bmi088(hal::spi::Device accelerometer, hal::spi::Device gyroscope) noexcept
         : accelerometer_{accelerometer}, gyroscope_{gyroscope}, temperature_{accelerometer}
     {
     }

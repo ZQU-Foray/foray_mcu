@@ -179,7 +179,7 @@ bool complete(std::uint8_t bus, bool error = false) noexcept;
 /** 设备开始过的事务数（阻塞与异步，不含被拒绝的）。 */
 [[nodiscard]] std::uint32_t transaction_count(std::uint8_t device) noexcept;
 
-/** 设备最后一次事务发出的字节（最多 hal::Spi::MAX_ASYNC_LENGTH 个）；返回字节数。 */
+/** 设备最后一次事务发出的字节（最多 hal::spi::MAX_ASYNC_LENGTH 个）；返回字节数。 */
 std::size_t last_transmit(std::uint8_t device, std::uint8_t *data, std::size_t capacity) noexcept;
 
 } // namespace mock::spi

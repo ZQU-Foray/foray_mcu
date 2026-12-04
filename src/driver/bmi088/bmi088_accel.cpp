@@ -61,13 +61,13 @@ void Bmi088Accel::harvest() noexcept
         return;
     }
 
-    switch (spi_.async_result())
+    switch (hal::spi::async_result(spi_))
     {
-    case hal::Spi::Result::BUSY:
-    case hal::Spi::Result::STARTED:
+    case hal::spi::Result::BUSY:
+    case hal::spi::Result::STARTED:
         return;
 
-    case hal::Spi::Result::COMPLETED:
+    case hal::spi::Result::COMPLETED:
         transfer_active_ = false;
         complete_step();
         return;
@@ -180,15 +180,15 @@ void Bmi088Accel::begin_step() noexcept
         break;
     }
 
-    const hal::Spi::Result result = spi_.start_transfer(
-        transmit_buffer_.data(), receive_buffer_.data(), length, Bmi088Transfer::complete, &completion_);
+    const hal::spi::Result result = hal::spi::start_transfer(
+        spi_, transmit_buffer_.data(), receive_buffer_.data(), length, Bmi088Transfer::complete, &completion_);
     switch (result)
     {
-    case hal::Spi::Result::STARTED:
+    case hal::spi::Result::STARTED:
         transfer_active_ = true;
         return;
 
-    case hal::Spi::Result::BUSY:
+    case hal::spi::Result::BUSY:
         return;
 
     default:

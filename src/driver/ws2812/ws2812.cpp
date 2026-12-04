@@ -47,11 +47,11 @@ void Ws2812::process() noexcept
     }
 
     build_frame();
-    hal::Spi::Result result = spi_.start_transmit(frame_.data(), frame_.size(), nullptr, nullptr);
-    if (result == hal::Spi::Result::UNSUPPORTED)
+    hal::spi::Result result = hal::spi::start_transmit(spi_, frame_.data(), frame_.size(), nullptr, nullptr);
+    if (result == hal::spi::Result::UNSUPPORTED)
     {
         // 板不支持 SPI 异步（可选能力）：退回阻塞发送
-        result = spi_.transmit(frame_.data(), frame_.size(), BLOCKING_TIMEOUT_US);
+        result = hal::spi::transmit(spi_, frame_.data(), frame_.size(), BLOCKING_TIMEOUT_US);
     }
     handle_start_result(result);
 }
@@ -81,17 +81,17 @@ void Ws2812::build_frame() noexcept
 
 void Ws2812::handle_completed_transfer() noexcept
 {
-    switch (spi_.async_result())
+    switch (hal::spi::async_result(spi_))
     {
-    case hal::Spi::Result::BUSY:
-    case hal::Spi::Result::STARTED:
+    case hal::spi::Result::BUSY:
+    case hal::spi::Result::STARTED:
         return;
 
-    case hal::Spi::Result::COMPLETED:
+    case hal::spi::Result::COMPLETED:
         state_ = State::IDLE;
         return;
 
-    case hal::Spi::Result::NOT_READY:
+    case hal::spi::Result::NOT_READY:
         state_ = State::NOT_READY;
         refresh_pending_ = true;
         return;
@@ -103,25 +103,25 @@ void Ws2812::handle_completed_transfer() noexcept
     }
 }
 
-void Ws2812::handle_start_result(hal::Spi::Result result) noexcept
+void Ws2812::handle_start_result(hal::spi::Result result) noexcept
 {
     switch (result)
     {
-    case hal::Spi::Result::STARTED:
+    case hal::spi::Result::STARTED:
         state_ = State::TRANSMITTING;
         refresh_pending_ = false;
         return;
 
-    case hal::Spi::Result::COMPLETED:
+    case hal::spi::Result::COMPLETED:
         state_ = State::IDLE;
         refresh_pending_ = false;
         return;
 
-    case hal::Spi::Result::BUSY:
+    case hal::spi::Result::BUSY:
         state_ = State::BUSY;
         return;
 
-    case hal::Spi::Result::NOT_READY:
+    case hal::spi::Result::NOT_READY:
         state_ = State::NOT_READY;
         return;
 

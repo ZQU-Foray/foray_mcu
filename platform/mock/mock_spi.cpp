@@ -1,6 +1,7 @@
-// hal::Spi 的宿主替身。参数检查与结果优先级与 DM-MC02 的 port 一致：
+// hal::spi 的宿主替身。参数检查与结果优先级与 DM-MC02 的 port 一致：
 // 参数 → 编号 → 初始化 → 总线占用 → 能力。
 #include "hal/spi.hpp"
+#include "hal/handle_access.hpp"
 #include "mock_hal.hpp"
 
 #include <algorithm>
@@ -11,11 +12,11 @@
 namespace
 {
 
-using Result = hal::Spi::Result;
+using Result = hal::spi::Result;
 constexpr std::size_t BLOCKING_MAX_LENGTH{0xFFFFU};
 constexpr std::uint8_t OWN_BUS{0xFFU}; // 默认：每个设备单独一条总线，总线号 = 设备号
 
-struct Device
+struct DeviceState
 {
     std::uint8_t bus{OWN_BUS};
     bool ready{true};
@@ -25,7 +26,7 @@ struct Device
     void *responder_context{nullptr};
     Result result{Result::NOT_READY};
     std::uint32_t transaction_count{0U};
-    std::array<std::uint8_t, hal::Spi::MAX_ASYNC_LENGTH> last_transmit{};
+    std::array<std::uint8_t, hal::spi::MAX_ASYNC_LENGTH> last_transmit{};
     std::size_t last_transmit_length{0U};
 };
 
@@ -33,7 +34,7 @@ struct Pending
 {
     bool active{false};
     std::uint8_t device{0U};
-    std::array<std::uint8_t, hal::Spi::MAX_ASYNC_LENGTH> transmit{};
+    std::array<std::uint8_t, hal::spi::MAX_ASYNC_LENGTH> transmit{};
     std::uint8_t *receive{nullptr};
     std::size_t length{0U};
     hal::Callback callback{nullptr};
@@ -41,7 +42,7 @@ struct Pending
 };
 
 std::mutex g_mutex;
-std::array<Device, mock::spi::DEVICE_COUNT> g_devices{};
+std::array<DeviceState, mock::spi::DEVICE_COUNT> g_devices{};
 std::array<Pending, mock::spi::DEVICE_COUNT> g_pending{}; // 按总线号
 bool g_complete_immediately{false};
 
@@ -51,7 +52,7 @@ std::uint8_t bus_of(std::uint8_t index) noexcept
     return bus == OWN_BUS ? index : bus;
 }
 
-void record_transmit(Device &device, const std::uint8_t *data, std::size_t length) noexcept
+void record_transmit(DeviceState &device, const std::uint8_t *data, std::size_t length) noexcept
 {
     ++device.transaction_count;
     device.last_transmit_length = std::min(length, device.last_transmit.size());
@@ -65,7 +66,7 @@ Result admit(std::uint8_t index, bool async, bool transfer) noexcept
     {
         return Result::INVALID_ARGUMENT;
     }
-    const Device &device = g_devices[index];
+    const DeviceState &device = g_devices[index];
     if (!device.ready)
     {
         return Result::NOT_READY;
@@ -97,7 +98,7 @@ Result blocking(
         {
             return admitted;
         }
-        Device &device = g_devices[index];
+        DeviceState &device = g_devices[index];
         record_transmit(device, transmit, length);
         responder = device.responder;
         context = device.responder_context;
@@ -121,7 +122,7 @@ Result start(std::uint8_t index,
              hal::Callback callback,
              void *context) noexcept
 {
-    if (transmit == nullptr || (transfer && receive == nullptr) || length == 0U || length > hal::Spi::MAX_ASYNC_LENGTH)
+    if (transmit == nullptr || (transfer && receive == nullptr) || length == 0U || length > hal::spi::MAX_ASYNC_LENGTH)
     {
         return Result::INVALID_ARGUMENT;
     }
@@ -134,7 +135,7 @@ Result start(std::uint8_t index,
         {
             return admitted;
         }
-        Device &device = g_devices[index];
+        DeviceState &device = g_devices[index];
         record_transmit(device, transmit, length);
         device.result = Result::BUSY;
         bus = bus_of(index);
@@ -157,59 +158,67 @@ Result start(std::uint8_t index,
 
 } // namespace
 
-namespace hal
+namespace hal::spi
 {
 
-bool Spi::is_ready() const noexcept
+bool is_ready(Device device) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(device);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    return index_ < g_devices.size() && g_devices[index_].ready && !g_pending[bus_of(index_)].active;
+    return index < g_devices.size() && g_devices[index].ready && !g_pending[bus_of(index)].active;
 }
 
-Spi::Result Spi::transmit(const std::uint8_t *data, std::size_t length, os::Microseconds) const noexcept
+Result transmit(Device device, const std::uint8_t *data, std::size_t length, os::Microseconds) noexcept
 {
-    return blocking(index_, data, nullptr, length, false);
+    const std::uint8_t index = HandleAccess::index(device);
+    return blocking(index, data, nullptr, length, false);
 }
 
-Spi::Result Spi::transfer(const std::uint8_t *transmit_data,
-                          std::uint8_t *receive_data,
-                          std::size_t length,
-                          os::Microseconds) const noexcept
+Result transfer(Device device,
+                const std::uint8_t *transmit_data,
+                std::uint8_t *receive_data,
+                std::size_t length,
+                os::Microseconds) noexcept
 {
-    return blocking(index_, transmit_data, receive_data, length, true);
+    const std::uint8_t index = HandleAccess::index(device);
+    return blocking(index, transmit_data, receive_data, length, true);
 }
 
-Spi::Result
-Spi::start_transmit(const std::uint8_t *data, std::size_t length, Callback callback, void *context) const noexcept
+Result
+start_transmit(Device device, const std::uint8_t *data, std::size_t length, Callback callback, void *context) noexcept
 {
-    return start(index_, data, nullptr, length, false, callback, context);
+    const std::uint8_t index = HandleAccess::index(device);
+    return start(index, data, nullptr, length, false, callback, context);
 }
 
-Spi::Result Spi::start_transfer(const std::uint8_t *transmit_data,
-                                std::uint8_t *receive_data,
-                                std::size_t length,
-                                Callback callback,
-                                void *context) const noexcept
+Result start_transfer(Device device,
+                      const std::uint8_t *transmit_data,
+                      std::uint8_t *receive_data,
+                      std::size_t length,
+                      Callback callback,
+                      void *context) noexcept
 {
-    return start(index_, transmit_data, receive_data, length, true, callback, context);
+    const std::uint8_t index = HandleAccess::index(device);
+    return start(index, transmit_data, receive_data, length, true, callback, context);
 }
 
-Spi::Result Spi::async_result() const noexcept
+Result async_result(Device device) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(device);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index_ >= g_devices.size())
+    if (index >= g_devices.size())
     {
         return Result::INVALID_ARGUMENT;
     }
-    const Device &device = g_devices[index_];
-    if (!device.ready)
+    const DeviceState &state = g_devices[index];
+    if (!state.ready)
     {
         return Result::NOT_READY;
     }
-    return device.async ? device.result : Result::UNSUPPORTED;
+    return state.async ? state.result : Result::UNSUPPORTED;
 }
 
-} // namespace hal
+} // namespace hal::spi
 
 namespace mock::spi
 {
@@ -217,7 +226,7 @@ namespace mock::spi
 void reset() noexcept
 {
     const std::lock_guard<std::mutex> lock{g_mutex};
-    g_devices.fill(Device{});
+    g_devices.fill(DeviceState{});
     g_pending.fill(Pending{});
     g_complete_immediately = false;
 }
@@ -290,7 +299,7 @@ bool complete(std::uint8_t bus, bool error) noexcept
     // 应答与数据拷贝在锁外：应答函数可以推进时间、读写测试状态
     if (!error)
     {
-        std::array<std::uint8_t, hal::Spi::MAX_ASYNC_LENGTH> received{};
+        std::array<std::uint8_t, hal::spi::MAX_ASYNC_LENGTH> received{};
         if (responder != nullptr)
         {
             responder(responder_context,

@@ -78,7 +78,7 @@ int main()
     put16(ACCEL, 0x14, 0);
     put16(ACCEL, 0x16, 10923);
 
-    device::Bmi088 imu{hal::Spi{ACCEL}, hal::Spi{GYRO}};
+    device::Bmi088 imu{hal::spi::Device{ACCEL}, hal::spi::Device{GYRO}};
     device::Bmi088Heater heater{hal::pwm::Channel{HEATER},
                                 device::Bmi088Heater::Config{control::HeaterControl::Model{0.967F, 15.5F, 0.95F}}};
     bringup::ImuCheck check;

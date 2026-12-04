@@ -18,7 +18,7 @@ class Bmi088Transfer final
         notification_ = notification;
         context_ = context;
     }
-    // hal::Spi 异步事务结束时在框架中断里调用
+    // hal::spi 异步事务结束时在框架中断里调用
     static void complete(void *context) noexcept
     {
         auto &self = *static_cast<Bmi088Transfer *>(context);

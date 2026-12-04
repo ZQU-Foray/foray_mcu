@@ -70,7 +70,7 @@ class Bmi088Accel final
     };
 
     /** SPI 设备句柄由组合根在构造时注入（如 board::SPI_IMU_ACCEL），需要异步能力。 */
-    constexpr explicit Bmi088Accel(hal::Spi spi) noexcept : spi_{spi} {}
+    constexpr explicit Bmi088Accel(hal::spi::Device spi) noexcept : spi_{spi} {}
 
     /**
    * @brief 重置状态机并进入初始化序列，本函数不访问硬件。
@@ -179,7 +179,7 @@ class Bmi088Accel final
     void fail() noexcept;
     [[nodiscard]] bool wait_elapsed() const noexcept;
 
-    hal::Spi spi_;
+    hal::spi::Device spi_;
     State state_{State::SHUTDOWN};
     Step step_{Step::CHECK_CHIP_ID};
     hal::os::Microseconds step_us_{0U};

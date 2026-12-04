@@ -11,7 +11,7 @@
 #include "mock_hal.hpp"
 #include "mock_os.hpp"
 
-// SPI 经 platform_mock 的 hal::Spi 替身：加速度计（设备 0）与陀螺仪（设备 1）放在同一条总线 0 上，
+// SPI 经 platform_mock 的 hal::spi 替身：加速度计（设备 0）与陀螺仪（设备 1）放在同一条总线 0 上，
 // 由 respond() 扮演 BMI088 的寄存器；时间经 hal_os 替身，单位 µs。
 namespace
 {
@@ -106,7 +106,7 @@ void initialize(device::Bmi088 &imu)
 int main()
 {
     mock::reset();
-    device::Bmi088 imu{hal::Spi{ACCEL}, hal::Spi{GYRO}};
+    device::Bmi088 imu{hal::spi::Device{ACCEL}, hal::spi::Device{GYRO}};
     device::Bmi088SampleRecord record{};
     initialize(imu);
     const auto before_callbacks = g_callbacks;

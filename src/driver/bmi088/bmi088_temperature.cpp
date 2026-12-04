@@ -45,13 +45,13 @@ void Bmi088Temperature::harvest() noexcept
         return;
     }
 
-    switch (spi_.async_result())
+    switch (hal::spi::async_result(spi_))
     {
-    case hal::Spi::Result::BUSY:
-    case hal::Spi::Result::STARTED:
+    case hal::spi::Result::BUSY:
+    case hal::spi::Result::STARTED:
         return;
 
-    case hal::Spi::Result::COMPLETED:
+    case hal::spi::Result::COMPLETED:
         transfer_active_ = false;
         {
             // 接收布局：[0]地址 [1]保留字节 [2]TEMP_MSB(0x22) [3]TEMP_LSB(0x23)，
@@ -80,18 +80,19 @@ bool Bmi088Temperature::try_start() noexcept
 
     transmit_buffer_.fill(0U);
     transmit_buffer_[0] = static_cast<std::uint8_t>(READ_FLAG | DATA_REGISTER);
-    const hal::Spi::Result result = spi_.start_transfer(transmit_buffer_.data(),
-                                                        receive_buffer_.data(),
-                                                        transmit_buffer_.size(),
-                                                        Bmi088Transfer::complete,
-                                                        &completion_);
+    const hal::spi::Result result = hal::spi::start_transfer(spi_,
+                                                             transmit_buffer_.data(),
+                                                             receive_buffer_.data(),
+                                                             transmit_buffer_.size(),
+                                                             Bmi088Transfer::complete,
+                                                             &completion_);
     switch (result)
     {
-    case hal::Spi::Result::STARTED:
+    case hal::spi::Result::STARTED:
         transfer_active_ = true;
         return true;
 
-    case hal::Spi::Result::BUSY:
+    case hal::spi::Result::BUSY:
         return false;
 
     default:

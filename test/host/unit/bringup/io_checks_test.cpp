@@ -165,7 +165,7 @@ void test_indicator(HeartbeatPublisher &heartbeat, ImuPublisher &imu)
     mock::spi::reset();
     mock::spi::set_capabilities(2U, true, true, false);
     device::Buzzer buzzer{hal::pwm::Channel{0U}};
-    device::Ws2812 led{hal::Spi{2U}};
+    device::Ws2812 led{hal::spi::Device{2U}};
     bringup::Indicator indicator;
     // 100 ms 没有新数据算停。test_usb_report 先发布过心跳与 IMU：订阅者第一次 step() 会把它们当作新数据
     assert(indicator.init(bringup::Indicator::Config{&buzzer, &led, {100000U, 255U, true}}));

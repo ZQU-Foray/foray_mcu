@@ -79,7 +79,7 @@ class Bmi088Gyro final
         std::int16_t z_axis{0};
     };
 
-    constexpr explicit Bmi088Gyro(hal::Spi spi) noexcept : spi_{spi} {}
+    constexpr explicit Bmi088Gyro(hal::spi::Device spi) noexcept : spi_{spi} {}
 
     /**
    * @brief 重置状态机并进入初始化序列，本函数不访问硬件。
@@ -204,7 +204,7 @@ class Bmi088Gyro final
     void fail() noexcept;
     [[nodiscard]] bool wait_elapsed() const noexcept;
 
-    hal::Spi spi_;
+    hal::spi::Device spi_;
     Bandwidth bandwidth_{Bandwidth::ODR_2000_HZ_532_HZ};
     State state_{State::SHUTDOWN};
     Step step_{Step::CHECK_CHIP_ID};

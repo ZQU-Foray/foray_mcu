@@ -37,7 +37,7 @@ int main()
 {
     mock::spi::reset();
     mock::spi::set_capabilities(LED, true, true, false); // 与 DM-MC02 的 SPI6 一样只能发送
-    device::Ws2812 led{hal::Spi{LED}};
+    device::Ws2812 led{hal::spi::Device{LED}};
 
     // 上电后第一次 process() 刷新一次（黑色）
     led.process();
@@ -80,7 +80,7 @@ int main()
     // 板不支持 SPI 异步：退回阻塞发送，一次 process() 就完成
     mock::spi::reset();
     mock::spi::set_capabilities(LED, true, false, false);
-    device::Ws2812 blocking_led{hal::Spi{LED}};
+    device::Ws2812 blocking_led{hal::spi::Device{LED}};
     blocking_led.set_color(device::ws2812_color::RED);
     blocking_led.process();
     assert(blocking_led.get_state() == device::Ws2812::State::IDLE);

@@ -1,4 +1,4 @@
-// hal::Spi 在 DM-MC02 上的实现，由迁移期的 spi.c 改写，DMA 与出错恢复的逻辑不变。
+// hal::spi 在 DM-MC02 上的实现，由迁移期的 spi.c 改写，DMA 与出错恢复的逻辑不变。
 // 设备表的下标就是 board.hpp 里句柄的编号；同一条总线上的设备共用一份总线状态（busy 标志与异步事务）。
 // 覆盖 HAL 弱符号 HAL_SPI_TxCpltCallback、HAL_SPI_TxRxCpltCallback、HAL_SPI_ErrorCallback：spi.h 带进 HAL 头，
 // 定义因此是 C 链接（规则 16）。
@@ -6,6 +6,7 @@
 // 异步事务（DMA）：发送数据先拷进 DMA 缓冲区（D-cache 按缓存行清理），调用方的缓冲区返回前就能复用；
 // 全双工要等 SPI 传输结束（TxRxCplt）与 TX DMA 结束两件事都发生才算完成，再把接收缓冲区作废缓存后拷给调用方。
 #include "hal/spi.hpp"
+#include "hal/handle_access.hpp"
 
 #include "board.hpp"
 #include "hal/os/critical_section.hpp"
@@ -23,7 +24,7 @@ namespace
 {
 
 constexpr std::uint32_t CACHE_LINE_SIZE{32U};
-constexpr std::size_t ASYNC_CAPACITY{hal::Spi::MAX_ASYNC_LENGTH};
+constexpr std::size_t ASYNC_CAPACITY{hal::spi::MAX_ASYNC_LENGTH};
 constexpr std::size_t BLOCKING_MAX_LENGTH{0xFFFFU}; // HAL 的长度参数是 16 位
 static_assert(ASYNC_CAPACITY % CACHE_LINE_SIZE == 0U, "DMA 缓冲区按缓存行对齐");
 
@@ -32,7 +33,7 @@ __attribute__((section(".dma_buffer"), aligned(CACHE_LINE_SIZE))) std::uint8_t g
 __attribute__((section(".dma_buffer"), aligned(CACHE_LINE_SIZE))) std::uint8_t g_spi2_receive_buffer[ASYNC_CAPACITY];
 __attribute__((section(".bdma_buffer"), aligned(CACHE_LINE_SIZE))) std::uint8_t g_spi6_transmit_buffer[ASYNC_CAPACITY];
 
-struct Bus
+struct BusEntry
 {
     SPI_HandleTypeDef *handle;
     std::uint8_t *transmit_buffer;
@@ -50,7 +51,7 @@ struct Bus
     void *context;
 };
 
-struct Device
+struct DeviceEntry
 {
     std::size_t bus;
     GPIO_TypeDef *chip_select_port; // 为空：没有片选
@@ -58,7 +59,7 @@ struct Device
     bool supports_transfer;
 };
 
-std::array<Bus, 2U> g_buses{{
+std::array<BusEntry, 2U> g_buses{{
     {&hspi2,
      g_spi2_transmit_buffer,
      g_spi2_receive_buffer,
@@ -77,20 +78,20 @@ std::array<Bus, 2U> g_buses{{
 
 // 顺序与 board.hpp 一致
 const std::array DEVICES{
-    Device{0U, BMI088_ACCEL_CS_GPIO_Port, BMI088_ACCEL_CS_Pin, true}, // SPI_IMU_ACCEL
-    Device{0U, BMI088_GYRO_CS_GPIO_Port, BMI088_GYRO_CS_Pin, true},   // SPI_IMU_GYRO
-    Device{1U, nullptr, 0U, false},                                   // SPI_LED：只接了 MOSI
+    DeviceEntry{0U, BMI088_ACCEL_CS_GPIO_Port, BMI088_ACCEL_CS_Pin, true}, // SPI_IMU_ACCEL
+    DeviceEntry{0U, BMI088_GYRO_CS_GPIO_Port, BMI088_GYRO_CS_Pin, true},   // SPI_IMU_GYRO
+    DeviceEntry{1U, nullptr, 0U, false},                                   // SPI_LED：只接了 MOSI
 };
 static_assert(std::tuple_size_v<decltype(DEVICES)> == board::SPI_COUNT, "表长必须与 board.hpp 一致");
 
-std::array<std::atomic<hal::Spi::Result>, board::SPI_COUNT> g_results{};
+std::array<std::atomic<hal::spi::Result>, board::SPI_COUNT> g_results{};
 bool g_initialized{false};
 
-using Result = hal::Spi::Result;
+using Result = hal::spi::Result;
 
-Bus *bus_of(const SPI_HandleTypeDef *handle) noexcept
+BusEntry *bus_of(const SPI_HandleTypeDef *handle) noexcept
 {
-    for (Bus &bus : g_buses)
+    for (BusEntry &bus : g_buses)
     {
         if (bus.handle == handle)
         {
@@ -100,7 +101,7 @@ Bus *bus_of(const SPI_HandleTypeDef *handle) noexcept
     return nullptr;
 }
 
-void select(const Device &device) noexcept
+void select(const DeviceEntry &device) noexcept
 {
     if (device.chip_select_port != nullptr)
     {
@@ -108,7 +109,7 @@ void select(const Device &device) noexcept
     }
 }
 
-void deselect(const Device &device) noexcept
+void deselect(const DeviceEntry &device) noexcept
 {
     if (device.chip_select_port != nullptr)
     {
@@ -138,7 +139,7 @@ bool dma_ready(const DMA_HandleTypeDef *handle) noexcept
            handle->Init.PeriphDataAlignment == DMA_PDATAALIGN_BYTE;
 }
 
-bool dma_ready(const Bus &bus) noexcept
+bool dma_ready(const BusEntry &bus) noexcept
 {
     return dma_ready(bus.handle->hdmatx) && (bus.receive_buffer == nullptr || dma_ready(bus.handle->hdmarx));
 }
@@ -181,7 +182,7 @@ void complete_receive(std::uint8_t *buffer, std::uint32_t length) noexcept
 
 // ---- 总线占用 ----
 
-void release(Bus &bus) noexcept
+void release(BusEntry &bus) noexcept
 {
     const hal::os::CriticalSection guard;
     bus.busy = false;
@@ -198,7 +199,7 @@ Result acquire(std::uint8_t index) noexcept
     {
         return Result::NOT_READY;
     }
-    Bus &bus = g_buses[DEVICES[index].bus];
+    BusEntry &bus = g_buses[DEVICES[index].bus];
     {
         const hal::os::CriticalSection guard;
         if (bus.busy)
@@ -221,7 +222,7 @@ Result acquire(std::uint8_t index) noexcept
 
 // ---- 异步事务的结束（框架中断里） ----
 
-void reset_async(Bus &bus) noexcept
+void reset_async(BusEntry &bus) noexcept
 {
     bus.active = false;
     bus.spi_completed = false;
@@ -233,7 +234,7 @@ void reset_async(Bus &bus) noexcept
     bus.context = nullptr;
 }
 
-void finalize(Bus &bus, Result result) noexcept
+void finalize(BusEntry &bus, Result result) noexcept
 {
     std::uint8_t device = 0U;
     hal::Callback callback = nullptr;
@@ -270,7 +271,7 @@ void finalize(Bus &bus, Result result) noexcept
     }
 }
 
-void try_finalize_transfer(Bus &bus) noexcept
+void try_finalize_transfer(BusEntry &bus) noexcept
 {
     if (bus.active && bus.transfer && bus.spi_completed && bus.transmit_dma_completed)
     {
@@ -285,7 +286,7 @@ void on_transmit_dma_complete(DMA_HandleTypeDef *dma) noexcept
     {
         return;
     }
-    Bus *const bus = bus_of(static_cast<SPI_HandleTypeDef *>(dma->Parent));
+    BusEntry *const bus = bus_of(static_cast<SPI_HandleTypeDef *>(dma->Parent));
     if (bus == nullptr || !bus->active || !bus->transfer)
     {
         return;
@@ -304,7 +305,7 @@ bool dma_settled(DMA_HandleTypeDef *handle) noexcept
     return state != HAL_DMA_STATE_BUSY && state != HAL_DMA_STATE_ABORT;
 }
 
-void complete_error_if_settled(Bus *bus) noexcept
+void complete_error_if_settled(BusEntry *bus) noexcept
 {
     if (bus != nullptr && bus->active && HAL_SPI_GetState(bus->handle) == HAL_SPI_STATE_READY &&
         dma_settled(bus->handle->hdmatx) && dma_settled(bus->handle->hdmarx))
@@ -340,7 +341,7 @@ void abort_busy_dma(DMA_HandleTypeDef *dma) noexcept
     }
 }
 
-void recover_after_error(Bus *bus) noexcept
+void recover_after_error(BusEntry *bus) noexcept
 {
     if (bus == nullptr || !bus->active)
     {
@@ -369,8 +370,8 @@ Result start_async(std::uint8_t index,
     {
         return result;
     }
-    const Device &device = DEVICES[index];
-    Bus &bus = g_buses[device.bus];
+    const DeviceEntry &device = DEVICES[index];
+    BusEntry &bus = g_buses[device.bus];
     if (transfer && !device.supports_transfer)
     {
         release(bus);
@@ -447,8 +448,8 @@ Result blocking(std::uint8_t index,
     {
         return acquired;
     }
-    const Device &device = DEVICES[index];
-    Bus &bus = g_buses[device.bus];
+    const DeviceEntry &device = DEVICES[index];
+    BusEntry &bus = g_buses[device.bus];
     if (transfer && !device.supports_transfer)
     {
         release(bus);
@@ -486,7 +487,7 @@ Result check_async_arguments(const std::uint8_t *transmit_data,
 bool port::init_spi() noexcept
 {
     g_initialized = false;
-    for (Bus &bus : g_buses)
+    for (BusEntry &bus : g_buses)
     {
         bus.busy = false;
         reset_async(bus);
@@ -508,57 +509,65 @@ bool port::init_spi() noexcept
     return true;
 }
 
-namespace hal
+namespace hal::spi
 {
 
-bool Spi::is_ready() const noexcept
+bool is_ready(Device device) noexcept
 {
-    if (!g_initialized || index_ >= DEVICES.size())
+    const std::uint8_t index = HandleAccess::index(device);
+    if (!g_initialized || index >= DEVICES.size())
     {
         return false;
     }
-    const Bus &bus = g_buses[DEVICES[index_].bus];
+    const BusEntry &bus = g_buses[DEVICES[index].bus];
     return !bus.busy && HAL_SPI_GetState(bus.handle) == HAL_SPI_STATE_READY && dma_ready(bus);
 }
 
-Spi::Result Spi::transmit(const std::uint8_t *data, std::size_t length, os::Microseconds timeout) const noexcept
+Result transmit(Device device, const std::uint8_t *data, std::size_t length, os::Microseconds timeout) noexcept
 {
-    return blocking(index_, data, nullptr, length, timeout, false);
+    const std::uint8_t index = HandleAccess::index(device);
+    return blocking(index, data, nullptr, length, timeout, false);
 }
 
-Spi::Result Spi::transfer(const std::uint8_t *transmit_data,
-                          std::uint8_t *receive_data,
-                          std::size_t length,
-                          os::Microseconds timeout) const noexcept
+Result transfer(Device device,
+                const std::uint8_t *transmit_data,
+                std::uint8_t *receive_data,
+                std::size_t length,
+                os::Microseconds timeout) noexcept
 {
-    return blocking(index_, transmit_data, receive_data, length, timeout, true);
+    const std::uint8_t index = HandleAccess::index(device);
+    return blocking(index, transmit_data, receive_data, length, timeout, true);
 }
 
-Spi::Result
-Spi::start_transmit(const std::uint8_t *data, std::size_t length, Callback callback, void *context) const noexcept
+Result
+start_transmit(Device device, const std::uint8_t *data, std::size_t length, Callback callback, void *context) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(device);
     const Result checked = check_async_arguments(data, nullptr, length, false);
     return checked != Result::COMPLETED
                ? checked
-               : start_async(index_, data, nullptr, static_cast<std::uint32_t>(length), false, callback, context);
+               : start_async(index, data, nullptr, static_cast<std::uint32_t>(length), false, callback, context);
 }
 
-Spi::Result Spi::start_transfer(const std::uint8_t *transmit_data,
-                                std::uint8_t *receive_data,
-                                std::size_t length,
-                                Callback callback,
-                                void *context) const noexcept
+Result start_transfer(Device device,
+                      const std::uint8_t *transmit_data,
+                      std::uint8_t *receive_data,
+                      std::size_t length,
+                      Callback callback,
+                      void *context) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(device);
     const Result checked = check_async_arguments(transmit_data, receive_data, length, true);
     return checked != Result::COMPLETED
                ? checked
                : start_async(
-                     index_, transmit_data, receive_data, static_cast<std::uint32_t>(length), true, callback, context);
+                     index, transmit_data, receive_data, static_cast<std::uint32_t>(length), true, callback, context);
 }
 
-Spi::Result Spi::async_result() const noexcept
+Result async_result(Device device) noexcept
 {
-    if (index_ >= DEVICES.size())
+    const std::uint8_t index = HandleAccess::index(device);
+    if (index >= DEVICES.size())
     {
         return Result::INVALID_ARGUMENT;
     }
@@ -566,14 +575,14 @@ Spi::Result Spi::async_result() const noexcept
     {
         return Result::NOT_READY;
     }
-    return g_results[index_].load(std::memory_order_acquire);
+    return g_results[index].load(std::memory_order_acquire);
 }
 
-} // namespace hal
+} // namespace hal::spi
 
 void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *handle)
 {
-    Bus *const bus = bus_of(handle);
+    BusEntry *const bus = bus_of(handle);
     if (bus == nullptr || !bus->active)
     {
         return;
@@ -584,7 +593,7 @@ void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *handle)
 
 void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *handle)
 {
-    Bus *const bus = bus_of(handle);
+    BusEntry *const bus = bus_of(handle);
     if (bus == nullptr || !bus->active)
     {
         return;
