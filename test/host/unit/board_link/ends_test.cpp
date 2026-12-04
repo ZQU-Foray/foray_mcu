@@ -111,8 +111,9 @@ struct Rig
     Rig()
     {
         mock::uart::reset();
-        require(gimbal.init(GimbalEnd::Config{hal::Uart{GIMBAL_PORT}, GIMBAL_PARAMETERS}), "云台端 init 失败");
-        require(chassis.init(ChassisEnd::Config{hal::Uart{CHASSIS_PORT}, CHASSIS_PARAMETERS}), "底盘端 init 失败");
+        require(gimbal.init(GimbalEnd::Config{hal::uart::Port{GIMBAL_PORT}, GIMBAL_PARAMETERS}), "云台端 init 失败");
+        require(chassis.init(ChassisEnd::Config{hal::uart::Port{CHASSIS_PORT}, CHASSIS_PARAMETERS}),
+                "底盘端 init 失败");
     }
 
     void cycle(const Wiring &wiring = Wiring{})
@@ -294,7 +295,7 @@ void test_no_peer()
     // 线没接：每帧等满 4 ms 才发下一帧，超时一直计数，一直判离线
     mock::uart::reset();
     GimbalEnd gimbal;
-    require(gimbal.init(GimbalEnd::Config{hal::Uart{GIMBAL_PORT}, GIMBAL_PARAMETERS}), "云台端 init 失败");
+    require(gimbal.init(GimbalEnd::Config{hal::uart::Port{GIMBAL_PORT}, GIMBAL_PARAMETERS}), "云台端 init 失败");
     for (hal::os::Microseconds now = 0U; now < 100U * MS; now += MS)
     {
         gimbal.step(now);
@@ -427,7 +428,7 @@ void test_version_mismatch_chassis()
 {
     mock::uart::reset();
     ChassisEnd chassis;
-    require(chassis.init(ChassisEnd::Config{hal::Uart{CHASSIS_PORT}, CHASSIS_PARAMETERS}), "底盘端 init 失败");
+    require(chassis.init(ChassisEnd::Config{hal::uart::Port{CHASSIS_PORT}, CHASSIS_PARAMETERS}), "底盘端 init 失败");
 
     // 版本 2 的指令：不执行，但仍按自己的版本回一帧，回显填那一帧的序号
     const std::vector<std::uint8_t> frame = make_command_frame(2U, 0x0042U, follow_command());
@@ -449,7 +450,7 @@ void test_version_mismatch_gimbal()
 {
     mock::uart::reset();
     GimbalEnd gimbal;
-    require(gimbal.init(GimbalEnd::Config{hal::Uart{GIMBAL_PORT}, GIMBAL_PARAMETERS}), "云台端 init 失败");
+    require(gimbal.init(GimbalEnd::Config{hal::uart::Port{GIMBAL_PORT}, GIMBAL_PARAMETERS}), "云台端 init 失败");
 
     gimbal.step(0U); // 发序号 0，开始等应答
     (void)take(GIMBAL_PORT);
@@ -473,7 +474,7 @@ void test_invalid_command_content()
 {
     mock::uart::reset();
     ChassisEnd chassis;
-    require(chassis.init(ChassisEnd::Config{hal::Uart{CHASSIS_PORT}, CHASSIS_PARAMETERS}), "底盘端 init 失败");
+    require(chassis.init(ChassisEnd::Config{hal::uart::Port{CHASSIS_PORT}, CHASSIS_PARAMETERS}), "底盘端 init 失败");
 
     // 一帧 CRC 正确、但 vy 是 NaN 的指令
     Command command = follow_command();
@@ -531,7 +532,7 @@ void test_two_commands_in_one_round()
 {
     mock::uart::reset();
     ChassisEnd chassis;
-    require(chassis.init(ChassisEnd::Config{hal::Uart{CHASSIS_PORT}, CHASSIS_PARAMETERS}), "底盘端 init 失败");
+    require(chassis.init(ChassisEnd::Config{hal::uart::Port{CHASSIS_PORT}, CHASSIS_PARAMETERS}), "底盘端 init 失败");
 
     Command first = follow_command();
     first.vx = 1.0F;
@@ -594,7 +595,7 @@ void test_write_busy()
 {
     mock::uart::reset();
     GimbalEnd gimbal;
-    require(gimbal.init(GimbalEnd::Config{hal::Uart{GIMBAL_PORT}, GIMBAL_PARAMETERS}), "云台端 init 失败");
+    require(gimbal.init(GimbalEnd::Config{hal::uart::Port{GIMBAL_PORT}, GIMBAL_PARAMETERS}), "云台端 init 失败");
 
     gimbal.step(0U); // 发第一帧，替身不结束发送
     require(gimbal.report().sent == 1U, "云台该发出第一帧");

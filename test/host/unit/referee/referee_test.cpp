@@ -50,7 +50,7 @@ std::vector<std::uint8_t> build_frame(std::uint16_t command, const std::vector<s
 
 struct Harness
 {
-    referee::Referee referee{hal::Uart{PORT}};
+    referee::Referee referee{hal::uart::Port{PORT}};
     topic::Subscriber<topics::referee::Match> match{topics::referee::match};
     topic::Subscriber<topics::referee::Self> self{topics::referee::self};
     topic::Subscriber<topics::referee::Power> power{topics::referee::power};
@@ -267,7 +267,7 @@ void map_and_hit_are_deduplicated(const golden::Table &table)
 
 void rejects_bad_frames(const golden::Table &table)
 {
-    referee::Referee bad{hal::Uart{PORT}};
+    referee::Referee bad{hal::uart::Port{PORT}};
     referee::Referee::Parameters parameters_without_timeout = parameters();
     parameters_without_timeout.link_timeout_us = 0U;
     assert(!bad.init(parameters_without_timeout));

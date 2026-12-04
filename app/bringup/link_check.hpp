@@ -48,7 +48,7 @@ class LinkCheck final
 
     struct Config
     {
-        hal::Uart port;
+        hal::uart::Port port;
         Parameters parameters;
     };
 
@@ -80,7 +80,7 @@ class LinkCheck final
         hal::os::Microseconds rtt_last_us; // 发起端：发请求到处理应答的时间（按 step 的时刻，分辨率是任务周期）
         hal::os::Microseconds rtt_max_us;
         bool port_ready;
-        hal::Uart::Statistics uart; // 端口的统计（上电以来，不随清零）
+        hal::uart::Statistics uart; // 端口的统计（上电以来，不随清零）
     };
 
     [[nodiscard]] bool init(const Config &config) noexcept;
@@ -110,7 +110,7 @@ class LinkCheck final
     void run_initiator(hal::os::Microseconds now) noexcept;
     bool send(const std::array<std::uint8_t, FRAME_LENGTH> &frame) noexcept;
 
-    hal::Uart port_{0U};
+    hal::uart::Port port_{0U};
     Parameters parameters_{};
     std::array<std::uint8_t, 2U * FRAME_LENGTH> buffer_{};
     std::size_t length_{0U};

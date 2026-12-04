@@ -39,8 +39,8 @@ bool PowerMeter::init(const Config &config) noexcept
 void PowerMeter::step(const hal::os::Microseconds now) noexcept
 {
     std::array<std::uint8_t, 64> buffer{};
-    for (std::size_t length = port_.read(buffer.data(), buffer.size()); length > 0U;
-         length = port_.read(buffer.data(), buffer.size()))
+    for (std::size_t length = hal::uart::read(port_, buffer.data(), buffer.size()); length > 0U;
+         length = hal::uart::read(port_, buffer.data(), buffer.size()))
     {
         parser_.push(buffer.data(), length);
         protocol::PowerMeterFrameParser::Frame frame{};

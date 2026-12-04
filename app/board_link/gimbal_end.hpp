@@ -36,7 +36,7 @@ class GimbalEnd final
 
     struct Config
     {
-        hal::Uart port;
+        hal::uart::Port port;
         Parameters parameters;
     };
 
@@ -60,7 +60,7 @@ class GimbalEnd final
         hal::os::Microseconds rtt_last_us{0U};
         hal::os::Microseconds rtt_max_us{0U};
         protocol::BoardLinkFrameParser::Statistics frame{};
-        hal::Uart::Statistics uart{};
+        hal::uart::Statistics uart{};
     };
 
     [[nodiscard]] bool init(const Config &config) noexcept;
@@ -87,7 +87,7 @@ class GimbalEnd final
     void transmit(hal::os::Microseconds now) noexcept;
     bool send(const std::uint8_t *frame, std::size_t length) noexcept;
 
-    hal::Uart port_{0U};
+    hal::uart::Port port_{0U};
     Parameters parameters_{};
     protocol::BoardLinkFrameParser parser_{};
     Command command_{};

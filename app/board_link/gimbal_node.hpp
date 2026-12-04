@@ -40,7 +40,7 @@ class GimbalNode final
 
     struct Config
     {
-        hal::Uart port;
+        hal::uart::Port port;
         Parameters parameters;
     };
 

@@ -19,7 +19,7 @@ namespace hal
  * - 接收：port 在 USB 中断里把收到的字节放进软件接收队列，read() 取；队列满时丢弃并计数。
  * - 发送：write() 把数据拷走后开始发送就返回，同时只有一次发送在进行；结束（成功或失败）时调用发送通知。
  *
- * 读写接口与 hal::Uart 同形：处理字节流的代码可以对两者写成同一个模板。
+ * 读写接口与 hal::uart 同形：处理字节流的代码可以对两者写成同一个模板。
  * 句柄只含一个编号，可以拷贝，按值存进驱动的配置。
  */
 class UsbCdc final
@@ -33,7 +33,7 @@ class UsbCdc final
         STARTED = 0U,          // 已拷走并开始发送
         BUSY = 1U,             // 上一次发送还没结束
         NOT_READY = 2U,        // 没有连上主机
-        UNSUPPORTED = 3U,      // 保留，与 hal::Uart 同形
+        UNSUPPORTED = 3U,      // 保留，与 hal::uart 同形
         INVALID_ARGUMENT = 4U, // 编号无效、缓冲区为空、长度为 0 或超过 MAX_WRITE_LENGTH
         ERROR = 5U
     };

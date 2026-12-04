@@ -61,16 +61,16 @@ void GimbalEnd::step(hal::os::Microseconds now) noexcept
     receive(now);
     transmit(now);
     report_.online = has_state_ && !hal::os::has_elapsed(report_.last_state_us, parameters_.offline_timeout_us, now);
-    report_.port_ready = port_.is_ready();
+    report_.port_ready = hal::uart::is_ready(port_);
     report_.frame = parser_.statistics();
-    report_.uart = port_.statistics();
+    report_.uart = hal::uart::statistics(port_);
 }
 
 void GimbalEnd::receive(hal::os::Microseconds now) noexcept
 {
     std::array<std::uint8_t, protocol::BoardLinkFrameParser::MAX_FRAME_SIZE> chunk{};
-    for (std::size_t length = port_.read(chunk.data(), chunk.size()); length > 0U;
-         length = port_.read(chunk.data(), chunk.size()))
+    for (std::size_t length = hal::uart::read(port_, chunk.data(), chunk.size()); length > 0U;
+         length = hal::uart::read(port_, chunk.data(), chunk.size()))
     {
         parser_.push(chunk.data(), length);
         protocol::BoardLinkFrameParser::Frame frame{};
@@ -192,12 +192,12 @@ void GimbalEnd::transmit(hal::os::Microseconds now) noexcept
 
 bool GimbalEnd::send(const std::uint8_t *frame, std::size_t length) noexcept
 {
-    const hal::Uart::WriteResult result = port_.write(frame, length);
-    if (result == hal::Uart::WriteResult::STARTED)
+    const hal::uart::WriteResult result = hal::uart::write(port_, frame, length);
+    if (result == hal::uart::WriteResult::STARTED)
     {
         return true;
     }
-    if (result == hal::Uart::WriteResult::BUSY)
+    if (result == hal::uart::WriteResult::BUSY)
     {
         ++report_.write_busy;
     }

@@ -84,7 +84,7 @@ class Referee final
         std::array<std::uint32_t, protocol::REFEREE_COMMAND_COUNT> command_counts;
     };
 
-    constexpr explicit Referee(hal::Uart port) noexcept : port_{port} {}
+    constexpr explicit Referee(hal::uart::Port port) noexcept : port_{port} {}
 
     /** 检查参数并取得全部 topic 的发布句柄。 */
     [[nodiscard]] bool init(const Parameters &parameters) noexcept;
@@ -123,7 +123,7 @@ class Referee final
     void update_link(hal::os::Microseconds now) noexcept;
     void publish(hal::os::Microseconds now) noexcept;
 
-    hal::Uart port_;
+    hal::uart::Port port_;
     Parameters parameters_{};
     protocol::RefereeFrameParser parser_{};
     protocol::RefereeFrameParser::Frame frame_{};

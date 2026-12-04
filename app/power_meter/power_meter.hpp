@@ -35,7 +35,7 @@ class PowerMeter final
 
     struct Config
     {
-        hal::Uart port;
+        hal::uart::Port port;
         Parameters parameters;
     };
 
@@ -68,7 +68,7 @@ class PowerMeter final
   private:
     void handle_frame(const protocol::PowerMeterFrameParser::Frame &frame, hal::os::Microseconds now) noexcept;
 
-    hal::Uart port_{0U};
+    hal::uart::Port port_{0U};
     Parameters parameters_{};
     protocol::PowerMeterFrameParser parser_{};
     topic::Publisher<topics::power::Measurement> publisher_{};

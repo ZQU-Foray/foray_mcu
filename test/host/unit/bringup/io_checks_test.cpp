@@ -97,7 +97,7 @@ std::array<std::uint8_t, 25> sbus_frame(std::uint16_t value, std::uint8_t flags)
 void test_sbus_check()
 {
     mock::uart::reset();
-    bringup::SbusCheck check{hal::Uart{0U}};
+    bringup::SbusCheck check{hal::uart::Port{0U}};
     assert(check.init());
     topic::Subscriber<topics::bringup::Sbus> sbus{topics::bringup::sbus};
     const auto first = sbus_frame(1000U, 0x00U);

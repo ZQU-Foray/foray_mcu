@@ -31,10 +31,10 @@ void test_invalid_mapping()
     mock::uart::reset();
 
     PowerMeter duplicate;
-    assert(!duplicate.init(PowerMeter::Config{hal::Uart{2U}, {{0U, 0U, 0xFFU, 0xFFU}}}));
+    assert(!duplicate.init(PowerMeter::Config{hal::uart::Port{2U}, {{0U, 0U, 0xFFU, 0xFFU}}}));
 
     PowerMeter out_of_range;
-    assert(!out_of_range.init(PowerMeter::Config{hal::Uart{2U}, {{8U, 0xFFU, 0xFFU, 0xFFU}}}));
+    assert(!out_of_range.init(PowerMeter::Config{hal::uart::Port{2U}, {{8U, 0xFFU, 0xFFU, 0xFFU}}}));
 }
 
 void test_frame_and_mapping(PowerMeter &meter, topic::Subscriber<topics::power::Measurement> &subscriber)
@@ -105,7 +105,7 @@ int main()
     mock::uart::reset();
     mock::set_now_us(1000U);
     PowerMeter meter;
-    assert(meter.init(PowerMeter::Config{hal::Uart{2U}, {{2U, 0xFFU, 0xFFU, 0xFFU}}}));
+    assert(meter.init(PowerMeter::Config{hal::uart::Port{2U}, {{2U, 0xFFU, 0xFFU, 0xFFU}}}));
     topic::Subscriber<topics::power::Measurement> subscriber{topics::power::measurement};
 
     test_frame_and_mapping(meter, subscriber);

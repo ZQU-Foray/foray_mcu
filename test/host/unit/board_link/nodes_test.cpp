@@ -123,10 +123,10 @@ struct GimbalRig
         stop = topics::safety::stop.claim_publisher();
         chassis = topics::command::chassis.claim_publisher();
         require(stop && chassis, "测试取不到发布者");
-        require(
-            node.init(GimbalNode::Config{hal::Uart{GIMBAL_PORT}, GimbalNode::Parameters{GIMBAL_END, INPUT_TIMEOUT}}),
-            "GimbalNode init 失败");
-        require(peer.init(ChassisEnd::Config{hal::Uart{CHASSIS_PORT}, CHASSIS_END}), "ChassisEnd init 失败");
+        require(node.init(GimbalNode::Config{hal::uart::Port{GIMBAL_PORT},
+                                             GimbalNode::Parameters{GIMBAL_END, INPUT_TIMEOUT}}),
+                "GimbalNode init 失败");
+        require(peer.init(ChassisEnd::Config{hal::uart::Port{CHASSIS_PORT}, CHASSIS_END}), "ChassisEnd init 失败");
     }
 
     void publish_stop(bool stopped, std::uint32_t arm_sequence)
@@ -436,9 +436,9 @@ struct ChassisRig
         map_command = topics::referee::map_command.claim_publisher();
         measurement = topics::power::measurement.claim_publisher();
         require(state && self && referee_power && match && ammo && map_command && measurement, "测试取不到发布者");
-        require(peer.init(GimbalEnd::Config{hal::Uart{GIMBAL_PORT}, GIMBAL_END}), "GimbalEnd init 失败");
-        require(node.init(
-                    ChassisNode::Config{hal::Uart{CHASSIS_PORT}, ChassisNode::Parameters{CHASSIS_END, STATE_TIMEOUT}}),
+        require(peer.init(GimbalEnd::Config{hal::uart::Port{GIMBAL_PORT}, GIMBAL_END}), "GimbalEnd init 失败");
+        require(node.init(ChassisNode::Config{hal::uart::Port{CHASSIS_PORT},
+                                              ChassisNode::Parameters{CHASSIS_END, STATE_TIMEOUT}}),
                 "ChassisNode init 失败");
     }
 
@@ -708,15 +708,15 @@ int scenario_reject()
     mock::reset();
     mock::uart::reset();
     GimbalNode gimbal;
-    require(!gimbal.init(GimbalNode::Config{hal::Uart{GIMBAL_PORT}, GimbalNode::Parameters{GIMBAL_END, 0U}}),
+    require(!gimbal.init(GimbalNode::Config{hal::uart::Port{GIMBAL_PORT}, GimbalNode::Parameters{GIMBAL_END, 0U}}),
             "input_timeout_us 为 0 应拒绝");
-    require(!gimbal.init(GimbalNode::Config{hal::Uart{GIMBAL_PORT},
+    require(!gimbal.init(GimbalNode::Config{hal::uart::Port{GIMBAL_PORT},
                                             GimbalNode::Parameters{GimbalEnd::Parameters{0U, 4000U, 20000U}, 20000U}}),
             "链路参数不合格应拒绝");
     ChassisNode chassis;
-    require(!chassis.init(ChassisNode::Config{hal::Uart{CHASSIS_PORT}, ChassisNode::Parameters{CHASSIS_END, 0U}}),
+    require(!chassis.init(ChassisNode::Config{hal::uart::Port{CHASSIS_PORT}, ChassisNode::Parameters{CHASSIS_END, 0U}}),
             "state_timeout_us 为 0 应拒绝");
-    require(!chassis.init(ChassisNode::Config{hal::Uart{CHASSIS_PORT},
+    require(!chassis.init(ChassisNode::Config{hal::uart::Port{CHASSIS_PORT},
                                               ChassisNode::Parameters{ChassisEnd::Parameters{0U}, 20000U}}),
             "链路参数不合格应拒绝");
     // 没 init 成功时 step 什么也不做

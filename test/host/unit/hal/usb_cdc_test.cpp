@@ -1,4 +1,4 @@
-// hal::UsbCdc 契约 v1 在 platform/mock 上的语义，以及与 hal::Uart 同形：
+// hal::UsbCdc 契约 v1 在 platform/mock 上的语义，以及与 hal::uart 同形：
 // 同一个字节流模板对两者都能编译、行为一致。
 #include "hal/uart.hpp"
 #include "hal/usb_cdc.hpp"
@@ -17,13 +17,20 @@ void count(void *context) noexcept
     ++*static_cast<std::uint32_t *>(context);
 }
 
-// 回显：把读到的字节原样写回。对 hal::Uart 与 hal::UsbCdc 都能用（两者读写接口同形）。
+// 回显：把读到的字节原样写回。
 template <typename Stream>
 bool echo_once(const Stream &stream)
 {
     std::array<std::uint8_t, 16> buffer{};
     const std::size_t length = stream.read(buffer.data(), buffer.size());
     return length > 0U && stream.write(buffer.data(), length) == Stream::WriteResult::STARTED;
+}
+
+bool echo_once(hal::uart::Port port)
+{
+    std::array<std::uint8_t, 16> buffer{};
+    const std::size_t length = hal::uart::read(port, buffer.data(), buffer.size());
+    return length > 0U && hal::uart::write(port, buffer.data(), length) == hal::uart::WriteResult::STARTED;
 }
 
 } // namespace
@@ -76,7 +83,7 @@ int main()
 
     // 同一个模板用在 UART 上
     mock::uart::reset();
-    const hal::Uart uart{0U};
+    const hal::uart::Port uart{0U};
     assert(mock::uart::inject(0U, bytes.data(), bytes.size()) == 3U);
     assert(echo_once(uart));
     assert(mock::uart::take_written(0U, written.data(), written.size()) == 3U && written[0] == 7U);

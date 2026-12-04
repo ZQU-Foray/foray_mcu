@@ -59,8 +59,8 @@ struct Rig
     Rig()
     {
         mock::uart::reset();
-        assert(initiator.init(LinkCheck::Config{hal::Uart{INITIATOR_PORT}, PARAMETERS}));
-        assert(responder.init(LinkCheck::Config{hal::Uart{RESPONDER_PORT}, PARAMETERS}));
+        assert(initiator.init(LinkCheck::Config{hal::uart::Port{INITIATOR_PORT}, PARAMETERS}));
+        assert(responder.init(LinkCheck::Config{hal::uart::Port{RESPONDER_PORT}, PARAMETERS}));
         initiator.request(LinkCheck::Request{Role::INITIATOR, 0U});
     }
 
@@ -119,7 +119,7 @@ void test_no_peer()
     // 线没接：每帧请求等 3 ms 超时，超时那一轮就发下一帧（0、3、…、99 ms）
     mock::uart::reset();
     LinkCheck initiator;
-    assert(initiator.init(LinkCheck::Config{hal::Uart{INITIATOR_PORT}, PARAMETERS}));
+    assert(initiator.init(LinkCheck::Config{hal::uart::Port{INITIATOR_PORT}, PARAMETERS}));
     initiator.request(LinkCheck::Request{Role::INITIATOR, 0U});
     for (hal::os::Microseconds now = 0U; now < 100U * MS; now += MS)
     {
@@ -174,7 +174,7 @@ std::vector<std::uint8_t> request_frame(std::uint32_t sequence_count)
 {
     // 用一个独立的发起端在替身 UART 7 上产生请求帧（与 rig 用的口不冲突）
     LinkCheck source;
-    assert(source.init(LinkCheck::Config{hal::Uart{SOURCE_PORT}, PARAMETERS}));
+    assert(source.init(LinkCheck::Config{hal::uart::Port{SOURCE_PORT}, PARAMETERS}));
     source.request(LinkCheck::Request{Role::INITIATOR, 0U});
     std::vector<std::uint8_t> frames;
     hal::os::Microseconds now = 0U;
@@ -192,7 +192,7 @@ void test_resync()
 {
     mock::uart::reset();
     LinkCheck responder;
-    assert(responder.init(LinkCheck::Config{hal::Uart{RESPONDER_PORT}, PARAMETERS}));
+    assert(responder.init(LinkCheck::Config{hal::uart::Port{RESPONDER_PORT}, PARAMETERS}));
     const std::vector<std::uint8_t> frames = request_frame(3U);
     assert(frames.size() == 3U * LinkCheck::FRAME_LENGTH);
 
@@ -229,7 +229,7 @@ void test_two_frames_at_once()
     // 应答端一轮里收到两帧请求（缓冲区正好装满 64 字节）：两帧都要处理；上一帧应答还没发完，第二帧回不了
     mock::uart::reset();
     LinkCheck responder;
-    assert(responder.init(LinkCheck::Config{hal::Uart{RESPONDER_PORT}, PARAMETERS}));
+    assert(responder.init(LinkCheck::Config{hal::uart::Port{RESPONDER_PORT}, PARAMETERS}));
     const std::vector<std::uint8_t> frames = request_frame(2U);
     assert(frames.size() == 2U * LinkCheck::FRAME_LENGTH);
     deliver(RESPONDER_PORT, frames);
@@ -264,7 +264,7 @@ void test_payload_error()
     rig.cycle(); // 0 ms：发起端发请求，应答端回应答——这一帧应答由测试改一个数据字节再送回去
     // 应答已被 shuttle 送进发起端的接收队列：取出来改掉、重算 CRC 再放回
     std::array<std::uint8_t, LinkCheck::FRAME_LENGTH> reply{};
-    assert(hal::Uart{INITIATOR_PORT}.read(reply.data(), reply.size()) == LinkCheck::FRAME_LENGTH);
+    assert(hal::uart::read(hal::uart::Port{INITIATOR_PORT}, reply.data(), reply.size()) == LinkCheck::FRAME_LENGTH);
     reply[LinkCheck::PAYLOAD_OFFSET] ^= 0xFFU;
     const std::uint16_t crc = crc::crc16_calc(reply.data(), LinkCheck::FRAME_LENGTH - 2U);
     reply[LinkCheck::FRAME_LENGTH - 2U] = static_cast<std::uint8_t>(crc & 0xFFU);
@@ -279,8 +279,8 @@ void test_role_and_clear()
 {
     mock::uart::reset();
     LinkCheck check;
-    assert(!check.init(LinkCheck::Config{hal::Uart{0U}, LinkCheck::Parameters{0U, 3000U}}));
-    assert(check.init(LinkCheck::Config{hal::Uart{0U}, PARAMETERS}));
+    assert(!check.init(LinkCheck::Config{hal::uart::Port{0U}, LinkCheck::Parameters{0U, 3000U}}));
+    assert(check.init(LinkCheck::Config{hal::uart::Port{0U}, PARAMETERS}));
     // 默认是应答端：谁也不发
     check.step(0U);
     check.step(MS);

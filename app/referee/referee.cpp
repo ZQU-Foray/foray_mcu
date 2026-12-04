@@ -74,8 +74,8 @@ bool Referee::init(const Parameters &parameters) noexcept
 void Referee::step(hal::os::Microseconds now) noexcept
 {
     std::array<std::uint8_t, 64> buffer{};
-    for (std::size_t length = port_.read(buffer.data(), buffer.size()); length > 0U;
-         length = port_.read(buffer.data(), buffer.size()))
+    for (std::size_t length = hal::uart::read(port_, buffer.data(), buffer.size()); length > 0U;
+         length = hal::uart::read(port_, buffer.data(), buffer.size()))
     {
         parser_.push(buffer.data(), length);
         while (parser_.pop(frame_))
@@ -379,7 +379,7 @@ void Referee::update_link(hal::os::Microseconds now) noexcept
 {
     const bool connected = has_frame_ && !hal::os::has_elapsed(last_frame_us_, parameters_.link_timeout_us, now);
     report_.connected = connected;
-    report_.port_ready = port_.is_ready();
+    report_.port_ready = hal::uart::is_ready(port_);
     report_.last_frame_us = last_frame_us_;
 
     if (!has_link_publish_ || connected != last_connected_ ||

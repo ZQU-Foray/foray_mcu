@@ -1,9 +1,10 @@
-// hal::Uart 在 DM-MC02 上的实现，由迁移期的 uart.c 改写，收发逻辑不变。
+// hal::uart 在 DM-MC02 上的实现，由迁移期的 uart.c 改写，收发逻辑不变。
 // 端口表的下标就是 board.hpp 里句柄的编号。接收：DMA 接收到空闲（ReceiveToIdle），每次空闲或满缓冲时
 // 把收到的字节放进软件队列（SPSC：中断写、任务读），然后重新开始接收。
 // 覆盖 HAL 弱符号 HAL_UART_TxCpltCallback、HAL_UARTEx_RxEventCallback、HAL_UART_ErrorCallback：usart.h 带进
 // HAL 头，定义因此是 C 链接（规则 16）。
 #include "hal/uart.hpp"
+#include "hal/handle_access.hpp"
 
 #include "board.hpp"
 #include "hal/os/critical_section.hpp"
@@ -22,7 +23,7 @@ namespace
 constexpr std::uint32_t CACHE_LINE_SIZE{32U};
 constexpr std::uint16_t RECEIVE_DMA_CAPACITY{64U};
 constexpr std::size_t RECEIVE_QUEUE_CAPACITY{256U};
-constexpr std::size_t TRANSMIT_DMA_CAPACITY{hal::Uart::MAX_WRITE_LENGTH};
+constexpr std::size_t TRANSMIT_DMA_CAPACITY{hal::uart::MAX_WRITE_LENGTH};
 static_assert(RECEIVE_DMA_CAPACITY % CACHE_LINE_SIZE == 0U && TRANSMIT_DMA_CAPACITY % CACHE_LINE_SIZE == 0U,
               "DMA 缓冲区按缓存行对齐");
 
@@ -48,10 +49,10 @@ struct Mapping
     std::uint8_t *transmit_buffer; // 为空：只能接收
 };
 
-struct Port
+struct PortState
 {
     concurrency::SpscQueue<std::uint8_t, RECEIVE_QUEUE_CAPACITY> receive_queue{};
-    hal::Uart::Statistics statistics{}; // 中断里写；任务在临界区内读
+    hal::uart::Statistics statistics{}; // 中断里写；任务在临界区内读
     port::Notifier receive_notification{};
     port::Notifier write_notification{};
     std::uint32_t transmit_length{0U}; // 以下只在临界区内或框架中断里读写
@@ -68,7 +69,7 @@ const std::array MAPPINGS{
 };
 static_assert(std::tuple_size_v<decltype(MAPPINGS)> == board::UART_COUNT, "表长必须与 board.hpp 一致");
 
-std::array<Port, board::UART_COUNT> g_ports{};
+std::array<PortState, board::UART_COUNT> g_ports{};
 
 int index_of(const UART_HandleTypeDef *handle) noexcept
 {
@@ -138,7 +139,7 @@ bool use_direct_receive(const Mapping &mapping) noexcept
 }
 
 // 接收出错后重新开始；失败则端口停止接收
-void restart_receive(Port &port, const Mapping &mapping) noexcept
+void restart_receive(PortState &port, const Mapping &mapping) noexcept
 {
     if (!is_receiving(mapping) && !start_receive(mapping))
     {
@@ -153,7 +154,7 @@ bool port::init_uart() noexcept
 {
     for (std::size_t index = 0U; index < MAPPINGS.size(); ++index)
     {
-        Port &port = g_ports[index];
+        PortState &port = g_ports[index];
         port.receiving = true; // 先置位：接收一开始中断就可能进来
         if (!use_direct_receive(MAPPINGS[index]) || !start_receive(MAPPINGS[index]))
         {
@@ -164,25 +165,27 @@ bool port::init_uart() noexcept
     return true;
 }
 
-namespace hal
+namespace hal::uart
 {
 
-bool Uart::is_ready() const noexcept
+bool is_ready(Port port) noexcept
 {
-    return index_ < MAPPINGS.size() && g_ports[index_].receiving && is_receiving(MAPPINGS[index_]);
+    const std::uint8_t index = HandleAccess::index(port);
+    return index < MAPPINGS.size() && g_ports[index].receiving && is_receiving(MAPPINGS[index]);
 }
 
-std::size_t Uart::read(std::uint8_t *data, std::size_t capacity) const noexcept
+std::size_t read(Port port, std::uint8_t *data, std::size_t capacity) noexcept
 {
-    if (index_ >= MAPPINGS.size() || data == nullptr)
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index >= MAPPINGS.size() || data == nullptr)
     {
         return 0U;
     }
-    Port &port = g_ports[index_];
-    if (!port.receiving)
+    PortState &state = g_ports[index];
+    if (!state.receiving)
     {
         // 上一次出错后没恢复：在任务里重开接收（中断里不能阻塞等 DMA 停）
-        const Mapping &mapping = MAPPINGS[index_];
+        const Mapping &mapping = MAPPINGS[index];
         if (!start_receive(mapping) && mapping.handle->RxState != HAL_UART_STATE_READY)
         {
             (void)HAL_UART_AbortReceive(mapping.handle);
@@ -192,30 +195,31 @@ std::size_t Uart::read(std::uint8_t *data, std::size_t capacity) const noexcept
         {
             return 0U;
         }
-        port.receiving = true;
+        state.receiving = true;
     }
-    return port.receive_queue.pop(data, capacity);
+    return state.receive_queue.pop(data, capacity);
 }
 
-Uart::WriteResult Uart::write(const std::uint8_t *data, std::size_t length) const noexcept
+WriteResult write(Port port, const std::uint8_t *data, std::size_t length) noexcept
 {
-    if (index_ >= MAPPINGS.size() || data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index >= MAPPINGS.size() || data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
     {
         return WriteResult::INVALID_ARGUMENT;
     }
-    const Mapping &mapping = MAPPINGS[index_];
+    const Mapping &mapping = MAPPINGS[index];
     if (mapping.transmit_buffer == nullptr || mapping.handle->hdmatx == nullptr)
     {
         return WriteResult::UNSUPPORTED;
     }
-    Port &port = g_ports[index_];
-    if (!port.receiving)
+    PortState &state = g_ports[index];
+    if (!state.receiving)
     {
         return WriteResult::NOT_READY;
     }
 
     const os::CriticalSection guard;
-    if (port.transmit_active || mapping.handle->gState != HAL_UART_STATE_READY ||
+    if (state.transmit_active || mapping.handle->gState != HAL_UART_STATE_READY ||
         HAL_DMA_GetState(mapping.handle->hdmatx) != HAL_DMA_STATE_READY)
     {
         return WriteResult::BUSY;
@@ -226,49 +230,52 @@ Uart::WriteResult Uart::write(const std::uint8_t *data, std::size_t length) cons
         const auto aligned = static_cast<std::int32_t>((length + CACHE_LINE_SIZE - 1U) & ~(CACHE_LINE_SIZE - 1U));
         SCB_CleanDCache_by_Addr(mapping.transmit_buffer, aligned);
     }
-    port.transmit_length = static_cast<std::uint32_t>(length);
-    port.transmit_active = true;
+    state.transmit_length = static_cast<std::uint32_t>(length);
+    state.transmit_active = true;
     if (HAL_UART_Transmit_DMA(mapping.handle, mapping.transmit_buffer, static_cast<std::uint16_t>(length)) != HAL_OK)
     {
-        port.transmit_active = false;
-        port.transmit_length = 0U;
-        ++port.statistics.transmit_failure_count;
+        state.transmit_active = false;
+        state.transmit_length = 0U;
+        ++state.statistics.transmit_failure_count;
         return WriteResult::ERROR;
     }
     return WriteResult::STARTED;
 }
 
-bool Uart::set_receive_notification(Callback callback, void *context) const noexcept
+bool set_receive_notification(Port port, Callback callback, void *context) noexcept
 {
-    if (index_ >= MAPPINGS.size())
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index >= MAPPINGS.size())
     {
         return false;
     }
-    g_ports[index_].receive_notification.set(callback, context);
+    g_ports[index].receive_notification.set(callback, context);
     return true;
 }
 
-bool Uart::set_write_notification(Callback callback, void *context) const noexcept
+bool set_write_notification(Port port, Callback callback, void *context) noexcept
 {
-    if (index_ >= MAPPINGS.size())
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index >= MAPPINGS.size())
     {
         return false;
     }
-    g_ports[index_].write_notification.set(callback, context);
+    g_ports[index].write_notification.set(callback, context);
     return true;
 }
 
-Uart::Statistics Uart::statistics() const noexcept
+Statistics statistics(Port port) noexcept
 {
-    if (index_ >= MAPPINGS.size())
+    const std::uint8_t index = HandleAccess::index(port);
+    if (index >= MAPPINGS.size())
     {
         return Statistics{};
     }
     const os::CriticalSection guard;
-    return g_ports[index_].statistics;
+    return g_ports[index].statistics;
 }
 
-} // namespace hal
+} // namespace hal::uart
 
 void HAL_UART_TxCpltCallback(UART_HandleTypeDef *handle)
 {
@@ -277,7 +284,7 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *handle)
     {
         return;
     }
-    Port &port = g_ports[static_cast<std::size_t>(index)];
+    PortState &port = g_ports[static_cast<std::size_t>(index)];
     if (!port.transmit_active)
     {
         return;
@@ -295,7 +302,7 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *handle, std::uint16_t size)
     {
         return;
     }
-    Port &port = g_ports[static_cast<std::size_t>(index)];
+    PortState &port = g_ports[static_cast<std::size_t>(index)];
     const Mapping &mapping = MAPPINGS[static_cast<std::size_t>(index)];
     if (!port.receiving || HAL_UARTEx_GetRxEventType(handle) == HAL_UART_RXEVENT_HT)
     {
@@ -333,7 +340,7 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *handle)
     {
         return;
     }
-    Port &port = g_ports[static_cast<std::size_t>(index)];
+    PortState &port = g_ports[static_cast<std::size_t>(index)];
     if (!port.receiving)
     {
         return;

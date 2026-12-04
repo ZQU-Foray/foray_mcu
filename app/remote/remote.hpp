@@ -78,7 +78,7 @@ class Remote final
         bool port_ready;
     };
 
-    constexpr explicit Remote(hal::Uart port) noexcept : port_{port} {}
+    constexpr explicit Remote(hal::uart::Port port) noexcept : port_{port} {}
 
     /** 检查参数并取得 remote.input 的发布句柄。 */
     [[nodiscard]] bool init(const Parameters &parameters) noexcept;
@@ -91,7 +91,7 @@ class Remote final
     }
 
   private:
-    hal::Uart port_;
+    hal::uart::Port port_;
     Parameters parameters_{};
     protocol::SbusParser parser_{};
     topic::Publisher<topics::OperatorInput> input_publisher_{};

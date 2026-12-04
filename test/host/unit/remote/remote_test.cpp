@@ -79,7 +79,7 @@ remote::Remote::Parameters parameters()
 
 struct Harness
 {
-    remote::Remote remote{hal::Uart{PORT}};
+    remote::Remote remote{hal::uart::Port{PORT}};
     topic::Subscriber<topics::OperatorInput> input{topics::remote::input};
 
     bool init()
@@ -100,7 +100,7 @@ struct Harness
 // 参数检查
 int scenario_reject()
 {
-    remote::Remote remote{hal::Uart{PORT}};
+    remote::Remote remote{hal::uart::Port{PORT}};
     mock::uart::reset();
     remote::Remote::Parameters bad = parameters();
     bad.sticks[0].channel = 16U;

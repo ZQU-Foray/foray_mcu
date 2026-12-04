@@ -1,5 +1,6 @@
-// hal::Uart 的宿主替身。参数检查与结果优先级与 DM-MC02 的 port 一致。
+// hal::uart 的宿主替身。参数检查与结果优先级与 DM-MC02 的 port 一致。
 #include "hal/uart.hpp"
+#include "hal/handle_access.hpp"
 #include "mock_hal.hpp"
 
 #include <array>
@@ -9,7 +10,7 @@
 namespace
 {
 
-struct Port
+struct PortState
 {
     bool ready{true};
     bool writable{true};
@@ -17,7 +18,7 @@ struct Port
     std::deque<std::uint8_t> written{};
     bool write_pending{false};
     std::size_t pending_length{0U};
-    hal::Uart::Statistics statistics{};
+    hal::uart::Statistics statistics{};
     hal::Callback receive_notification{nullptr};
     void *receive_context{nullptr};
     hal::Callback write_notification{nullptr};
@@ -25,27 +26,29 @@ struct Port
 };
 
 std::mutex g_mutex;
-std::array<Port, mock::uart::PORT_COUNT> g_ports{};
+std::array<PortState, mock::uart::PORT_COUNT> g_ports{};
 
 } // namespace
 
-namespace hal
+namespace hal::uart
 {
 
-bool Uart::is_ready() const noexcept
+bool is_ready(Port port) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(port);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    return index_ < g_ports.size() && g_ports[index_].ready;
+    return index < g_ports.size() && g_ports[index].ready;
 }
 
-std::size_t Uart::read(std::uint8_t *data, std::size_t capacity) const noexcept
+std::size_t read(Port port, std::uint8_t *data, std::size_t capacity) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(port);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index_ >= g_ports.size() || data == nullptr)
+    if (index >= g_ports.size() || data == nullptr)
     {
         return 0U;
     }
-    std::deque<std::uint8_t> &received = g_ports[index_].received;
+    std::deque<std::uint8_t> &received = g_ports[index].received;
     std::size_t count = 0U;
     while (count < capacity && !received.empty())
     {
@@ -55,63 +58,67 @@ std::size_t Uart::read(std::uint8_t *data, std::size_t capacity) const noexcept
     return count;
 }
 
-Uart::WriteResult Uart::write(const std::uint8_t *data, std::size_t length) const noexcept
+WriteResult write(Port port, const std::uint8_t *data, std::size_t length) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(port);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index_ >= g_ports.size() || data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
+    if (index >= g_ports.size() || data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
     {
         return WriteResult::INVALID_ARGUMENT;
     }
-    Port &port = g_ports[index_];
-    if (!port.writable)
+    PortState &state = g_ports[index];
+    if (!state.writable)
     {
         return WriteResult::UNSUPPORTED;
     }
-    if (!port.ready)
+    if (!state.ready)
     {
         return WriteResult::NOT_READY;
     }
-    if (port.write_pending)
+    if (state.write_pending)
     {
         return WriteResult::BUSY;
     }
-    port.written.insert(port.written.end(), data, data + length);
-    port.write_pending = true;
-    port.pending_length = length;
+    state.written.insert(state.written.end(), data, data + length);
+    state.write_pending = true;
+    state.pending_length = length;
     return WriteResult::STARTED;
 }
 
-bool Uart::set_receive_notification(Callback callback, void *context) const noexcept
+bool set_receive_notification(Port port, Callback callback, void *context) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(port);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index_ >= g_ports.size())
+    if (index >= g_ports.size())
     {
         return false;
     }
-    g_ports[index_].receive_notification = callback;
-    g_ports[index_].receive_context = context;
+    g_ports[index].receive_notification = callback;
+    g_ports[index].receive_context = context;
     return true;
 }
 
-bool Uart::set_write_notification(Callback callback, void *context) const noexcept
+bool set_write_notification(Port port, Callback callback, void *context) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(port);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index_ >= g_ports.size())
+    if (index >= g_ports.size())
     {
         return false;
     }
-    g_ports[index_].write_notification = callback;
-    g_ports[index_].write_context = context;
+    g_ports[index].write_notification = callback;
+    g_ports[index].write_context = context;
     return true;
 }
 
-Uart::Statistics Uart::statistics() const noexcept
+Statistics statistics(Port port) noexcept
 {
+    const std::uint8_t index = HandleAccess::index(port);
     const std::lock_guard<std::mutex> lock{g_mutex};
-    return index_ < g_ports.size() ? g_ports[index_].statistics : Statistics{};
+    return index < g_ports.size() ? g_ports[index].statistics : Statistics{};
 }
 
-} // namespace hal
+} // namespace hal::uart
 
 namespace mock::uart
 {
@@ -119,9 +126,9 @@ namespace mock::uart
 void reset() noexcept
 {
     const std::lock_guard<std::mutex> lock{g_mutex};
-    for (Port &port : g_ports)
+    for (PortState &port : g_ports)
     {
-        port = Port{};
+        port = PortState{};
     }
 }
 
@@ -146,7 +153,7 @@ std::size_t inject(std::uint8_t port, const std::uint8_t *data, std::size_t leng
         {
             return 0U;
         }
-        Port &target = g_ports[port];
+        PortState &target = g_ports[port];
         while (accepted < length && target.received.size() < QUEUE_CAPACITY)
         {
             target.received.push_back(data[accepted++]);
@@ -179,7 +186,7 @@ bool complete_write(std::uint8_t port, bool error) noexcept
         {
             return false;
         }
-        Port &target = g_ports[port];
+        PortState &target = g_ports[port];
         if (error)
         {
             ++target.statistics.transmit_failure_count;
