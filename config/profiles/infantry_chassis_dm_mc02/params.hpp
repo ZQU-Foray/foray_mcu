@@ -1,6 +1,9 @@
 #ifndef PARAMS_HPP
 #define PARAMS_HPP
 
+// infantry_chassis_dm_mc02（底盘节点）的参数，只含数据。
+// 写法：每组参数在 constexpr lambda 里逐个字段赋值，不按位置初始化；没写的字段用结构里的默认值（没有默认值的为 0）。
+
 #include "actuator/power_outputs.hpp"
 #include "actuator/safety_gate.hpp"
 #include "board_link/chassis_node.hpp"
@@ -10,6 +13,7 @@
 #include "referee/referee.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace params
@@ -24,107 +28,188 @@ inline constexpr std::array<std::uint8_t, 4> STEER_ESC_ID{1U, 2U, 3U, 4U};
 // 车轮：M3508 换 268:17（转子直连），型号 M3508_268_17 已含 268/17，关节侧 gear_ratio=1，
 // 关节的位置/速度/力矩就是真实轮侧。机械上限取手册堵转 3.69 N·m（连续额定 2.46 由转速环输出限管）。
 // direction 与零位按实际装配标定；轮子按速度控制，位置从第一帧起算，不用回零。
-inline constexpr std::array<device::JointMechanics, 4> WHEEL_MECHANICS{{
-    {1, 1.0F, 0.0F, 3000U, 3.69F}, // 左上（CAN1 ID1）
-    {1, 1.0F, 0.0F, 3000U, 3.69F}, // 左下（CAN1 ID2）
-    {1, 1.0F, 0.0F, 3000U, 3.69F}, // 右下（CAN1 ID3）
-    {1, 1.0F, 0.0F, 3000U, 3.69F}, // 右上（CAN1 ID4）
-}};
+inline constexpr std::array<device::JointMechanics, 4> WHEEL_MECHANICS = []
+{
+    std::array<device::JointMechanics, 4> p{};
+    for (device::JointMechanics &wheel : p)
+    {
+        wheel.gear_ratio = 1.0F;
+        wheel.command_timeout_us = 3000U;
+        wheel.maximum_torque_newton_meter = 3.69F;
+    }
+    // 方向与零位，S1 装车后逐个标定
+    p[0].direction = 1; // 左上（CAN1 ID1）
+    p[0].zero_offset_rad = 0.0F;
+    p[1].direction = 1; // 左下（CAN1 ID2）
+    p[1].zero_offset_rad = 0.0F;
+    p[2].direction = 1; // 右下（CAN1 ID3）
+    p[2].zero_offset_rad = 0.0F;
+    p[3].direction = 1; // 右上（CAN1 ID4）
+    p[3].zero_offset_rad = 0.0F;
+    return p;
+}();
 
 // 舵：GM6020 直驱（外接减速比写在 gear_ratio，现在按 1），单圈绝对；zero_offset_rad 是舵中位，
 // 装机构后逐个标定一次写在这里（行程 < 一圈时上电即绝对，不需要回零）。机械上限 0 = 用电气能力 2.223 N·m。
-inline constexpr std::array<device::JointMechanics, 4> STEER_MECHANICS{{
-    {1, 1.0F, 0.0F, 3000U}, // 左上（CAN2 ID1）
-    {1, 1.0F, 0.0F, 3000U}, // 左下（CAN2 ID2）
-    {1, 1.0F, 0.0F, 3000U}, // 右下（CAN2 ID3）
-    {1, 1.0F, 0.0F, 3000U}, // 右上（CAN2 ID4）
-}};
+inline constexpr std::array<device::JointMechanics, 4> STEER_MECHANICS = []
+{
+    std::array<device::JointMechanics, 4> p{};
+    for (device::JointMechanics &steer : p)
+    {
+        steer.gear_ratio = 1.0F;
+        steer.command_timeout_us = 3000U;
+        steer.maximum_torque_newton_meter = 0.0F;
+    }
+    // 方向与舵中位，S1 装车后逐个标定
+    p[0].direction = 1; // 左上（CAN2 ID1）
+    p[0].zero_offset_rad = 0.0F;
+    p[1].direction = 1; // 左下（CAN2 ID2）
+    p[1].zero_offset_rad = 0.0F;
+    p[2].direction = 1; // 右下（CAN2 ID3）
+    p[2].zero_offset_rad = 0.0F;
+    p[3].direction = 1; // 右上（CAN2 ID4）
+    p[3].zero_offset_rad = 0.0F;
+    return p;
+}();
 
 // 每关节一组参数（0–3 车轮、4–7 舵），全部是关节（轮侧/舵侧）单位。
 // - 车轮速度环沿用台架整定值 0.5/2.5（Ti=0.2 s）、积分限 0.3、输出限 2.46（连续额定）；总限 3.69（堵转）。
 //   台架是空载，上负载后要复调；0.2 rad/s 以下由静摩擦支配，底盘层要限制最小轮速。
 // - 舵位置环 8/0.2、输出限 5 rad/s；速度环 0.03/0.15、积分限 0.6、输出限 1.0 N·m；总限 2.0（电气 2.223）。
 //   都是台架空轴整定值，装到舵向机构后复核。
-inline constexpr chassis::Chassis::Parameters CHASSIS{
-    {{{0.5F, 2.5F, 0.0F, 0.3F, 2.46F},
-      {0.5F, 2.5F, 0.0F, 0.3F, 2.46F},
-      {0.5F, 2.5F, 0.0F, 0.3F, 2.46F},
-      {0.5F, 2.5F, 0.0F, 0.3F, 2.46F},
-      {0.03F, 0.15F, 0.0F, 0.6F, 1.0F},
-      {0.03F, 0.15F, 0.0F, 0.6F, 1.0F},
-      {0.03F, 0.15F, 0.0F, 0.6F, 1.0F},
-      {0.03F, 0.15F, 0.0F, 0.6F, 1.0F}}},
-    {{{8.0F, 0.0F, 0.5F, 0.0F, 10.0F},
-      {8.0F, 0.0F, 0.5F, 0.0F, 10.0F},
-      {8.0F, 0.0F, 0.5F, 0.0F, 10.0F},
-      {8.0F, 0.0F, 0.5F, 0.0F, 10.0F},
-      {8.0F, 0.0F, 0.2F, 0.0F, 5.0F},
-      {8.0F, 0.0F, 0.2F, 0.0F, 5.0F},
-      {8.0F, 0.0F, 0.2F, 0.0F, 5.0F},
-      {8.0F, 0.0F, 0.2F, 0.0F, 5.0F}}},
-    {3.69F, 3.69F, 3.69F, 3.69F, 2.0F, 2.0F, 2.0F, 2.0F},
-    {30.0F, 30.0F, 30.0F, 30.0F, 30.0F, 30.0F, 30.0F, 30.0F},
-    0.001F,
+inline constexpr chassis::Chassis::Parameters CHASSIS = []
+{
+    using chassis::Chassis;
+    Chassis::Parameters p{};
+
+    Chassis::Gains wheel_speed{};
+    wheel_speed.kp = 0.5F;
+    wheel_speed.ki = 2.5F;
+    wheel_speed.integral_limit = 0.3F;
+    wheel_speed.output_limit = 2.46F;
+    Chassis::Gains wheel_position{};
+    wheel_position.kp = 8.0F;
+    wheel_position.kd = 0.5F;
+    wheel_position.output_limit = 10.0F;
+    Chassis::Gains steer_speed{};
+    steer_speed.kp = 0.03F;
+    steer_speed.ki = 0.15F;
+    steer_speed.integral_limit = 0.6F;
+    steer_speed.output_limit = 1.0F;
+    Chassis::Gains steer_position{};
+    steer_position.kp = 8.0F;
+    steer_position.kd = 0.2F;
+    steer_position.output_limit = 5.0F;
+
+    for (std::size_t wheel = 0U; wheel < Chassis::WHEEL_COUNT; ++wheel)
+    {
+        p.speed[wheel] = wheel_speed;
+        p.position[wheel] = wheel_position;
+        p.maximum_torque_newton_meter[wheel] = 3.69F;
+        p.maximum_speed_rad_per_second[wheel] = 30.0F;
+    }
+    for (std::size_t steer = Chassis::WHEEL_COUNT; steer < Chassis::JOINT_COUNT; ++steer)
+    {
+        p.speed[steer] = steer_speed;
+        p.position[steer] = steer_position;
+        p.maximum_torque_newton_meter[steer] = 2.0F;
+        p.maximum_speed_rad_per_second[steer] = 30.0F;
+    }
+    p.default_dt_seconds = 0.001F;
+
     // 整车：模块坐标、轮半径是占位，S1 实测后改；速度、加速度先按落地低速给，S2 上板逐步放开。
-    chassis::Drive::Parameters{
-        {{{0.20F, 0.20F}, {-0.20F, 0.20F}, {-0.20F, -0.20F}, {0.20F, -0.20F}}}, // 左上、左下、右下、右上
-        0.060F,                                                                 // wheel_radius_m
-        1.50F,  // maximum_wheel_speed_mps：≤ 0.06 × 30 = 1.8
-        0.02F,  // standstill_speed_mps
-        0.50F,  // maximum_speed_mps：落地低速
-        2.0F,   // maximum_rate_rad_per_second
-        1.0F,   // acceleration_mps2
-        4.0F,   // angular_acceleration_rad_per_second2
-        4.0F,   // follow_kp
-        0.2F,   // follow_kd
-        10000U, // extrapolation_limit_us
-    },
-    // enabled = 0：S1 标定完之前整车模式关着，手动模式照常可用
-    chassis::Chassis::VehicleParameters{0U, 0.10F, 1.0F, 30000U},
-};
+    p.drive.modules[0] = {0.20F, 0.20F};   // 左上：x、y（m，车体系）
+    p.drive.modules[1] = {-0.20F, 0.20F};  // 左下
+    p.drive.modules[2] = {-0.20F, -0.20F}; // 右下
+    p.drive.modules[3] = {0.20F, -0.20F};  // 右上
+    p.drive.wheel_radius_m = 0.060F;
+    p.drive.maximum_wheel_speed_mps = 1.50F; // ≤ 0.06 × 30 = 1.8
+    p.drive.standstill_speed_mps = 0.02F;
+    p.drive.maximum_speed_mps = 0.50F; // 落地低速
+    p.drive.maximum_rate_rad_per_second = 2.0F;
+    p.drive.acceleration_mps2 = 1.0F;
+    p.drive.angular_acceleration_rad_per_second2 = 4.0F;
+    p.drive.follow_kp = 4.0F;
+    p.drive.follow_kd = 0.2F;
+    p.drive.extrapolation_limit_us = 10000U;
+
+    // 整车模式关着（enabled = 0）：S1 标定完之前只用手动模式
+    p.vehicle.enabled = 0U;
+    p.vehicle.align_tolerance_rad = 0.10F;
+    p.vehicle.steer_rate_feedforward = 1.0F;
+    p.vehicle.command_timeout_us = 30000U;
+    return p;
+}();
 
 // 底盘板的 IMU 加热与零偏标定照云台板（同一块板、同一个 Flash 扇区）。底盘板的扇区里还没有零偏记录，
 // 上电走快窗口（BiasSource::QUICK），这是正常的；温度模型等底盘节点真用上 yaw 的时候再补。
-inline constexpr device::Bmi088Heater::Config HEATER{control::HeaterControl::Model{0.967F, 15.5F, 0.95F}};
+inline constexpr device::Bmi088Heater::Config HEATER = []
+{
+    device::Bmi088Heater::Config p{};
+    p.model.gain_c_per_permille = 0.967F;
+    p.model.zone_time_constant_s = 15.5F;
+    p.model.sensor_time_constant_s = 0.95F;
+    return p;
+}();
 
-// IMU 的安装方向：占位，按 S1 记下的板子朝向改，S2 上板核对。零偏与其余参数照云台。
-inline constexpr imu::Imu::Parameters IMU{
-    device::Bmi088::Config{device::Bmi088Gyro::Bandwidth::ODR_2000_HZ_532_HZ},
-    estimate::AxisMapping{{0U, 1U, 2U}, {1, 1, 1}},
-    1000U,
-    50.0F,
-    estimate::GyroBiasCalibration::Config{},
-    imu::power_on_calibration(),
-    estimate::BiasStore::Config{},
-    0.0F,
-    0.35F,
-    0.05F,
-};
+// IMU 的安装方向：占位（按板面原样），按 S1 记下的板子朝向改，S2 上板核对。零偏与其余参数照云台。
+inline constexpr imu::Imu::Parameters IMU = []
+{
+    imu::Imu::Parameters p{};
+    p.driver.gyro_bandwidth = device::Bmi088Gyro::Bandwidth::ODR_2000_HZ_532_HZ;
+    p.mounting.source = {0U, 1U, 2U};
+    p.mounting.sign = {1, 1, 1};
+    p.publish_period_us = 1000U;
+    p.heater_target_celsius = 50.0F;
+    p.calibrated_bias_uncertainty_rad_per_sec = 0.0F; // 保留 VQF 现有协方差
+    p.rest_threshold_gyr_rad_per_sec = 0.35F;
+    p.bias_clip_rad_per_sec = 0.05F;
+    return p;
+}();
 
 // 电流计分电板（USART1，115200）：每个轮用分电板的哪一路，0xFF = 未接。
 // 现在按 M1–M4 顺序占位；实际接线（目前 3508 在 M3）确定后只改这里。
-inline constexpr power_meter::PowerMeter::Parameters POWER_METER{
-    {0U, 1U, 2U, 3U},
-};
+inline constexpr power_meter::PowerMeter::Parameters POWER_METER = []
+{
+    power_meter::PowerMeter::Parameters p{};
+    p.channel_of_wheel = {0U, 1U, 2U, 3U}; // 左上、左下、右下、右上
+    return p;
+}();
 
-inline constexpr actuator::PowerOutputs::Parameters POWER_OUTPUTS{true};
+inline constexpr actuator::PowerOutputs::Parameters POWER_OUTPUTS = []
+{
+    actuator::PowerOutputs::Parameters p{};
+    p.on = true;
+    return p;
+}();
 
 // 裁判系统常规链路（115200，先只收）：底盘节点的低频信息，供功率/热量与以后的 HUD 使用。
-inline constexpr referee::Referee::Parameters REFEREE{
-    0U,
-    10U,
-    500000U,
-};
+inline constexpr referee::Referee::Parameters REFEREE = []
+{
+    referee::Referee::Parameters p{};
+    p.robot_id = 0U; // 从 0x0201 学
+    p.heat_per_shot_17mm = 10U;
+    p.link_timeout_us = 500000U;
+    return p;
+}();
 
 // 板间链路（USART2 RS485，底盘应答）：50 ms 没有有效指令判离线（只是报告，停车靠安全门）；
 // chassis.state 20 ms 没更新（底盘任务 1 kHz 发布）就按默认状态应答
-inline constexpr board_link::ChassisNode::Parameters BOARD_LINK{
-    board_link::ChassisEnd::Parameters{50000U},
-    20000U, // state_timeout_us
-};
+inline constexpr board_link::ChassisNode::Parameters BOARD_LINK = []
+{
+    board_link::ChassisNode::Parameters p{};
+    p.link.offline_timeout_us = 50000U;
+    p.state_timeout_us = 20000U;
+    return p;
+}();
 
 // 安全门：板间链路每收到一帧有效指令（2 ms 一帧）发布一次 safety.stop，50 ms 收不到就锁住
-inline constexpr actuator::SafetyGate::Parameters SAFETY{50000U};
+inline constexpr actuator::SafetyGate::Parameters SAFETY = []
+{
+    actuator::SafetyGate::Parameters p{};
+    p.stop_timeout_us = 50000U;
+    return p;
+}();
 
 } // namespace params
 

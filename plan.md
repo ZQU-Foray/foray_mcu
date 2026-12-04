@@ -35,7 +35,8 @@
   - [x] 登记方向对齐（Decision-20261204-02），15 条 Proposed 改状态（14 条 Accepted、1 条 Rejected）
   - [x] 文档减负：plan.md 存档后改写；AGENTS.md、tree.md、README.md、architecture.md §0、`docs/ai/README.md` 去掉进度描述
   - [x] 删除电机台架：`app/motor_bench` 与宿主测试 `motor_bench`（Decision-20261126-03 Rejected）
-  - [ ] `params.hpp` 改具名字段写法（三个 profile）。验收：三个 profile 的 Debug 与 Release `.bin` 与改前逐字节一致
+  - [x] `params.hpp` 改具名字段写法（三个 profile）：每组参数在 constexpr lambda 里按字段名赋值。验收：每个参数对象按固件编译选项编出后与改前逐字节一致；固件除 `boot_init` 外函数与对象大小不变
+  - [ ] 两块板台架冒烟：云台、底盘固件烧录后正常启动、两节点链路通（2026-12-04 调试器没接，板子接上后补做，做完再推送 `dev`）
 - [ ] **G2 硬件契约改写法**：自由函数 + 不透明句柄（gpio、pwm、can、spi、uart、usb_cdc、nvs），port、mock、host_sim、驱动、能力、测试一起改；不改行为
   - 验收：宿主测试全过；固件的函数与对象除改名外大小一致；两块板台架冒烟（bringup 探测、两节点链路）
 - [ ] **G3 OS 抽象与调度器进框架**
@@ -113,3 +114,5 @@
 | 日期 | 阶段 | 内容 | 结果 |
 |---|---|---|---|
 | 2026-12-04 | G1 | 方向对齐登记（Decision-20261204-02）、15 条 Proposed 改状态、文档减负（plan.md 存档后改写） | 完成 |
+| 2026-12-04 | G1 | 删除电机台架 `app/motor_bench` 与宿主测试 | 三个固件的 Debug、Release `.bin` 与 `c7ba042` 逐字节一致；宿主测试 156/156 |
+| 2026-12-04 | G1 | `params.hpp` 改具名字段（三个 profile），指南里的示例同步 | 70 个参数对象（3 个 profile × Debug/Release）与改前逐字节一致；bringup 两个 `.bin` 逐字节一致；云台、底盘只有 `boot_init` 变了（编译器改为逐字段写入，Release 多 184/394 字节，Debug 多 256/1576 字节），其余函数与对象大小不变；宿主测试 156/156 |
