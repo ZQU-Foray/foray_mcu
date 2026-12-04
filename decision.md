@@ -3782,6 +3782,110 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 ---
 
+## Decision-20261204-03（G2：硬件契约改为"命名空间 + 自由函数 + 不透明句柄"，Accepted）
+
+- **Date**：2026-12-04
+- **Status**：Accepted（负责人 2026-12-04 过目后认可）
+- **Source**：Decision-20261204-02 第 3 条（负责人第二轮 R1）；Decision-20261027-01 第 5 点
+- **修订**：取代 Decision-20261101-01 第 1 条的"句柄类"写法；该条第 2–8 条（可选能力、`board.hpp`、port、mock、回调）不变
+- **影响范围**：
+  - `src/hal` 的 7 个外设头，新增 `src/hal/handle_access.hpp`；
+  - 实现：DM-MC02 的 port、`platform/mock`、`platform/host_sim`；
+  - 使用方：`src/driver`、`app`、`config/assembly`、`test` 里引用句柄的文件，共约 97 个（测试 28 个）；
+  - 文档与检查：`docs/ai/architecture.md` §3.1、§5.2，框架使用指南，`arch_check.py scan` 加第 19 条。
+
+**Context**：
+
+- 2026-11-01 AI 把负责人"自由函数 + 不透明句柄"的答复改成了句柄类（`bus_.send(frame)`），理由是编号能做成私有、与 hal/os 的写法一致、调用最短；记录里写明负责人可以改回。
+- 负责人 2026-12-04 选择改回（R1：同一块板不会用两种实现，不需要虚接口，但写法改成自由函数 + 句柄）。
+- 两种写法的能力与运行开销相同，差别只在调用形式。这次只改写法，不改任何外设的语义。
+
+**Decision**：
+
+1. **每类外设一个命名空间** `hal::<外设>`，里面放三样东西：
+   - 句柄类型；
+   - 结果、帧、统计等类型与常量；
+   - 以句柄为第一个参数的自由函数。
+
+   | 外设 | 命名空间 | 句柄 | 自由函数 |
+   |---|---|---|---|
+   | GPIO | `hal::gpio` | `Pin` | `read`、`write`、`toggle`、`set_interrupt` |
+   | PWM | `hal::pwm` | `Channel` | `is_ready`、`set`、`off` |
+   | CAN | `hal::can` | `Bus` | `is_ready`、`claim_receiver`、`send`、`receive`、`set_receive_notification`、`statistics` |
+   | SPI | `hal::spi` | `Device` | `is_ready`、`transmit`、`transfer`、`start_transmit`、`start_transfer`、`async_result` |
+   | UART | `hal::uart` | `Port` | `is_ready`、`read`、`write`、`set_receive_notification`、`set_write_notification`、`statistics` |
+   | USB CDC | `hal::usb_cdc` | `Port` | `is_ready`、`is_connected`、`read`、`write`、`set_receive_notification`、`set_write_notification`、`statistics` |
+   | NVS | `hal::nvs` | `Region` | `size`、`write_granularity`、`read`、`write`、`erase` |
+
+   函数名、参数、返回值、语义与注释都照搬现在的成员函数，只是把句柄挪成第一个参数：
+
+   ```cpp
+   // 现在
+   const hal::Can::SendResult result = bus_.send(frame);
+   // 改后
+   const hal::can::SendResult result = hal::can::send(bus_, frame);
+   ```
+
+2. **类型跟着搬进命名空间**：`hal::Can::Frame` → `hal::can::Frame`，`hal::Gpio::Level` → `hal::gpio::Level`，`hal::Spi::MAX_ASYNC_LENGTH` → `hal::spi::MAX_ASYNC_LENGTH`，其余同理（`hal::<类>::<名>` → `hal::<外设>::<名>`）。常量放在各自的命名空间里，不会互相冲突。
+
+3. **句柄不透明**：每个句柄是只含一个私有编号的小类，`constexpr explicit` 构造，可以拷贝，按值传（1 字节，放在寄存器里）：
+
+   ```cpp
+   namespace hal::can
+   {
+   class Bus final
+   {
+     public:
+       constexpr explicit Bus(std::uint8_t index) noexcept : index_{index} {}
+
+     private:
+       std::uint8_t index_; // 只有 platform 能读
+       friend class hal::HandleAccess;
+   };
+
+   [[nodiscard]] SendResult send(Bus bus, const Frame &frame) noexcept;
+   } // namespace hal::can
+   ```
+
+   - 编号只有 platform（port、mock、host_sim）读：`hal::HandleAccess::index(handle)`，定义在 `src/hal/handle_access.hpp`。
+   - 新增依赖规则 19：只有 `platform/` 下的文件可以 include `hal/handle_access.hpp`，由 `arch_check.py scan` 检查。
+   - 驱动与能力照旧读不到编号，`board.hpp` 照旧给出句柄（`inline constexpr hal::can::Bus CAN_1{0U};`）。
+
+4. **UART 与 USB CDC 同形**：两者的句柄都叫 `Port`，读写函数同名同参。以后处理字节流的模板可以写不带命名空间的 `read(port, data, capacity)`，编译器按参数类型找到 `hal::uart` 或 `hal::usb_cdc` 里的实现（实参相关查找）。这次不新增模板。
+
+5. **不变的**：
+   - `hal::Callback`、`hal::init()`；
+   - `hal/os`（时基、临界区、`Signal`）：留给 G3 与 OS 抽象一起定；
+   - `board.hpp` 的可见范围与能力常量；可选能力不支持时返回 `UNSUPPORTED`；
+   - mock 的测试控制接口仍按编号（`mock::can::inject(0U, frame)`），只把类型名换成新的。
+
+6. **实施**：分支 `refactor/hal-free-functions`，按外设逐个提交：gpio → pwm → nvs → can → spi → uart → usb_cdc，最后一个提交改文档与检查。每个提交都能构建、宿主测试全过。
+
+7. **验收**：
+   - 宿主测试全过，项数不变（156）；
+   - 三个固件的 Debug/Release、framework、framework-m0plus 构建 0 告警；`format.py`、`naming.py`、`arch_check.py` 通过；
+   - 固件对照：旧成员函数与新自由函数按名字一一对应后比较大小，差异只能来自句柄改为传值——调用处把编号读进寄存器，实现里少一次读内存。差异逐个列在提交信息里；全局对象的大小不变；
+   - 两块板台架冒烟：bringup 固件探测通过；两个节点固件的链路、注入与断线复核通过（同 G1）。
+
+**Reason**：
+
+- 负责人的设想（10-27 答复、12-04 的 R1）。
+- 与 STM32 HAL 的调用习惯一致（`HAL_CAN_AddTxMessage(&hcan1, …)`），新成员更熟悉。
+- 11-01 选句柄类的主要理由（编号私有）由 `HandleAccess` 加第 19 条保留；"IDE 能列出外设能做什么"，命名空间同样能做到（输入 `hal::can::` 补全）。
+- 以后可以按需把可选能力拆到单独的头（例如 SPI 异步），不支持的板不提供；这次不做。
+- 代价：一次机械改写，约 97 个文件。运行开销不变。
+
+**Alternatives / Rejected**：
+
+- **句柄用 `enum class`**（`enum class Bus : std::uint8_t {};`）：写法最短，但任何代码都能用 `static_cast` 读写编号，挡不住。否决。
+- **句柄用公开字段的结构体**：同上。否决。
+- **一个模板句柄 `hal::Handle<Tag>`**：只写一份，但报错信息里是 `hal::Handle<hal::can::BusTag>`，新人看不懂。否决。
+- **保留 `hal::Can` 作句柄名，只把函数挪到 `hal::can`**：改动最少，但 `Can` 与 `can` 只差大小写，容易混；实参相关查找也找不到 `hal::can` 里的函数。否决。
+
+**回退**：回退 `refactor/hal-free-functions` 合入的提交。
+
+---
+
 ## 待登记
 
 - 分支保护的具体设置（组织规范 §6.1、§10，负责人在 GitHub 上操作后补记）。
