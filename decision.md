@@ -2570,7 +2570,8 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 ## Decision-20261125-03（零偏存储：`hal::Nvs` 契约与 DM-MC02 Flash 扇区、`estimate::BiasStore` 日志式记录，Accepted）
 
 - **Date**：2026-11-25
-- **Status**：**Accepted**（2026-11-25：宿主测试 96/96、三个 profile 构建通过、overlay 断言负向验证通过；上板重刷固件后记录仍在、热复位沿用标定，见[上板记录](docs/ai/decisions/2026-11-25-IMU快速启动上板验证/README.md)）
+- **Status**：第 1 点的 `read()`"不阻塞、中断里能调"与第 2、3 点（内部 Flash 扇区 7、`overlay.ld` 断言）于 2026-12-05 被 Decision-20261205-02 取代：DM-MC02 的零偏记录改存外部 Flash，`hal::nvs` 加 `BUSY`；`BiasStore` 的记录格式与算法不变。
+  **Accepted**（2026-11-25：宿主测试 96/96、三个 profile 构建通过、overlay 断言负向验证通过；上板重刷固件后记录仍在、热复位沿用标定，见[上板记录](docs/ai/decisions/2026-11-25-IMU快速启动上板验证/README.md)）
 - **Source**：负责人 2026-11-24"比赛中主控板会断电"、"肯定是越快越好"、"能接受前一段时间的临时零偏"；2026-11-25 开始实现
 - **影响范围**：新增 `src/hal/nvs.hpp`、`platform/st/dm_mc02/port/nvs.cpp`、`platform/mock/mock_nvs.cpp`、`src/lib/estimate/bias_store.{hpp,cpp}`；`app/imu`、`board.hpp`、两个 profile 与组合根、`platform/st/dm_mc02/board/overlay.ld`、`src/CMakeLists.txt`、`platform/mock/CMakeLists.txt`、`platform/st/dm_mc02/CMakeLists.txt`
 
@@ -4248,6 +4249,146 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 **回退**：回退 G3 的提交，运行器回到 `app/common`。契约新增的头没有其他使用者，可以一起删除。
 
 ---
+
+## Decision-20261205-02（G4：存储改用外部 Flash、参数服务与录制缓冲进框架（板内部分）、新增能力的脚手架，Accepted）
+
+- **Date**：2026-12-05
+- **Status**：**Accepted**（负责人 2026-12-05 过目后认可；第 1 点的四项由负责人选定）。代码照 G3 的分工：AI 写实施指引，负责人写代码，AI 收尾文档与验收
+- **Source**：Decision-20261204-02 第 4 条 (b)（参数与录制服务）、第 7 条（脚手架）；方向对齐记录 R2a、R2b；负责人 2026-12-05"板上有外部 Flash 就用上，零偏记录本来就想放外部 Flash"；plan.md G4
+- **修订**：
+  - `hal::nvs` 契约修订（破坏性，第 3 点）：新增 `Result::BUSY` 与 `busy()`；`write()` 交出数据就返回、编程在后台完成；`read()` 只在任务里调用。取代 Decision-20261125-03 第 1 点里 `read()`"不阻塞、中断里能调"的约定；
+  - 零偏记录从 H723 内部 Flash 扇区 7 搬到外部 Flash，DM-MC02 不再用内部 Flash 存数据：取代 Decision-20261125-03 第 2、3 点（内部 Flash 实现与 `overlay.ld` 的扇区断言）；
+  - 取代云台、底盘的在线调参块 `Tuning` 与录制块 `Capture`（Decision-20261204-02 第 4 条已定由服务取代）；
+  - 底盘的可调范围收窄：关节力矩、转速上限不再能在线改，与云台"安全参数只从 `params.hpp` 来"一致（第 8 点）；
+  - 架构 §2.3 的 middleware 依赖："传输类服务另可依赖 hal"扩为"传输与存储类服务"。
+- **影响范围**：
+  - 契约：`src/hal/nvs.hpp` 修订；`platform/mock` 的 nvs 替身能模拟"忙"；
+  - 板：DM-MC02 新增外部 Flash（OCTOSPI2）的 `hal::nvs` 实现，删除内部 Flash 的实现与 `overlay.ld` 的扇区断言；`board.hpp` 的 `NVS_BIAS` 改到外部 Flash，新增 `NVS_PARAM`、`NVS_TEST`；
+  - 能力：IMU 写零偏记录遇到"忙"时下一拍重试；云台、底盘删 `Tuning`、`Capture`，改用参数组与录制缓冲，`Parameters` 拆出可调部分，`params.hpp` 跟着改字段路径；bringup 加外部 Flash 自检；
+  - 框架：新增 `src/middleware/param`（参数组、登记表、Flash 存储）与 `src/middleware/record`（录制缓冲）；
+  - 组合根：登记参数组，任务表加一个低优先级的参数任务；
+  - 工具：新增 `tool/scaffold/new_capability.py`；`bringup_probe.py` 加外部 Flash 自检的判定；EmberProbe 的观察路径改名（第 6 点）；
+  - 文档：architecture.md（§2.3、§3.1 的 nvs、新增参数与录制一节）、框架使用指南、tree.md。
+
+**Context**：
+
+- **现状**：
+  - 云台、底盘各自有 `Tuning`：调试器（EmberProbe）改字段、把 `sequence` 加 1，能力下一拍整块检查、整块生效，无效时整块拒绝并把块改回当前值。云台只开放两轴增益与重力矩，总限幅与超时不开放；底盘开放整个 `Parameters`，含关节力矩与转速上限。
+  - 各自有 `Capture`：调试器写 `request`（底盘另有 `decimation`），能力按拍往组合根给的缓冲里录，EmberProbe 按切片导出 CSV，`tool/control/identify_axis.py` 读 CSV。两份控制块字段不同。
+  - 改过的参数掉电就丢；不接调试器改不了参数。
+  - 唯一用 NVS 的是 IMU 的零偏记录（`estimate::BiasStore`，H723 内部 Flash 的扇区 7）：追加写、运行期不擦、下次启动时压缩；每次上电最多写两条，写在 IMU 任务（优先级 28，每秒约 6700 轮）里。
+  - DM-MC02 板上有一颗外部 NOR Flash，接在 OCTOSPI2（四根数据线、片选、时钟都接了）。CubeMX 已配置并在 `main.c` 里初始化（`MX_OCTOSPI2_Init()`，`DeviceSize=23` 即 8 MB，中断优先级 5）；框架里还没有它的实现，型号没在本仓验证过。
+- **已定的方向**：
+  - 按名字登记参数，存 Flash，经通信口读写；不接调试器也能调参，掉电保存；`Tuning`、`Capture` 由服务取代；EmberProbe 留给台架（-02 第 4 条）。
+  - 能力的 `Config` 仍分"依赖 + `Parameters`"两部分（R3）。
+  - 负责人 2026-12-05 选定：本步只做板内部分，通信口另开一步；底盘以后走自己的 USB；录制先只统一缓冲；参数与零偏记录都存外部 Flash（第 1 点）。
+- **约束**：
+  - 外部 NOR Flash（W25Q 一类，型号上板确认）：页编程最多 256 B、一次约 0.4 ms（最长约 3 ms）；4 KB 扇区擦除约 45 ms，64 KB 块擦除约 150 ms（最长约 2 s）。编程与擦除在芯片里进行，MCU 取指不停；但芯片忙的时候不能读，也不能发下一条命令。
+  - 内部 Flash（现在的做法）：写 32 B 时 CPU 取指停几十 µs，128 KB 扇区擦除 CPU 停 1–2 s。
+  - IMU 任务是最高优先级、事件触发，不能在里面等几毫秒的 Flash 编程。
+  - EmberProbe 只写对齐的 32 位量，不停核：可调字段要全是 32 位。
+  - 能力只有 `init`/`step`、零 RTOS；middleware 只依赖 utils 与契约（规则表 §2.3）；OS 对象的 `init()` 不在 `boot_init()` 里（G3）。
+
+**Decision**：
+
+1. **范围与分步**（负责人 2026-12-05 选定）：
+   - G4 只做板内部分：外部 Flash、参数组、登记表、Flash 存储、生效与保存的机制、录制缓冲、脚手架。服务留好给通信口用的接口（第 4 点的登记表 API）。
+   - 通信口另开一步（plan.md 记为 G4b）：协议到时再定（RoboLink v0.3 加参数消息，或别的）。底盘走底盘板自己的 USB，不经板间链路转发。plan.md G4 验收里的"不接调试器能改参数"挪到 G4b。
+   - 录制只统一缓冲与控制块，导出仍经调试器（EmberProbe 或 OpenOCD 读内存）；经通信口导出等用到时再做。
+   - 参数与零偏记录都存外部 Flash；DM-MC02 的内部 Flash 只放程序。
+2. **外部 Flash 的实现**（DM-MC02，`port/nvs.cpp` 改写）：
+   - 只用 OCTOSPI 的间接模式与单线命令（1-1-1：读 `03h`、写使能 `06h`、页编程 `02h`、块擦除 `D8h`、读状态 `05h`、读 ID `9Fh`），一次只传几十字节，够用；不用内存映射、四线与 DMA。生成区不改。
+   - **不等待**：发出页编程后立即返回，用 OCTOSPI 的自动轮询（等状态寄存器的 WIP 清零）中断清掉"忙"标志。覆盖 HAL 回调的 `.cpp` include HAL 头（规则 16）。
+   - **几个区共用一颗芯片**：实现在临界区里抢"正在用"标志，抢不到或芯片还在编程就返回 `BUSY`。任何任务都不会因为别的任务在用 Flash 而阻塞；不用互斥量（`boot_init()` 里还不能用 OS 对象，高优先级任务也不该被低优先级的保存拖住）。
+   - **区的划分**（地址是外部 Flash 内的偏移）：`NVS_BIAS` `0x000000` 起 128 KB，`NVS_PARAM` `0x020000` 起 128 KB，`NVS_TEST` `0x7F0000` 起 64 KB（bringup 自检专用）；其余留给以后（录制导出、日志）。三个区都对齐到 64 KB 块，整区擦除按块擦。
+   - **上板先确认芯片**：单线命令要求芯片的 `/WP`、`/HOLD` 不起作用（状态寄存器的 QE 位为 1；出厂值随型号后缀不同），或板上有上拉；读不到 ID 时先查这一点。bringup 固件加外部 Flash 自检：读 JEDEC ID 与状态寄存器（型号、容量、QE 与写保护位），在 `NVS_TEST` 上擦除、写、读回、核对，并量页编程与块擦除的用时；`bringup_probe.py` 判定。烧录（OpenOCD）不碰外部 Flash，重刷固件不会清掉记录。
+   - 删除内部 Flash 的实现与 `overlay.ld` 的扇区断言（镜像上限回到整片 1 MB）。以后别的板（如 F407 C 板）要用内部 Flash 时，从历史里取回这份实现。
+3. **`hal::nvs` 契约修订**（破坏性，本条登记）：
+   - 新增 `Result::BUSY`：存储器正在编程或擦除，或另一个任务正在用这颗芯片。调用方以后再试；契约里没有"等它完成"的函数。
+   - 新增 `busy()`：任务与框架中断里都能调用，不阻塞。
+   - `write()`：数据交给存储器就返回 `OK`，编程可能还在后台进行（内部 Flash 的实现是同步的，永不返回 `BUSY`）。一次写不跨 256 B 页：外部区的 `write_granularity()` 报 32，按 32 B 对齐写就不会跨页。掉电时最后一次写可能不完整，记录层用 CRC 兜住（零偏记录与参数快照本来就这样）。
+   - `read()`：改为只在任务里调用（外部 Flash 要经 OCTOSPI 传输）；存储器忙时返回 `BUSY`。现在没有在中断里读 NVS 的地方。
+   - `erase()` 不变：整区、阻塞到擦完、只在启动期调用（外部 128 KB 区是两个 64 KB 块，约 0.3 s）。
+   - **启动期与运行期的用法**：`boot_init()` 里是单线程，调用方可以忙等 `busy()`；任务里不等，遇到 `BUSY` 下一拍再试。
+   - mock：`mock::nvs::Region` 能让接下来若干次调用返回 `BUSY`、模拟后台编程，用来测重试路径。
+4. **零偏记录搬到外部 Flash**：
+   - `estimate::BiasStore` 的记录格式与算法不变，只是存储后端换成外部 Flash 的 `NVS_BIAS`。
+   - `app/imu`：启动期（`init()` 里的载入与压缩）遇到 `BUSY` 就等；任务里写记录遇到 `BUSY` 时保留这条待写记录，下一拍重试（现在写失败就丢掉）。
+   - 内部 Flash 里已有的零偏记录不迁移：换固件后第一次上电按"没有记录"处理，要一个静止窗口重新标定，之后照旧。
+5. **参数组**（`src/middleware/param`，target `middleware_param`，命名空间 `param`）：
+   - **可调部分是一个结构**：能力把可调字段放进一个结构（如 `gimbal::Gimbal::Tunable`），它是 `Parameters` 的一个成员。只放 `float`、`std::uint32_t`、`std::int32_t`（布尔用 `std::uint32_t` 存 0/1），全部 4 字节、4 字节对齐；结构可平凡拷贝、标准布局。安全参数（总限幅、力矩与转速上限、超时）不放进去。
+   - **字段表**：能力头里一张 `constexpr` 表，每项是名字、类型、偏移（`offsetof`，嵌套成员与数组元素由辅助函数算）。名字只用小写字母、数字、`_`、`.`、`[]`，相对组名写（如 `yaw.angle.kp`、`speed[3].ki`）。
+   - **编译期核对**：`param::check_fields<T>(TABLE)` 是 `constexpr` 函数，能力头里紧跟一句 `static_assert`：结构的每个字节恰好被一项覆盖（漏写、重叠都编不过）、偏移 4 对齐、名字不空且不重复、字符合法。
+   - **`param::Group<T>`**：能力的成员。持有 `defaults_`（`init` 时给的 `params.hpp` 值）、`pending_`（待生效的一份，调试器与登记表写这里）、`sequence_`（要求生效时加 1）、`applied_sequence_`、`rejected_count_`。能力每拍调用 `take(T &out)`：`sequence_` 变了才在临界区里拷出 `pending_` 并返回 true；能力检查后调用 `accept()`，或调用 `reject(active)` 把 `pending_` 改回当前生效的值。整块检查、整块生效的语义与现在的 `Tuning` 相同。
+   - **`param::Registry`**：组合根的一个全局对象，最多 16 组。
+     - `add(name, group)`：组名由组合根给（同一能力的两个实例用不同的名字），只用小写字母、数字、`_`。
+     - 每个字段的键是 `<组名>.<字段名>` 加类型的 32 位哈希（FNV-1a），`add()` 时查重，有冲突返回 false（组合根的 `boot_init` 因此失败）。
+     - 给通信口用的接口：按名字查字段、按下标列字段、读、写（在临界区里写进 `pending_`）、`commit(组)`（`sequence_` 加 1）、请求保存、请求恢复默认。
+     - 给调试器用的控制块：`save_request`、`reset_request`（调试器加 1）与报告（存储用了多少、上次保存的结果、启动时载入了几个字段、不认识的键几个、哪些组的载入值被能力拒绝）。
+6. **Flash 存储与流程**（`param::Store`，登记表内部用；存在外部 Flash 的 `NVS_PARAM`）：
+   - **只存与默认值不同的字段**。没调过的字段跟着 `params.hpp` 走，改了默认值就生效；"恢复默认"就是写一份空快照，不用擦除。
+   - **记录格式**：32 B 一条。一次保存是一份快照：开头一条（魔数、格式版本、快照序号、条目数），中间若干条（每条 3 个"键 + 值"），结尾一条（序号、整份快照的 CRC-32）。
+   - **载入**：取最后一份结尾有效的快照；写到一半的快照（掉电）被忽略，退回前一份。不认识的键（字段改名、删掉或改了类型）跳过并计数。
+   - **写满**：保存返回"已满"，运行期不擦除；下次启动 `load()` 时压缩（整区擦除约 0.3 s，重写最新的一份快照）。一区 4096 条记录，改动 100 个字段的快照占 36 条，写满前能保存一百多次。
+   - **启动**（`boot_init`，内核启动前）：各能力 `init()`（生效值是 `params.hpp`，照旧检查）→ 组合根 `g_param.add(...)` 每个组 → `g_param.load()`：读外部 Flash（要压缩就在这里擦除），把"默认值 + 存过的差异"写进各组的 `pending_` 并把 `sequence_` 加 1 → 各能力在第一拍按 `take()` 检查并生效；被拒绝就保持默认值，报告里记下。
+   - **任务表**：加一个参数任务（`every_ms(10)`，优先级最低），每轮调用 `g_param.step(now)`：处理保存、恢复默认的请求；每轮最多写一条 32 B，遇到 `BUSY` 下一轮再写。裸机上同样在主循环里跑。
+   - **保存的是已生效的值**：所有组都处理完最新的 `sequence_`（`applied_sequence_ == sequence_`）才开始写，否则等下一轮。
+   - **现在（G4b 之前）的用法**：EmberProbe 改 `pending_` 里的字段、把 `sequence_` 加 1（与现在改 `Tuning` 相同，只是路径从 `g_gimbal.tuning_.…` 变成 `g_gimbal.parameters_.pending_.…`）；要保存就把 `g_param` 控制块的 `save_request` 加 1。
+7. **录制缓冲**（`src/middleware/record`，target `middleware_record`，命名空间 `record`）：
+   - `record::Recorder<T>`：T 可平凡拷贝、全是 32 位量。控制块统一成底盘的字段：`request`、`decimation`（调试器写）与 `count`、`target`、`every`、`sequence`。缓冲仍由组合根给（`Config` 里的指针与容量）。
+   - 能力每次有新数据就 `push(sample)`，开始、抽样、录满由 `Recorder` 管；测试用 `request(count, decimation)`。
+   - 导出不变：EmberProbe 按变量路径与 DWARF 读缓冲，CSV 的列名就是 `Sample` 的字段名；`identify_axis.py` 不用改。
+8. **云台、底盘改用**：
+   - 云台：`Parameters` 拆成 `Tunable tunable`（两轴的控制律参数、重力矩）与其余（总限幅、三个超时）。删掉 `Tuning`、`Capture`、`request_capture()`，改用 `param::Group<Tunable>` 与 `record::Recorder<CaptureSample>`。
+   - 底盘：`Tunable` 放两组增益、`default_dt_seconds`、`drive`、`vehicle`；关节力矩与转速上限留在 `Parameters` 里，**不再能在线改**（现在的 `Tuning` 能改）。`Command`、`Limit` 是指令不是参数，不变。
+   - `params.hpp` 跟着改字段路径（`p.tunable.yaw.angle.kp`），组合根登记两个组、加参数任务；宿主测试跟着改。
+9. **新增能力的脚手架**（`tool/scaffold/new_capability.py <名字>`）：
+   - 生成 `app/<名字>/<名字>.{hpp,cpp}`：`Parameters`、`Config`、`init`、`step` 的骨架；`--tunable` 再加 `Tunable`、字段表与 `param::Group`；`--topic <名字>` 在 `app/topics` 加一个 topic。
+   - 改接触点：`app/CMakeLists.txt` 加 target，`arch_check.py` 的能力白名单加一项，`test/host/unit/<名字>/` 加测试骨架并接进 `test/host/CMakeLists.txt`；`--profile <名字>` 再往 profile 的 `CAPABILITIES` 与 `params.hpp` 里加一项。
+   - 组合根（构造对象、`init`、任务表的一行）不自动改，脚本打印要加的代码。目录已存在就拒绝；`--dry-run` 只列要改的文件。
+10. **本步不做**：通信口（G4b）；经通信口导出录制；录制的板上字段描述（导出靠 DWARF 就够）；字段的取值范围（能力的整块检查说了算）；IMU 加热等 `lib`、`driver` 里的调参块（它们不能依赖 middleware）；外部 Flash 的四线、DMA 与内存映射。
+11. **提交与验收**（每个提交都能构建、能测试）：
+    - **提交拆分**：
+      1. `hal::nvs` 契约修订（`BUSY`、`busy()`、`read()` 只在任务里）、mock、IMU 遇忙重试；这时仍用内部 Flash，行为不变；
+      2. DM-MC02 外部 Flash 的实现（先只给 `NVS_TEST`）与 bringup 自检、`bringup_probe.py` 的判定；
+      3. `NVS_BIAS` 搬到外部 Flash，加 `NVS_PARAM`，删除内部 Flash 的实现与 `overlay.ld` 的扇区断言；
+      4. `middleware_param`：字段表与核对、`Group`、`Registry`、`Store`，宿主测试；
+      5. `middleware_record`：`Recorder`，宿主测试；
+      6. 云台改用（含 `params.hpp`、组合根、测试）；
+      7. 底盘改用（同上）；
+      8. 脚手架与它的 pytest；
+      9. 文档（AI）。
+    - **验收**：
+      - 宿主测试：nvs 替身的 `BUSY` 与后台编程；IMU 遇忙重试、启动期等待；参数存储的断电重启（替身重新 `load()`）、写满后拒绝与下次启动压缩、写到一半的快照被忽略、不认识的键、默认值改了之后没调过的字段跟着变、恢复默认、遇忙下一轮再写；键冲突；组的接受与拒绝；录制的开始、抽样与录满。
+      - 全部固件、framework、framework-m0plus、host-sim 0 告警；format、naming、arch_check 通过；固件对照 `dev` 的变化列明来源（外部 Flash 实现、字段表与名字、两个服务、参数任务的栈）。
+      - 台架：外部 Flash 自检通过（型号、容量、擦写读回、页编程与块擦除用时）；零偏记录写进外部 Flash，复位后走"沿用记录"（`bias_source = STORED`）；两块板各改一个参数、生效、保存，复位与断电后仍是改过的值；恢复默认后回到 `params.hpp`；保存与写零偏记录的过程中各任务不错过周期，IMU 唤醒延迟不劣于 G3；两节点回归同 G3。
+      - EmberProbe 能照新路径调参与录制（框架使用指南写明路径）。
+      - 脚手架：在临时副本里生成一个能力，宿主测试构建通过、format、naming、arch_check 通过。
+
+**Reason**：
+
+- **外部 Flash**：编程与擦除在芯片里进行，CPU 不停，控制环不受写 Flash 影响；内部 Flash 全部留给程序；8 MB 足够以后放录制与日志；烧录不碰它，重刷固件不丢记录。
+- **不等待的契约**：最高优先级的 IMU 任务也能写记录，只是遇忙推迟一拍；几个区共用一颗芯片也不需要互斥量。内部 Flash 的实现同步完成、永不 `BUSY`，以后换回内部 Flash 的板不受影响。
+- **只存差异**：调好的字段在换固件后仍然有效；没调过的字段跟着 `params.hpp`，改默认值不会被一份旧快照悄悄盖掉。
+- **按名字的哈希做键**：字段增删、换顺序不影响别的字段；类型进哈希，改了类型的旧值自动作废，不会按错的类型解释。
+- **字段表手写 + `constexpr` 核对**：不需要生成步骤；漏字段、重叠在编译期就报出来，名字写错只影响那一个字段。
+- **整块生效沿用现在的 `Tuning`**：一组增益不会生效一半；能力的检查仍是唯一的准绳，存储与通信口不需要知道取值范围。
+- **快照式追加 + 启动期压缩**：与零偏记录同一做法，运行期不擦除；写一半掉电只丢这一次保存。
+- **组合根给组名、登记**：能力只认识 `param::Group`，不认识登记表与名字；同一能力的两个实例不会撞名。
+
+**Alternatives / Rejected**：
+
+- **存内部 Flash**（本条的第一稿）：每写 32 B CPU 停几十 µs，要让出一个 128 KB 扇区。负责人选外部 Flash。
+- **外部 Flash 用阻塞写**（等编程完成再返回）：IMU 任务每写一条要停 0.4–3 ms，错过样本。否决。
+- **实现里用互斥量排队**：`boot_init()` 里还不能用 OS 对象；高优先级任务会被低优先级的保存拖住。否决。
+- **零偏记录留在内部 Flash**：两种存储并存，内部 Flash 还得留扇区。负责人选一起搬。
+- **每组存一整块，带结构的哈希**：结构一变（加一个字段）整组调好的值全部作废，调参期间固件常改。否决。
+- **存全部字段的当前值**：第一次保存之后 `params.hpp` 的默认值再也不起作用。否决。
+- **服务只管存储，能力保留 `Tuning`**：调参块与存储各一份，通信口还要另找名字。否决。
+- **从 DWARF 或代码生成字段表**：要加构建步骤；编译期核对已能挡住漏写。暂不做。
+- **运行期擦除**：外部 Flash 擦除 CPU 不停，但擦除期间这颗芯片上的所有区都读写不了（零偏记录也写不进）；启动期压缩已经够用。暂不做。
+- **能力在 `init()` 里自己登记**（`Config` 带登记表指针与名字）：能力要知道登记表与命名。否决。
+- **本步就做通信口**：协议未定（负责人选了后定）。
 
 ## 待登记
 
