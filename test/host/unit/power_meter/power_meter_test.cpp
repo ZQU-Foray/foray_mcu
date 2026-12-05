@@ -20,6 +20,8 @@ constexpr std::array<std::uint8_t, 25> FRAME{0xAAU, 0x55U, 0x04U, 0x04U, 0x00U, 
                                              0x00U, 0x08U, 0x00U, 0x00U, 0x00U, 0x00U, 0xC5U, 0x04U, 0x00U,
                                              0x00U, 0x00U, 0x08U, 0x00U, 0x00U, 0x00U, 0xD4U};
 
+mock::uart::Port g_port; // 分电板串口的替身
+
 bool near(const float actual, const float expected, const float tolerance = 1.0e-5F)
 {
     return std::fabs(actual - expected) <= tolerance;
@@ -28,18 +30,22 @@ bool near(const float actual, const float expected, const float tolerance = 1.0e
 void test_invalid_mapping()
 {
     mock::reset();
-    mock::uart::reset();
+    mock::uart::Port port;
 
     PowerMeter duplicate;
-    assert(!duplicate.init(PowerMeter::Config{hal::uart::Port{2U}, {{0U, 0U, 0xFFU, 0xFFU}}}));
+    assert(!duplicate.init(PowerMeter::Config{&port, {{0U, 0U, 0xFFU, 0xFFU}}}));
 
     PowerMeter out_of_range;
-    assert(!out_of_range.init(PowerMeter::Config{hal::uart::Port{2U}, {{8U, 0xFFU, 0xFFU, 0xFFU}}}));
+    assert(!out_of_range.init(PowerMeter::Config{&port, {{8U, 0xFFU, 0xFFU, 0xFFU}}}));
+
+    PowerMeter no_port;
+    assert(!no_port.init(PowerMeter::Config{nullptr, {{2U, 0xFFU, 0xFFU, 0xFFU}}}));
+    no_port.step(1000U); // 没 init 成功：什么也不做
 }
 
 void test_frame_and_mapping(PowerMeter &meter, topic::Subscriber<topics::power::Measurement> &subscriber)
 {
-    assert(mock::uart::inject(2U, FRAME.data(), FRAME.size()) == FRAME.size());
+    assert(g_port.inject(FRAME.data(), FRAME.size()) == FRAME.size());
     meter.step(2000U);
 
     topics::power::Measurement message{};
@@ -65,11 +71,11 @@ void test_frame_and_mapping(PowerMeter &meter, topic::Subscriber<topics::power::
 void test_partial_and_crc(PowerMeter &meter, topic::Subscriber<topics::power::Measurement> &subscriber)
 {
     // 半帧：不发布；补上剩下的一半：发布
-    assert(mock::uart::inject(2U, FRAME.data(), 10U) == 10U);
+    assert(g_port.inject(FRAME.data(), 10U) == 10U);
     meter.step(2000U);
     topics::power::Measurement message{};
     assert(!subscriber.update(message));
-    assert(mock::uart::inject(2U, FRAME.data() + 10U, FRAME.size() - 10U) == FRAME.size() - 10U);
+    assert(g_port.inject(FRAME.data() + 10U, FRAME.size() - 10U) == FRAME.size() - 10U);
     meter.step(3000U);
     assert(subscriber.update(message));
     assert(near(message.wheels[0].power_w, 1.221F));
@@ -77,7 +83,7 @@ void test_partial_and_crc(PowerMeter &meter, topic::Subscriber<topics::power::Me
     // CRC 错误：不发布，rejected 计数
     std::array<std::uint8_t, 25> corrupt = FRAME;
     corrupt[6] ^= 0x01U;
-    assert(mock::uart::inject(2U, corrupt.data(), corrupt.size()) == corrupt.size());
+    assert(g_port.inject(corrupt.data(), corrupt.size()) == corrupt.size());
     meter.step(4000U);
     assert(!subscriber.update(message));
     assert(meter.report().rejected >= 1U);
@@ -89,7 +95,7 @@ void test_partial_and_crc(PowerMeter &meter, topic::Subscriber<topics::power::Me
         double_frame[index] = FRAME[index];
         double_frame[FRAME.size() + index] = FRAME[index];
     }
-    assert(mock::uart::inject(2U, double_frame.data(), double_frame.size()) == double_frame.size());
+    assert(g_port.inject(double_frame.data(), double_frame.size()) == double_frame.size());
     meter.step(5000U);
     assert(subscriber.update(message));
     assert(meter.report().frames == 4U); // 第一帧 + 半帧补全 + 两帧粘包
@@ -102,10 +108,9 @@ int main()
     test_invalid_mapping();
 
     mock::reset();
-    mock::uart::reset();
     mock::set_now_us(1000U);
     PowerMeter meter;
-    assert(meter.init(PowerMeter::Config{hal::uart::Port{2U}, {{2U, 0xFFU, 0xFFU, 0xFFU}}}));
+    assert(meter.init(PowerMeter::Config{&g_port, {{2U, 0xFFU, 0xFFU, 0xFFU}}}));
     topic::Subscriber<topics::power::Measurement> subscriber{topics::power::measurement};
 
     test_frame_and_mapping(meter, subscriber);

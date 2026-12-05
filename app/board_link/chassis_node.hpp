@@ -42,7 +42,7 @@ class ChassisNode final
 
     struct Config
     {
-        hal::uart::Port port;
+        hal::uart::Port *port{nullptr}; // 为空时 init() 失败
         Parameters parameters;
     };
 

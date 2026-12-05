@@ -7,6 +7,7 @@
 #include "hal/nvs.hpp"
 #include "hal/pwm.hpp"
 #include "hal/spi.hpp"
+#include "hal/uart.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -108,6 +109,28 @@ class Device final : public hal::spi::Device
 };
 
 } // namespace port::spi
+
+namespace port::uart
+{
+
+/** port/uart.cpp：端口表 MAPPINGS 的下标。 */
+class Port final : public hal::uart::Port
+{
+  public:
+    constexpr explicit Port(std::uint8_t index) noexcept : index_{index} {}
+
+    [[nodiscard]] bool is_ready() const noexcept override;
+    [[nodiscard]] std::size_t read(std::uint8_t *data, std::size_t capacity) noexcept override;
+    [[nodiscard]] hal::uart::WriteResult write(const std::uint8_t *data, std::size_t length) noexcept override;
+    [[nodiscard]] bool set_receive_notification(hal::Callback callback, void *context) noexcept override;
+    [[nodiscard]] bool set_write_notification(hal::Callback callback, void *context) noexcept override;
+    [[nodiscard]] hal::uart::Statistics statistics() const noexcept override;
+
+  private:
+    std::uint8_t index_;
+};
+
+} // namespace port::uart
 
 namespace port::nvs
 {

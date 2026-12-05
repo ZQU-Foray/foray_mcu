@@ -47,8 +47,6 @@ using board_link::PowerGroup;
 using board_link::ShooterGroup;
 using board_link::State;
 
-constexpr std::uint8_t GIMBAL_PORT{0U};
-constexpr std::uint8_t CHASSIS_PORT{1U};
 constexpr hal::os::Microseconds MS{1000U};
 constexpr hal::os::Microseconds START{1000U};
 constexpr GimbalEnd::Parameters GIMBAL_END{2000U, 4000U, 20000U};
@@ -82,22 +80,22 @@ bool same_command(const Command &left, const Command &right)
            same_float(left.yaw_joint, right.yaw_joint) && same_float(left.yaw_joint_rate, right.yaw_joint_rate);
 }
 
-std::vector<std::uint8_t> take(std::uint8_t port)
+std::vector<std::uint8_t> take(mock::uart::Port &port)
 {
     std::array<std::uint8_t, 512> buffer{};
-    const std::size_t length = mock::uart::take_written(port, buffer.data(), buffer.size());
-    if (mock::uart::write_pending(port))
+    const std::size_t length = port.take_written(buffer.data(), buffer.size());
+    if (port.write_pending())
     {
-        require(mock::uart::complete_write(port, false), "替身 UART 的发送结束失败");
+        require(port.complete_write(false), "替身 UART 的发送结束失败");
     }
     return {buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(length)};
 }
 
-void deliver(std::uint8_t port, const std::vector<std::uint8_t> &bytes)
+void deliver(mock::uart::Port &port, const std::vector<std::uint8_t> &bytes)
 {
     if (!bytes.empty())
     {
-        require(mock::uart::inject(port, bytes.data(), bytes.size()) == bytes.size(), "替身 UART 的接收队列满了");
+        require(port.inject(bytes.data(), bytes.size()) == bytes.size(), "替身 UART 的接收队列满了");
     }
 }
 
@@ -106,6 +104,8 @@ void deliver(std::uint8_t port, const std::vector<std::uint8_t> &bytes)
 
 struct GimbalRig
 {
+    mock::uart::Port gimbal_port;
+    mock::uart::Port chassis_port;
     GimbalNode node;
     ChassisEnd peer;
     topic::Publisher<topics::safety::Stop> stop;
@@ -118,15 +118,13 @@ struct GimbalRig
     GimbalRig()
     {
         mock::reset();
-        mock::uart::reset();
         mock::set_now_us(now);
         stop = topics::safety::stop.claim_publisher();
         chassis = topics::command::chassis.claim_publisher();
         require(stop && chassis, "测试取不到发布者");
-        require(node.init(GimbalNode::Config{hal::uart::Port{GIMBAL_PORT},
-                                             GimbalNode::Parameters{GIMBAL_END, INPUT_TIMEOUT}}),
+        require(node.init(GimbalNode::Config{&gimbal_port, GimbalNode::Parameters{GIMBAL_END, INPUT_TIMEOUT}}),
                 "GimbalNode init 失败");
-        require(peer.init(ChassisEnd::Config{hal::uart::Port{CHASSIS_PORT}, CHASSIS_END}), "ChassisEnd init 失败");
+        require(peer.init(ChassisEnd::Config{&chassis_port, CHASSIS_END}), "ChassisEnd init 失败");
     }
 
     void publish_stop(bool stopped, std::uint32_t arm_sequence)
@@ -156,9 +154,9 @@ struct GimbalRig
     {
         mock::set_now_us(now);
         node.step(now);
-        deliver(CHASSIS_PORT, take(GIMBAL_PORT));
+        deliver(chassis_port, take(gimbal_port));
         peer.step(now);
-        deliver(GIMBAL_PORT, take(CHASSIS_PORT));
+        deliver(gimbal_port, take(chassis_port));
         Command command{};
         Group group{};
         if (peer.take_command(command, group))
@@ -389,7 +387,8 @@ int scenario_gimbal_mirror()
                                           payload.size(),
                                           frame.data(),
                                           frame.size());
-    deliver(GIMBAL_PORT, std::vector<std::uint8_t>(frame.begin(), frame.begin() + static_cast<std::ptrdiff_t>(length)));
+    deliver(rig.gimbal_port,
+            std::vector<std::uint8_t>(frame.begin(), frame.begin() + static_cast<std::ptrdiff_t>(length)));
     const std::uint32_t published = rig.node.report().states_published;
     rig.node.step(rig.now);
     require(rig.node.report().groups.unknown == 1U, "不认识的组号没计数");
@@ -402,6 +401,8 @@ int scenario_gimbal_mirror()
 
 struct ChassisRig
 {
+    mock::uart::Port gimbal_port;
+    mock::uart::Port chassis_port;
     GimbalEnd peer;
     ChassisNode node;
     topic::Publisher<topics::chassis::State> state;
@@ -426,7 +427,6 @@ struct ChassisRig
     ChassisRig()
     {
         mock::reset();
-        mock::uart::reset();
         mock::set_now_us(now);
         state = topics::chassis::state.claim_publisher();
         self = topics::referee::self.claim_publisher();
@@ -436,9 +436,8 @@ struct ChassisRig
         map_command = topics::referee::map_command.claim_publisher();
         measurement = topics::power::measurement.claim_publisher();
         require(state && self && referee_power && match && ammo && map_command && measurement, "测试取不到发布者");
-        require(peer.init(GimbalEnd::Config{hal::uart::Port{GIMBAL_PORT}, GIMBAL_END}), "GimbalEnd init 失败");
-        require(node.init(ChassisNode::Config{hal::uart::Port{CHASSIS_PORT},
-                                              ChassisNode::Parameters{CHASSIS_END, STATE_TIMEOUT}}),
+        require(peer.init(GimbalEnd::Config{&gimbal_port, GIMBAL_END}), "GimbalEnd init 失败");
+        require(node.init(ChassisNode::Config{&chassis_port, ChassisNode::Parameters{CHASSIS_END, STATE_TIMEOUT}}),
                 "ChassisNode init 失败");
     }
 
@@ -466,9 +465,9 @@ struct ChassisRig
         {
             peer.step(now);
         }
-        deliver(CHASSIS_PORT, take(GIMBAL_PORT));
+        deliver(chassis_port, take(gimbal_port));
         node.step(now);
-        deliver(GIMBAL_PORT, take(CHASSIS_PORT));
+        deliver(gimbal_port, take(chassis_port));
         State received{};
         Group group{};
         if (peer_running && peer.take_state(received, group))
@@ -706,19 +705,23 @@ int scenario_chassis_groups()
 int scenario_reject()
 {
     mock::reset();
-    mock::uart::reset();
+    mock::uart::Port gimbal_port;
+    mock::uart::Port chassis_port;
     GimbalNode gimbal;
-    require(!gimbal.init(GimbalNode::Config{hal::uart::Port{GIMBAL_PORT}, GimbalNode::Parameters{GIMBAL_END, 0U}}),
+    require(!gimbal.init(GimbalNode::Config{&gimbal_port, GimbalNode::Parameters{GIMBAL_END, 0U}}),
             "input_timeout_us 为 0 应拒绝");
-    require(!gimbal.init(GimbalNode::Config{hal::uart::Port{GIMBAL_PORT},
+    require(!gimbal.init(GimbalNode::Config{&gimbal_port,
                                             GimbalNode::Parameters{GimbalEnd::Parameters{0U, 4000U, 20000U}, 20000U}}),
             "链路参数不合格应拒绝");
+    require(!gimbal.init(GimbalNode::Config{nullptr, GimbalNode::Parameters{GIMBAL_END, 20000U}}), "没有端口应拒绝");
     ChassisNode chassis;
-    require(!chassis.init(ChassisNode::Config{hal::uart::Port{CHASSIS_PORT}, ChassisNode::Parameters{CHASSIS_END, 0U}}),
+    require(!chassis.init(ChassisNode::Config{&chassis_port, ChassisNode::Parameters{CHASSIS_END, 0U}}),
             "state_timeout_us 为 0 应拒绝");
-    require(!chassis.init(ChassisNode::Config{hal::uart::Port{CHASSIS_PORT},
-                                              ChassisNode::Parameters{ChassisEnd::Parameters{0U}, 20000U}}),
-            "链路参数不合格应拒绝");
+    require(
+        !chassis.init(ChassisNode::Config{&chassis_port, ChassisNode::Parameters{ChassisEnd::Parameters{0U}, 20000U}}),
+        "链路参数不合格应拒绝");
+    require(!chassis.init(ChassisNode::Config{nullptr, ChassisNode::Parameters{CHASSIS_END, 20000U}}),
+            "没有端口应拒绝");
     // 没 init 成功时 step 什么也不做
     gimbal.step(START);
     chassis.step(START);

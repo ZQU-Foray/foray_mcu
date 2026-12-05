@@ -18,7 +18,6 @@
 namespace
 {
 
-constexpr std::uint8_t PORT{0U};
 constexpr hal::os::Microseconds LINK_TIMEOUT{500000U};
 
 referee::Referee::Parameters parameters()
@@ -50,7 +49,8 @@ std::vector<std::uint8_t> build_frame(std::uint16_t command, const std::vector<s
 
 struct Harness
 {
-    referee::Referee referee{hal::uart::Port{PORT}};
+    mock::uart::Port port; // 裁判系统串口的替身
+    referee::Referee referee{port};
     topic::Subscriber<topics::referee::Match> match{topics::referee::match};
     topic::Subscriber<topics::referee::Self> self{topics::referee::self};
     topic::Subscriber<topics::referee::Power> power{topics::referee::power};
@@ -63,18 +63,17 @@ struct Harness
 
     bool init()
     {
-        mock::uart::reset();
         return referee.init(parameters());
     }
 
     void inject(const golden::Vector &vector)
     {
-        assert(mock::uart::inject(PORT, vector.bytes.data(), vector.bytes.size()) == vector.bytes.size());
+        assert(port.inject(vector.bytes.data(), vector.bytes.size()) == vector.bytes.size());
     }
 
     void inject(const std::vector<std::uint8_t> &bytes)
     {
-        assert(mock::uart::inject(PORT, bytes.data(), bytes.size()) == bytes.size());
+        assert(port.inject(bytes.data(), bytes.size()) == bytes.size());
     }
 
     void step(hal::os::Microseconds now)
@@ -267,7 +266,8 @@ void map_and_hit_are_deduplicated(const golden::Table &table)
 
 void rejects_bad_frames(const golden::Table &table)
 {
-    referee::Referee bad{hal::uart::Port{PORT}};
+    mock::uart::Port port;
+    referee::Referee bad{port};
     referee::Referee::Parameters parameters_without_timeout = parameters();
     parameters_without_timeout.link_timeout_us = 0U;
     assert(!bad.init(parameters_without_timeout));
@@ -315,7 +315,6 @@ void partial_frame_is_buffered(const golden::Table &table)
 void fixed_robot_id_overrides(const golden::Table &table)
 {
     Harness harness;
-    mock::uart::reset();
     referee::Referee::Parameters fixed = parameters();
     fixed.robot_id = 5U;
     assert(harness.referee.init(fixed));

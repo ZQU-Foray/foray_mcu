@@ -57,14 +57,14 @@ inline constexpr bool SPI_ASYNC{true};
 
 // ---- UART（port/uart.cpp）：波特率与帧格式由 CubeMX 配置 ----
 // UART5：板上的 SBUS 接口（100 kbps、8E2 + 硬件反相），只接了 RX，write() 返回 UNSUPPORTED。
-inline constexpr hal::uart::Port UART_SBUS{0U};
+inline port::uart::Port UART_SBUS{0U};
 // USART10：115200 bps 8N1，收发都可用。
-inline constexpr hal::uart::Port UART_10{1U};
+inline port::uart::Port UART_10{1U};
 // USART1：115200 bps 8N1，收发都可用（电流计分电板）。
-inline constexpr hal::uart::Port UART_METER{2U};
+inline port::uart::Port UART_METER{2U};
 // USART2（PD5 TX、PD6 RX、PD4 DE）：板上的 RS485，1 Mbps 8N1，收发器的方向由 USART 的 DE 硬件切换
 // （发送时高）。半双工：同一对线上两端不能同时发。板间链路用。
-inline constexpr hal::uart::Port UART_LINK{3U};
+inline port::uart::Port UART_LINK{3U};
 inline constexpr std::uint8_t UART_COUNT{4U};
 
 // ---- 非易失存储（port/nvs.cpp）：H723 的最后一个 Flash 扇区，0x080E0000 起 128 KB ----

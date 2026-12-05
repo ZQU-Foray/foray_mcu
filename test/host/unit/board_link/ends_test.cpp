@@ -34,8 +34,6 @@ using board_link::State;
 using protocol::BoardLinkFrameParser;
 using protocol::encode_board_link_frame;
 
-constexpr std::uint8_t GIMBAL_PORT{0U};
-constexpr std::uint8_t CHASSIS_PORT{1U};
 constexpr hal::os::Microseconds MS{1000U};
 constexpr GimbalEnd::Parameters GIMBAL_PARAMETERS{2000U, 4000U, 20000U};
 constexpr ChassisEnd::Parameters CHASSIS_PARAMETERS{50000U};
@@ -71,22 +69,22 @@ bool same_state_fields(const State &left, const State &right)
            same_float(left.vx, right.vx) && same_float(left.vy, right.vy) && same_float(left.wz, right.wz);
 }
 
-std::vector<std::uint8_t> take(std::uint8_t port)
+std::vector<std::uint8_t> take(mock::uart::Port &port)
 {
     std::array<std::uint8_t, 512> buffer{};
-    const std::size_t length = mock::uart::take_written(port, buffer.data(), buffer.size());
-    if (mock::uart::write_pending(port))
+    const std::size_t length = port.take_written(buffer.data(), buffer.size());
+    if (port.write_pending())
     {
-        require(mock::uart::complete_write(port, false), "替身 UART 的发送结束失败");
+        require(port.complete_write(false), "替身 UART 的发送结束失败");
     }
     return {buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(length)};
 }
 
-void deliver(std::uint8_t port, const std::vector<std::uint8_t> &bytes)
+void deliver(mock::uart::Port &port, const std::vector<std::uint8_t> &bytes)
 {
     if (!bytes.empty())
     {
-        require(mock::uart::inject(port, bytes.data(), bytes.size()) == bytes.size(), "替身 UART 的接收队列满了");
+        require(port.inject(bytes.data(), bytes.size()) == bytes.size(), "替身 UART 的接收队列满了");
     }
 }
 
@@ -102,6 +100,8 @@ struct Wiring
 /** 两块板：云台端与底盘端，各按 1 ms 一轮 step，中间由 cycle() 搬字节。 */
 struct Rig
 {
+    mock::uart::Port gimbal_port;
+    mock::uart::Port chassis_port;
     GimbalEnd gimbal;
     ChassisEnd chassis;
     hal::os::Microseconds now{0U};
@@ -110,34 +110,32 @@ struct Rig
 
     Rig()
     {
-        mock::uart::reset();
-        require(gimbal.init(GimbalEnd::Config{hal::uart::Port{GIMBAL_PORT}, GIMBAL_PARAMETERS}), "云台端 init 失败");
-        require(chassis.init(ChassisEnd::Config{hal::uart::Port{CHASSIS_PORT}, CHASSIS_PARAMETERS}),
-                "底盘端 init 失败");
+        require(gimbal.init(GimbalEnd::Config{&gimbal_port, GIMBAL_PARAMETERS}), "云台端 init 失败");
+        require(chassis.init(ChassisEnd::Config{&chassis_port, CHASSIS_PARAMETERS}), "底盘端 init 失败");
     }
 
     void cycle(const Wiring &wiring = Wiring{})
     {
         gimbal.step(now);
 
-        const std::vector<std::uint8_t> commands = take(GIMBAL_PORT);
+        const std::vector<std::uint8_t> commands = take(gimbal_port);
         if (wiring.echo)
         {
-            deliver(GIMBAL_PORT, commands);
+            deliver(gimbal_port, commands);
         }
         if (!wiring.drop_command && !commands.empty())
         {
             std::vector<std::uint8_t> bytes(wiring.garbage_bytes, 0x11U); // 杂字节里没有帧头
             bytes.insert(bytes.end(), commands.begin(), commands.end());
-            deliver(CHASSIS_PORT, bytes);
+            deliver(chassis_port, bytes);
         }
 
         chassis.step(now);
 
-        const std::vector<std::uint8_t> states = take(CHASSIS_PORT);
+        const std::vector<std::uint8_t> states = take(chassis_port);
         if (wiring.echo)
         {
-            deliver(CHASSIS_PORT, states);
+            deliver(chassis_port, states);
         }
         if (!wiring.drop_state && !states.empty())
         {
@@ -152,7 +150,7 @@ struct Rig
                 std::vector<std::uint8_t> bytes = held_states;
                 bytes.insert(bytes.end(), states.begin(), states.end());
                 held_states.clear();
-                deliver(GIMBAL_PORT, bytes);
+                deliver(gimbal_port, bytes);
             }
         }
         now += MS;
@@ -293,13 +291,13 @@ void test_power_up()
 void test_no_peer()
 {
     // 线没接：每帧等满 4 ms 才发下一帧，超时一直计数，一直判离线
-    mock::uart::reset();
+    mock::uart::Port gimbal_port;
     GimbalEnd gimbal;
-    require(gimbal.init(GimbalEnd::Config{hal::uart::Port{GIMBAL_PORT}, GIMBAL_PARAMETERS}), "云台端 init 失败");
+    require(gimbal.init(GimbalEnd::Config{&gimbal_port, GIMBAL_PARAMETERS}), "云台端 init 失败");
     for (hal::os::Microseconds now = 0U; now < 100U * MS; now += MS)
     {
         gimbal.step(now);
-        (void)take(GIMBAL_PORT);
+        (void)take(gimbal_port);
     }
     const GimbalEnd::Report &report = gimbal.report();
     // 0、4、…、96 ms 各发一帧：25 帧、24 次超时
@@ -426,13 +424,13 @@ std::vector<std::uint8_t> make_state_frame(std::uint8_t version, std::uint16_t s
 
 void test_version_mismatch_chassis()
 {
-    mock::uart::reset();
+    mock::uart::Port chassis_port;
     ChassisEnd chassis;
-    require(chassis.init(ChassisEnd::Config{hal::uart::Port{CHASSIS_PORT}, CHASSIS_PARAMETERS}), "底盘端 init 失败");
+    require(chassis.init(ChassisEnd::Config{&chassis_port, CHASSIS_PARAMETERS}), "底盘端 init 失败");
 
     // 版本 2 的指令：不执行，但仍按自己的版本回一帧，回显填那一帧的序号
     const std::vector<std::uint8_t> frame = make_command_frame(2U, 0x0042U, follow_command());
-    require(mock::uart::inject(CHASSIS_PORT, frame.data(), frame.size()) == frame.size(), "注入失败");
+    require(chassis_port.inject(frame.data(), frame.size()) == frame.size(), "注入失败");
     chassis.step(0U);
 
     const ChassisEnd::Report &report = chassis.report();
@@ -442,23 +440,23 @@ void test_version_mismatch_chassis()
     Group group{};
     require(!chassis.take_command(command, group), "版本不符的指令不该交给调用方");
 
-    const Reply reply = parse_state_frame(take(CHASSIS_PORT));
+    const Reply reply = parse_state_frame(take(chassis_port));
     require(reply.state.command_sequence == 0x0042U, "应答的回显序号该是那一帧的帧序号");
 }
 
 void test_version_mismatch_gimbal()
 {
-    mock::uart::reset();
+    mock::uart::Port gimbal_port;
     GimbalEnd gimbal;
-    require(gimbal.init(GimbalEnd::Config{hal::uart::Port{GIMBAL_PORT}, GIMBAL_PARAMETERS}), "云台端 init 失败");
+    require(gimbal.init(GimbalEnd::Config{&gimbal_port, GIMBAL_PARAMETERS}), "云台端 init 失败");
 
     gimbal.step(0U); // 发序号 0，开始等应答
-    (void)take(GIMBAL_PORT);
+    (void)take(gimbal_port);
     require(gimbal.report().sent == 1U, "云台该发出第一帧");
 
     // 在等应答时注入一帧版本 2 的状态
     const std::vector<std::uint8_t> frame = make_state_frame(2U, 0U, State{});
-    require(mock::uart::inject(GIMBAL_PORT, frame.data(), frame.size()) == frame.size(), "注入失败");
+    require(gimbal_port.inject(frame.data(), frame.size()) == frame.size(), "注入失败");
     gimbal.step(1U * MS);
 
     const GimbalEnd::Report &report = gimbal.report();
@@ -472,15 +470,15 @@ void test_version_mismatch_gimbal()
 
 void test_invalid_command_content()
 {
-    mock::uart::reset();
+    mock::uart::Port chassis_port;
     ChassisEnd chassis;
-    require(chassis.init(ChassisEnd::Config{hal::uart::Port{CHASSIS_PORT}, CHASSIS_PARAMETERS}), "底盘端 init 失败");
+    require(chassis.init(ChassisEnd::Config{&chassis_port, CHASSIS_PARAMETERS}), "底盘端 init 失败");
 
     // 一帧 CRC 正确、但 vy 是 NaN 的指令
     Command command = follow_command();
     command.vy = std::numeric_limits<float>::quiet_NaN();
     const std::vector<std::uint8_t> frame = make_command_frame(board_link::VERSION, 0U, command);
-    require(mock::uart::inject(CHASSIS_PORT, frame.data(), frame.size()) == frame.size(), "注入失败");
+    require(chassis_port.inject(frame.data(), frame.size()) == frame.size(), "注入失败");
     chassis.step(0U);
 
     const ChassisEnd::Report &report = chassis.report();
@@ -488,7 +486,7 @@ void test_invalid_command_content()
     Command taken{};
     Group group{};
     require(!chassis.take_command(taken, group), "不合格的指令不该交给调用方");
-    require(take(CHASSIS_PORT).empty(), "不合格的指令不该有应答");
+    require(take(chassis_port).empty(), "不合格的指令不该有应答");
 }
 
 void test_gimbal_rejects_invalid_command()
@@ -530,9 +528,9 @@ void test_chassis_keeps_last_state()
 
 void test_two_commands_in_one_round()
 {
-    mock::uart::reset();
+    mock::uart::Port chassis_port;
     ChassisEnd chassis;
-    require(chassis.init(ChassisEnd::Config{hal::uart::Port{CHASSIS_PORT}, CHASSIS_PARAMETERS}), "底盘端 init 失败");
+    require(chassis.init(ChassisEnd::Config{&chassis_port, CHASSIS_PARAMETERS}), "底盘端 init 失败");
 
     Command first = follow_command();
     first.vx = 1.0F;
@@ -545,7 +543,7 @@ void test_two_commands_in_one_round()
     const std::vector<std::uint8_t> two = make_command_frame(board_link::VERSION, 1U, second);
     std::vector<std::uint8_t> stream = one;
     stream.insert(stream.end(), two.begin(), two.end());
-    require(mock::uart::inject(CHASSIS_PORT, stream.data(), stream.size()) == stream.size(), "注入失败");
+    require(chassis_port.inject(stream.data(), stream.size()) == stream.size(), "注入失败");
     chassis.step(0U);
 
     const ChassisEnd::Report &report = chassis.report();
@@ -558,7 +556,7 @@ void test_two_commands_in_one_round()
     require(chassis.take_command(taken, group), "该取到最后一帧指令");
     require(same_command(taken, second), "take_command 该给最后一帧");
 
-    const Reply reply = parse_state_frame(take(CHASSIS_PORT));
+    const Reply reply = parse_state_frame(take(chassis_port));
     require(reply.state.command_sequence == 1U, "应答的回显序号该是最后一帧的帧序号");
 }
 
@@ -593,9 +591,9 @@ void test_noise()
 
 void test_write_busy()
 {
-    mock::uart::reset();
+    mock::uart::Port gimbal_port;
     GimbalEnd gimbal;
-    require(gimbal.init(GimbalEnd::Config{hal::uart::Port{GIMBAL_PORT}, GIMBAL_PARAMETERS}), "云台端 init 失败");
+    require(gimbal.init(GimbalEnd::Config{&gimbal_port, GIMBAL_PARAMETERS}), "云台端 init 失败");
 
     gimbal.step(0U); // 发第一帧，替身不结束发送
     require(gimbal.report().sent == 1U, "云台该发出第一帧");
@@ -604,7 +602,7 @@ void test_write_busy()
     const GimbalEnd::Report &report = gimbal.report();
     require(report.timeouts == 1U && report.write_busy == 1U && report.sent == 1U, "写忙该计数、不算发出");
 
-    require(mock::uart::complete_write(GIMBAL_PORT, false), "结束发送失败");
+    require(gimbal_port.complete_write(false), "结束发送失败");
     gimbal.step(5U * MS);
     require(report.sent == 2U, "发送结束之后该发出下一帧");
 }

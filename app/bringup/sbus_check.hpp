@@ -29,7 +29,7 @@ class SbusCheck final
         bool port_ready;
     };
 
-    constexpr explicit SbusCheck(hal::uart::Port port) noexcept : port_{port} {}
+    constexpr explicit SbusCheck(hal::uart::Port &port) noexcept : port_{port} {}
 
     /** 取得 bringup.sbus 的发布句柄。 */
     [[nodiscard]] bool init() noexcept;
@@ -42,7 +42,7 @@ class SbusCheck final
     }
 
   private:
-    hal::uart::Port port_;
+    hal::uart::Port &port_;
     protocol::SbusParser parser_{};
     topic::Publisher<topics::bringup::Sbus> publisher_{};
     Report report_{};

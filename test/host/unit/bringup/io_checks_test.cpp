@@ -96,19 +96,19 @@ std::array<std::uint8_t, 25> sbus_frame(std::uint16_t value, std::uint8_t flags)
 
 void test_sbus_check()
 {
-    mock::uart::reset();
-    bringup::SbusCheck check{hal::uart::Port{0U}};
+    mock::uart::Port port;
+    bringup::SbusCheck check{port};
     assert(check.init());
     topic::Subscriber<topics::bringup::Sbus> sbus{topics::bringup::sbus};
     const auto first = sbus_frame(1000U, 0x00U);
     const auto second = sbus_frame(1500U, 0x08U); // 失控保护位
     // 分两段注入：解析器要能跨段拼帧
-    assert(mock::uart::inject(0U, first.data(), 10U) == 10U);
+    assert(port.inject(first.data(), 10U) == 10U);
     check.step(1000U);
     topics::bringup::Sbus message{};
     assert(!sbus.update(message));
-    assert(mock::uart::inject(0U, first.data() + 10U, first.size() - 10U) == first.size() - 10U);
-    assert(mock::uart::inject(0U, second.data(), second.size()) == second.size());
+    assert(port.inject(first.data() + 10U, first.size() - 10U) == first.size() - 10U);
+    assert(port.inject(second.data(), second.size()) == second.size());
     check.step(2000U);
     assert(check.report().frames == 2U && check.report().failsafe == 1U);
     assert(check.report().bytes == 50U);

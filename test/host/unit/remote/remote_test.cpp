@@ -17,7 +17,8 @@
 namespace
 {
 
-constexpr std::uint8_t PORT{0U};
+// SBUS 口的替身。每个场景是单独的进程，替身对象放在文件作用域。
+mock::uart::Port g_port;
 constexpr hal::os::Microseconds FRAME_TIMEOUT{100000U};
 constexpr std::uint8_t RUN_CHANNEL{6U};
 constexpr std::uint16_t RUN_MINIMUM{1500U};
@@ -57,7 +58,7 @@ std::array<std::uint8_t, protocol::SbusParser::FRAME_SIZE> sbus_frame(const Chan
 
 void inject(const std::array<std::uint8_t, protocol::SbusParser::FRAME_SIZE> &frame)
 {
-    assert(mock::uart::inject(PORT, frame.data(), frame.size()) == frame.size());
+    assert(g_port.inject(frame.data(), frame.size()) == frame.size());
 }
 
 remote::Remote::Parameters parameters()
@@ -79,12 +80,11 @@ remote::Remote::Parameters parameters()
 
 struct Harness
 {
-    remote::Remote remote{hal::uart::Port{PORT}};
+    remote::Remote remote{g_port};
     topic::Subscriber<topics::OperatorInput> input{topics::remote::input};
 
     bool init()
     {
-        mock::uart::reset();
         return remote.init(parameters());
     }
 
@@ -100,8 +100,7 @@ struct Harness
 // 参数检查
 int scenario_reject()
 {
-    remote::Remote remote{hal::uart::Port{PORT}};
-    mock::uart::reset();
+    remote::Remote remote{g_port};
     remote::Remote::Parameters bad = parameters();
     bad.sticks[0].channel = 16U;
     assert(!remote.init(bad));

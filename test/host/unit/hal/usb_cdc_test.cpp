@@ -74,12 +74,5 @@ int main()
     const hal::usb_cdc::Port invalid{1U};
     assert(!hal::usb_cdc::is_ready(invalid) && !hal::usb_cdc::is_connected(invalid));
     assert(hal::usb_cdc::write(invalid, bytes.data(), 1U) == WriteResult::INVALID_ARGUMENT);
-
-    // 同一个模板用在 UART 上
-    mock::uart::reset();
-    const hal::uart::Port uart{0U};
-    assert(mock::uart::inject(0U, bytes.data(), bytes.size()) == 3U);
-    assert(echo_once(uart));
-    assert(mock::uart::take_written(0U, written.data(), written.size()) == 3U && written[0] == 7U);
     return 0;
 }

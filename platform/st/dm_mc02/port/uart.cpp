@@ -1,10 +1,9 @@
 // hal::uart 在 DM-MC02 上的实现，由迁移期的 uart.c 改写，收发逻辑不变。
-// 端口表的下标就是 board.hpp 里句柄的编号。接收：DMA 接收到空闲（ReceiveToIdle），每次空闲或满缓冲时
+// 端口表的下标就是 board.hpp 里对象的编号（port::uart::Port）。接收：DMA 接收到空闲（ReceiveToIdle），每次空闲或满缓冲时
 // 把收到的字节放进软件队列（SPSC：中断写、任务读），然后重新开始接收。
 // 覆盖 HAL 弱符号 HAL_UART_TxCpltCallback、HAL_UARTEx_RxEventCallback、HAL_UART_ErrorCallback：usart.h 带进
 // HAL 头，定义因此是 C 链接（规则 16）。
 #include "hal/uart.hpp"
-#include "hal/handle_access.hpp"
 
 #include "board.hpp"
 #include "hal/os/critical_section.hpp"
@@ -165,27 +164,30 @@ bool port::init_uart() noexcept
     return true;
 }
 
-namespace hal::uart
+namespace port::uart
 {
 
-bool is_ready(Port port) noexcept
+using hal::uart::MAX_WRITE_LENGTH;
+using hal::uart::Statistics;
+using hal::uart::WriteResult;
+namespace os = hal::os;
+
+bool Port::is_ready() const noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    return index < MAPPINGS.size() && g_ports[index].receiving && is_receiving(MAPPINGS[index]);
+    return index_ < MAPPINGS.size() && g_ports[index_].receiving && is_receiving(MAPPINGS[index_]);
 }
 
-std::size_t read(Port port, std::uint8_t *data, std::size_t capacity) noexcept
+std::size_t Port::read(std::uint8_t *data, std::size_t capacity) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    if (index >= MAPPINGS.size() || data == nullptr)
+    if (index_ >= MAPPINGS.size() || data == nullptr)
     {
         return 0U;
     }
-    PortState &state = g_ports[index];
+    PortState &state = g_ports[index_];
     if (!state.receiving)
     {
         // 上一次出错后没恢复：在任务里重开接收（中断里不能阻塞等 DMA 停）
-        const Mapping &mapping = MAPPINGS[index];
+        const Mapping &mapping = MAPPINGS[index_];
         if (!start_receive(mapping) && mapping.handle->RxState != HAL_UART_STATE_READY)
         {
             (void)HAL_UART_AbortReceive(mapping.handle);
@@ -200,19 +202,18 @@ std::size_t read(Port port, std::uint8_t *data, std::size_t capacity) noexcept
     return state.receive_queue.pop(data, capacity);
 }
 
-WriteResult write(Port port, const std::uint8_t *data, std::size_t length) noexcept
+WriteResult Port::write(const std::uint8_t *data, std::size_t length) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    if (index >= MAPPINGS.size() || data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
+    if (index_ >= MAPPINGS.size() || data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
     {
         return WriteResult::INVALID_ARGUMENT;
     }
-    const Mapping &mapping = MAPPINGS[index];
+    const Mapping &mapping = MAPPINGS[index_];
     if (mapping.transmit_buffer == nullptr || mapping.handle->hdmatx == nullptr)
     {
         return WriteResult::UNSUPPORTED;
     }
-    PortState &state = g_ports[index];
+    PortState &state = g_ports[index_];
     if (!state.receiving)
     {
         return WriteResult::NOT_READY;
@@ -242,40 +243,37 @@ WriteResult write(Port port, const std::uint8_t *data, std::size_t length) noexc
     return WriteResult::STARTED;
 }
 
-bool set_receive_notification(Port port, Callback callback, void *context) noexcept
+bool Port::set_receive_notification(hal::Callback callback, void *context) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    if (index >= MAPPINGS.size())
+    if (index_ >= MAPPINGS.size())
     {
         return false;
     }
-    g_ports[index].receive_notification.set(callback, context);
+    g_ports[index_].receive_notification.set(callback, context);
     return true;
 }
 
-bool set_write_notification(Port port, Callback callback, void *context) noexcept
+bool Port::set_write_notification(hal::Callback callback, void *context) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    if (index >= MAPPINGS.size())
+    if (index_ >= MAPPINGS.size())
     {
         return false;
     }
-    g_ports[index].write_notification.set(callback, context);
+    g_ports[index_].write_notification.set(callback, context);
     return true;
 }
 
-Statistics statistics(Port port) noexcept
+Statistics Port::statistics() const noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    if (index >= MAPPINGS.size())
+    if (index_ >= MAPPINGS.size())
     {
         return Statistics{};
     }
     const os::CriticalSection guard;
-    return g_ports[index].statistics;
+    return g_ports[index_].statistics;
 }
 
-} // namespace hal::uart
+} // namespace port::uart
 
 void HAL_UART_TxCpltCallback(UART_HandleTypeDef *handle)
 {

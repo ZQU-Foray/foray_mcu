@@ -5,6 +5,10 @@ namespace power_meter
 
 bool PowerMeter::init(const Config &config) noexcept
 {
+    if (config.port == nullptr)
+    {
+        return false;
+    }
     for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
     {
         const std::uint8_t channel = config.parameters.channel_of_wheel[index];
@@ -38,9 +42,13 @@ bool PowerMeter::init(const Config &config) noexcept
 
 void PowerMeter::step(const hal::os::Microseconds now) noexcept
 {
+    if (port_ == nullptr)
+    {
+        return; // 还没有 init()
+    }
     std::array<std::uint8_t, 64> buffer{};
-    for (std::size_t length = hal::uart::read(port_, buffer.data(), buffer.size()); length > 0U;
-         length = hal::uart::read(port_, buffer.data(), buffer.size()))
+    for (std::size_t length = port_->read(buffer.data(), buffer.size()); length > 0U;
+         length = port_->read(buffer.data(), buffer.size()))
     {
         parser_.push(buffer.data(), length);
         protocol::PowerMeterFrameParser::Frame frame{};

@@ -48,7 +48,7 @@ class LinkCheck final
 
     struct Config
     {
-        hal::uart::Port port;
+        hal::uart::Port *port{nullptr}; // 为空时 init() 失败
         Parameters parameters;
     };
 
@@ -110,7 +110,7 @@ class LinkCheck final
     void run_initiator(hal::os::Microseconds now) noexcept;
     bool send(const std::array<std::uint8_t, FRAME_LENGTH> &frame) noexcept;
 
-    hal::uart::Port port_{0U};
+    hal::uart::Port *port_{nullptr};
     Parameters parameters_{};
     std::array<std::uint8_t, 2U * FRAME_LENGTH> buffer_{};
     std::size_t length_{0U};

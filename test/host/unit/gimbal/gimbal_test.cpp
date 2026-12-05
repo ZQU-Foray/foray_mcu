@@ -153,7 +153,6 @@ class Rig final
     bool init()
     {
         mock::reset();
-        mock::uart::reset();
         mock::set_now_us(1000U);
         bench_.add(yaw_motor_);
         bench_.add(pitch_motor_);

@@ -22,7 +22,7 @@ namespace referee
  * 链路判活。原始帧留在 Snapshot 里给调试器看，对外只发语义 topic。
  *
  * 每个 step()：把 UART 收到的字节喂给帧层，循环取帧、按命令解码；再更新链路状态并按需发布。
- * 能力零 RTOS；UART 句柄由组合根在构造时注入。
+ * 能力零 RTOS；UART 端口由组合根在构造时注入。
  */
 class Referee final
 {
@@ -84,7 +84,7 @@ class Referee final
         std::array<std::uint32_t, protocol::REFEREE_COMMAND_COUNT> command_counts;
     };
 
-    constexpr explicit Referee(hal::uart::Port port) noexcept : port_{port} {}
+    constexpr explicit Referee(hal::uart::Port &port) noexcept : port_{port} {}
 
     /** 检查参数并取得全部 topic 的发布句柄。 */
     [[nodiscard]] bool init(const Parameters &parameters) noexcept;
@@ -123,7 +123,7 @@ class Referee final
     void update_link(hal::os::Microseconds now) noexcept;
     void publish(hal::os::Microseconds now) noexcept;
 
-    hal::uart::Port port_;
+    hal::uart::Port &port_;
     Parameters parameters_{};
     protocol::RefereeFrameParser parser_{};
     protocol::RefereeFrameParser::Frame frame_{};

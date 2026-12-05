@@ -151,7 +151,7 @@ bool boot_init(void)
            g_dm_check.init(bringup::DmCheck::Config{&g_can_1, &g_dm_motor, &g_dm_joint, params::DM_CHECK}) &&
            g_can_2.init() && g_can_3.init() && g_sbus.init() && g_usb_report.init(params::USB_REPORT) &&
            g_indicator.init(bringup::Indicator::Config{&g_buzzer, &g_led, params::INDICATOR}) &&
-           g_link_check.init(bringup::LinkCheck::Config{board::UART_LINK, params::LINK_CHECK}) && g_runner.init();
+           g_link_check.init(bringup::LinkCheck::Config{&board::UART_LINK, params::LINK_CHECK}) && g_runner.init();
 }
 
 bool boot_init_rtos(void)

@@ -35,7 +35,7 @@ class ChassisEnd final
 
     struct Config
     {
-        hal::uart::Port port;
+        hal::uart::Port *port{nullptr}; // 为空时 init() 失败
         Parameters parameters;
     };
 
@@ -84,7 +84,7 @@ class ChassisEnd final
     void reply() noexcept;
     bool send(const std::uint8_t *frame, std::size_t length) noexcept;
 
-    hal::uart::Port port_{0U};
+    hal::uart::Port *port_{nullptr};
     Parameters parameters_{};
     protocol::BoardLinkFrameParser parser_{};
     State state_{};

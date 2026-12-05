@@ -160,7 +160,7 @@ bool boot_init(void)
            g_gimbal.init(gimbal::Gimbal::Config{
                &g_yaw, &g_pitch, params::GIMBAL, g_gimbal_capture.data(), g_gimbal_capture.size()}) &&
            g_remote.init(params::REMOTE) && g_command.init(params::COMMAND) && g_pc_link.init(params::PC_LINK) &&
-           g_board_link.init(board_link::GimbalNode::Config{board::UART_LINK, params::BOARD_LINK}) && g_runner.init();
+           g_board_link.init(board_link::GimbalNode::Config{&board::UART_LINK, params::BOARD_LINK}) && g_runner.init();
 }
 
 bool boot_init_rtos(void)

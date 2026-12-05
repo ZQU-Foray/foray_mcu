@@ -16,29 +16,25 @@ namespace
 using bringup::LinkCheck;
 using Role = LinkCheck::Role;
 
-// 发起端用替身 UART 0，应答端用 1；单独造请求帧用 7
-constexpr std::uint8_t INITIATOR_PORT{0U};
-constexpr std::uint8_t RESPONDER_PORT{1U};
-constexpr std::uint8_t SOURCE_PORT{7U};
 constexpr LinkCheck::Parameters PARAMETERS{2000U, 3000U};
 constexpr hal::os::Microseconds MS{1000U};
 
-std::vector<std::uint8_t> take(std::uint8_t port)
+std::vector<std::uint8_t> take(mock::uart::Port &port)
 {
     std::array<std::uint8_t, 512> buffer{};
-    const std::size_t length = mock::uart::take_written(port, buffer.data(), buffer.size());
-    if (mock::uart::write_pending(port))
+    const std::size_t length = port.take_written(buffer.data(), buffer.size());
+    if (port.write_pending())
     {
-        assert(mock::uart::complete_write(port, false));
+        assert(port.complete_write(false));
     }
     return {buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(length)};
 }
 
-void deliver(std::uint8_t port, const std::vector<std::uint8_t> &bytes)
+void deliver(mock::uart::Port &port, const std::vector<std::uint8_t> &bytes)
 {
     if (!bytes.empty())
     {
-        assert(mock::uart::inject(port, bytes.data(), bytes.size()) == bytes.size());
+        assert(port.inject(bytes.data(), bytes.size()) == bytes.size());
     }
 }
 
@@ -52,19 +48,20 @@ struct Wiring
 /** 两块板：发起端与应答端，各自按 1 ms 一轮 step，中间由 shuttle 搬运字节。 */
 struct Rig
 {
+    mock::uart::Port initiator_port;
+    mock::uart::Port responder_port;
     LinkCheck initiator;
     LinkCheck responder;
     hal::os::Microseconds now{0U};
 
     Rig()
     {
-        mock::uart::reset();
-        assert(initiator.init(LinkCheck::Config{hal::uart::Port{INITIATOR_PORT}, PARAMETERS}));
-        assert(responder.init(LinkCheck::Config{hal::uart::Port{RESPONDER_PORT}, PARAMETERS}));
+        assert(initiator.init(LinkCheck::Config{&initiator_port, PARAMETERS}));
+        assert(responder.init(LinkCheck::Config{&responder_port, PARAMETERS}));
         initiator.request(LinkCheck::Request{Role::INITIATOR, 0U});
     }
 
-    static void shuttle(std::uint8_t from, std::uint8_t to, bool echo, bool drop)
+    static void shuttle(mock::uart::Port &from, mock::uart::Port &to, bool echo, bool drop)
     {
         const std::vector<std::uint8_t> bytes = take(from);
         if (echo)
@@ -80,9 +77,9 @@ struct Rig
     void cycle(const Wiring &wiring = Wiring{})
     {
         initiator.step(now);
-        shuttle(INITIATOR_PORT, RESPONDER_PORT, wiring.echo, wiring.drop_request);
+        shuttle(initiator_port, responder_port, wiring.echo, wiring.drop_request);
         responder.step(now);
-        shuttle(RESPONDER_PORT, INITIATOR_PORT, wiring.echo, wiring.drop_reply);
+        shuttle(responder_port, initiator_port, wiring.echo, wiring.drop_reply);
         now += MS;
     }
 
@@ -117,14 +114,14 @@ void test_round_trip()
 void test_no_peer()
 {
     // 线没接：每帧请求等 3 ms 超时，超时那一轮就发下一帧（0、3、…、99 ms）
-    mock::uart::reset();
+    mock::uart::Port initiator_port;
     LinkCheck initiator;
-    assert(initiator.init(LinkCheck::Config{hal::uart::Port{INITIATOR_PORT}, PARAMETERS}));
+    assert(initiator.init(LinkCheck::Config{&initiator_port, PARAMETERS}));
     initiator.request(LinkCheck::Request{Role::INITIATOR, 0U});
     for (hal::os::Microseconds now = 0U; now < 100U * MS; now += MS)
     {
         initiator.step(now);
-        (void)take(INITIATOR_PORT);
+        (void)take(initiator_port);
     }
     const LinkCheck::Report &a = initiator.report();
     assert(a.sent == 34U && a.lost == 33U && a.frames == 0U && a.rx_bytes == 0U);
@@ -172,16 +169,17 @@ void test_lost()
 
 std::vector<std::uint8_t> request_frame(std::uint32_t sequence_count)
 {
-    // 用一个独立的发起端在替身 UART 7 上产生请求帧（与 rig 用的口不冲突）
+    // 用一个独立的发起端在自己的替身 UART 上产生请求帧
+    mock::uart::Port source_port;
     LinkCheck source;
-    assert(source.init(LinkCheck::Config{hal::uart::Port{SOURCE_PORT}, PARAMETERS}));
+    assert(source.init(LinkCheck::Config{&source_port, PARAMETERS}));
     source.request(LinkCheck::Request{Role::INITIATOR, 0U});
     std::vector<std::uint8_t> frames;
     hal::os::Microseconds now = 0U;
     for (std::uint32_t index = 0U; index < sequence_count; ++index)
     {
         source.step(now);
-        const std::vector<std::uint8_t> bytes = take(SOURCE_PORT);
+        const std::vector<std::uint8_t> bytes = take(source_port);
         frames.insert(frames.end(), bytes.begin(), bytes.end());
         now += PARAMETERS.reply_timeout_us; // 等应答超时，下一轮发下一帧
     }
@@ -190,9 +188,9 @@ std::vector<std::uint8_t> request_frame(std::uint32_t sequence_count)
 
 void test_resync()
 {
-    mock::uart::reset();
+    mock::uart::Port responder_port;
     LinkCheck responder;
-    assert(responder.init(LinkCheck::Config{hal::uart::Port{RESPONDER_PORT}, PARAMETERS}));
+    assert(responder.init(LinkCheck::Config{&responder_port, PARAMETERS}));
     const std::vector<std::uint8_t> frames = request_frame(3U);
     assert(frames.size() == 3U * LinkCheck::FRAME_LENGTH);
 
@@ -208,11 +206,11 @@ void test_resync()
     hal::os::Microseconds now = 0U;
     for (const std::size_t end : cuts)
     {
-        deliver(RESPONDER_PORT,
+        deliver(responder_port,
                 std::vector<std::uint8_t>(stream.begin() + static_cast<std::ptrdiff_t>(begin),
                                           stream.begin() + static_cast<std::ptrdiff_t>(end)));
         responder.step(now);
-        (void)take(RESPONDER_PORT);
+        (void)take(responder_port);
         now += MS;
         begin = end;
     }
@@ -227,12 +225,12 @@ void test_resync()
 void test_two_frames_at_once()
 {
     // 应答端一轮里收到两帧请求（缓冲区正好装满 64 字节）：两帧都要处理；上一帧应答还没发完，第二帧回不了
-    mock::uart::reset();
+    mock::uart::Port responder_port;
     LinkCheck responder;
-    assert(responder.init(LinkCheck::Config{hal::uart::Port{RESPONDER_PORT}, PARAMETERS}));
+    assert(responder.init(LinkCheck::Config{&responder_port, PARAMETERS}));
     const std::vector<std::uint8_t> frames = request_frame(2U);
     assert(frames.size() == 2U * LinkCheck::FRAME_LENGTH);
-    deliver(RESPONDER_PORT, frames);
+    deliver(responder_port, frames);
     responder.step(0U);
     const LinkCheck::Report &report = responder.report();
     assert(report.frames == 2U && report.sent == 1U && report.write_busy == 1U);
@@ -264,12 +262,12 @@ void test_payload_error()
     rig.cycle(); // 0 ms：发起端发请求，应答端回应答——这一帧应答由测试改一个数据字节再送回去
     // 应答已被 shuttle 送进发起端的接收队列：取出来改掉、重算 CRC 再放回
     std::array<std::uint8_t, LinkCheck::FRAME_LENGTH> reply{};
-    assert(hal::uart::read(hal::uart::Port{INITIATOR_PORT}, reply.data(), reply.size()) == LinkCheck::FRAME_LENGTH);
+    assert(rig.initiator_port.read(reply.data(), reply.size()) == LinkCheck::FRAME_LENGTH);
     reply[LinkCheck::PAYLOAD_OFFSET] ^= 0xFFU;
     const std::uint16_t crc = crc::crc16_calc(reply.data(), LinkCheck::FRAME_LENGTH - 2U);
     reply[LinkCheck::FRAME_LENGTH - 2U] = static_cast<std::uint8_t>(crc & 0xFFU);
     reply[LinkCheck::FRAME_LENGTH - 1U] = static_cast<std::uint8_t>(crc >> 8U);
-    deliver(INITIATOR_PORT, std::vector<std::uint8_t>(reply.begin(), reply.end()));
+    deliver(rig.initiator_port, std::vector<std::uint8_t>(reply.begin(), reply.end()));
     rig.cycle();
     const LinkCheck::Report &a = rig.initiator.report();
     assert(a.frames == 1U && a.payload_errors == 1U && a.bad_frames == 0U && a.lost == 0U);
@@ -277,15 +275,16 @@ void test_payload_error()
 
 void test_role_and_clear()
 {
-    mock::uart::reset();
+    mock::uart::Port port;
     LinkCheck check;
-    assert(!check.init(LinkCheck::Config{hal::uart::Port{0U}, LinkCheck::Parameters{0U, 3000U}}));
-    assert(check.init(LinkCheck::Config{hal::uart::Port{0U}, PARAMETERS}));
+    assert(!check.init(LinkCheck::Config{&port, LinkCheck::Parameters{0U, 3000U}}));
+    assert(!check.init(LinkCheck::Config{nullptr, PARAMETERS})); // 没有端口
+    assert(check.init(LinkCheck::Config{&port, PARAMETERS}));
     // 默认是应答端：谁也不发
     check.step(0U);
     check.step(MS);
     assert(check.report().role == Role::RESPONDER && check.report().sent == 0U);
-    assert(!mock::uart::write_pending(0U));
+    assert(!port.write_pending());
 
     check.request(LinkCheck::Request{Role::INITIATOR, 0U});
     check.step(2U * MS);

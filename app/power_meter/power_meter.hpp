@@ -35,7 +35,7 @@ class PowerMeter final
 
     struct Config
     {
-        hal::uart::Port port;
+        hal::uart::Port *port{nullptr}; // 为空时 init() 失败
         Parameters parameters;
     };
 
@@ -68,7 +68,7 @@ class PowerMeter final
   private:
     void handle_frame(const protocol::PowerMeterFrameParser::Frame &frame, hal::os::Microseconds now) noexcept;
 
-    hal::uart::Port port_{0U};
+    hal::uart::Port *port_{nullptr};
     Parameters parameters_{};
     protocol::PowerMeterFrameParser parser_{};
     topic::Publisher<topics::power::Measurement> publisher_{};

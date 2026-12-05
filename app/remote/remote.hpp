@@ -27,7 +27,7 @@ inline constexpr std::uint8_t NO_CHANNEL{0xFFU};
  * 失控保护帧或超过 `frame_timeout_us` 没有正常帧时 `connected` 为假，摇杆与拨杆保持上一份正常值
  * （失控帧里的值是接收机预设的，不可信）。
  *
- * 上电后按固定周期（如 5 ms）调用 step()。能力零 RTOS，UART 句柄由组合根在构造时注入。
+ * 上电后按固定周期（如 5 ms）调用 step()。能力零 RTOS，UART 端口由组合根在构造时注入。
  */
 class Remote final
 {
@@ -78,7 +78,7 @@ class Remote final
         bool port_ready;
     };
 
-    constexpr explicit Remote(hal::uart::Port port) noexcept : port_{port} {}
+    constexpr explicit Remote(hal::uart::Port &port) noexcept : port_{port} {}
 
     /** 检查参数并取得 remote.input 的发布句柄。 */
     [[nodiscard]] bool init(const Parameters &parameters) noexcept;
@@ -91,7 +91,7 @@ class Remote final
     }
 
   private:
-    hal::uart::Port port_;
+    hal::uart::Port &port_;
     Parameters parameters_{};
     protocol::SbusParser parser_{};
     topic::Publisher<topics::OperatorInput> input_publisher_{};

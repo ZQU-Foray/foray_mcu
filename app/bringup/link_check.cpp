@@ -85,7 +85,7 @@ std::array<std::uint8_t, LinkCheck::PAYLOAD_LENGTH> LinkCheck::payload_of(std::u
 
 bool LinkCheck::init(const Config &config) noexcept
 {
-    if (config.parameters.request_period_us == 0U || config.parameters.reply_timeout_us == 0U)
+    if (config.port == nullptr || config.parameters.request_period_us == 0U || config.parameters.reply_timeout_us == 0U)
     {
         return false;
     }
@@ -117,8 +117,8 @@ void LinkCheck::step(hal::os::Microseconds now) noexcept
     {
         run_initiator(now);
     }
-    report_.port_ready = hal::uart::is_ready(port_);
-    report_.uart = hal::uart::statistics(port_);
+    report_.port_ready = port_->is_ready();
+    report_.uart = port_->statistics();
 }
 
 void LinkCheck::apply_request() noexcept
@@ -148,8 +148,8 @@ void LinkCheck::apply_request() noexcept
 void LinkCheck::receive(hal::os::Microseconds now) noexcept
 {
     std::array<std::uint8_t, READ_CHUNK> chunk{};
-    for (std::size_t length = hal::uart::read(port_, chunk.data(), chunk.size()); length > 0U;
-         length = hal::uart::read(port_, chunk.data(), chunk.size()))
+    for (std::size_t length = port_->read(chunk.data(), chunk.size()); length > 0U;
+         length = port_->read(chunk.data(), chunk.size()))
     {
         report_.rx_bytes += static_cast<std::uint32_t>(length);
         std::size_t offset = 0U;
@@ -303,7 +303,7 @@ void LinkCheck::run_initiator(hal::os::Microseconds now) noexcept
 
 bool LinkCheck::send(const std::array<std::uint8_t, FRAME_LENGTH> &frame) noexcept
 {
-    const hal::uart::WriteResult result = hal::uart::write(port_, frame.data(), frame.size());
+    const hal::uart::WriteResult result = port_->write(frame.data(), frame.size());
     if (result == hal::uart::WriteResult::STARTED)
     {
         return true;
