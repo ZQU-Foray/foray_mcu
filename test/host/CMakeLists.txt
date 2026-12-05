@@ -27,6 +27,13 @@ function(host_test name)
 endfunction()
 
 # ---- 单元测试（框架） ----
+# 任务运行器：裸机路径的场景在一个进程里跑完；有线程的场景单独一个进程（mock 的线程永不返回，
+# 结束时用 std::_Exit(0) 退出），照 signal_misuse 的写法按参数选场景。
+host_test(scheduler NO_TEST
+    SOURCES unit/scheduler/task_runner_test.cpp
+    LINK middleware_scheduler platform_mock)
+add_test(NAME scheduler COMMAND test_scheduler)
+add_test(NAME scheduler_threads COMMAND test_scheduler threads)
 host_test(dji_protocol
     SOURCES unit/protocol/dji_esc_test.cpp
     LINK driver_protocol_dji)

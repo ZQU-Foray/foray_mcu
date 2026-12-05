@@ -8,7 +8,7 @@
 #include "boot/boot.h"
 #include "chassis/chassis.hpp"
 #include "chassis/status.hpp"
-#include "common/task_runner.hpp"
+#include "middleware/scheduler/task_runner.hpp"
 #include "driver/bmi088/bmi088.hpp"
 #include "driver/bmi088/bmi088_heater.hpp"
 #include "driver/can_bus/can_bus.hpp"
@@ -160,21 +160,21 @@ void can_transmit(hal::os::Microseconds now)
 // 1 kHz：两条总线各收反馈 → 算一拍 → 发布状态 → 安全门 → 各发控制帧。两条总线都只归这一个任务。
 // 板间链路 1 ms 一轮、仅次于底盘：收到指令的同一轮回应答（云台等 4 ms）。
 // IMU 最高（数据就绪按 imu.event 触发，1 ms 超时让驱动初始化按时间推进），加在末尾：前四个任务的序号不变。
-constexpr std::array<common::TaskSpec, 5> TASKS{{
+constexpr std::array<scheduler::TaskSpec, 5> TASKS{{
     {"chassis",
      1024U,
      27U,
-     common::every_ms(1U),
+     scheduler::every_ms(1U),
      {can_receive, chassis_step, chassis_status_step, safety_step, can_transmit}},
     // 裁判系统不参与控制，低优先级、2 ms 轮询；1 kB/s 对 115200 有足够余量。
-    {"referee", 512U, 23U, common::every_ms(2U), {referee_step}},
+    {"referee", 512U, 23U, scheduler::every_ms(2U), {referee_step}},
     // 电流计 2 ms 轮询：100 帧/s、每帧 25–57 B，端口队列 256 B 够用。
-    {"power_meter", 512U, 22U, common::every_ms(2U), {power_meter_step}},
-    {"board_link", 768U, 26U, common::every_ms(1U), {board_link_step}},
-    {"imu", 1024U, 28U, common::on_topic(topics::imu::event, 1U), {imu_step}},
+    {"power_meter", 512U, 22U, scheduler::every_ms(2U), {power_meter_step}},
+    {"board_link", 768U, 26U, scheduler::every_ms(1U), {board_link_step}},
+    {"imu", 1024U, 28U, scheduler::on_topic(topics::imu::event, 1U), {imu_step}},
 }};
 
-common::TaskRunner<TASKS> g_runner;
+scheduler::TaskRunner<TASKS> g_runner;
 
 } // namespace
 

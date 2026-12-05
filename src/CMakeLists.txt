@@ -106,6 +106,13 @@ framework_interface(middleware_topic
     middleware/topic/topic.hpp)
 target_link_libraries(middleware_topic INTERFACE hal_os utils_concurrency)
 
+# scheduler：任务运行器（只有头文件）——按组合根的任务表运行任务，只经 hal/os 的契约碰 OS：
+# 有线程的实现给每个任务建线程，裸机实现按任务表轮询。依赖 topic（按 topic 触发任务）与时基/Signal。
+# 线程、互斥、队列、定时器只给它、platform 与测试用（规则 20）。
+framework_interface(middleware_scheduler
+    middleware/scheduler/task_runner.hpp)
+target_link_libraries(middleware_scheduler INTERFACE hal_os middleware_topic)
+
 # robolink：上位机链路协议 RoboLink v0.2 的帧层、槽位层、消息编解码与 MCU 端连接会话。本仓唯一组 RoboLink 帧、
 # 算链路 CRC 的地方（规则 11），由 tool/robolink/make_golden.py 独立生成的标准帧逐字节核对。只处理内存里的字节，
 # 不依赖 hal 与 hal/os。

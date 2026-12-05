@@ -12,7 +12,7 @@
 #include "bringup/monitor.hpp"
 #include "bringup/sbus_check.hpp"
 #include "bringup/usb_report.hpp"
-#include "common/task_runner.hpp"
+#include "middleware/scheduler/task_runner.hpp"
 #include "driver/bmi088/bmi088.hpp"
 #include "driver/bmi088/bmi088_heater.hpp"
 #include "driver/buzzer/buzzer.hpp"
@@ -125,16 +125,16 @@ void link_step(hal::os::Microseconds now)
 // 读者（monitor）高于写者（heartbeat），覆盖 topic 读写竞态的情形；其余外设检查 5 ms 一轮。
 // CubeMX 的默认任务是 24，只调 boot_run。达妙检查 1 ms 一轮（驱动每轮收发一次），排在最后，前四个任务的序号不变。
 // 板间自检 1 ms 一轮（应答端收到请求后最多 1 ms 回），加在最后，前五个任务的序号不变。
-constexpr std::array<common::TaskSpec, 6> TASKS{{
-    {"imu", 1024U, 28U, common::on_topic(topics::bringup::imu_event, 1U), {imu_step}},
-    {"monitor", 256U, 26U, common::on_topic(topics::bringup::heartbeat), {monitor_step}},
-    {"heartbeat", 256U, 25U, common::every_ms(1U), {heartbeat_step}},
-    {"io", 768U, 20U, common::every_ms(5U), {can_step, sbus_step, usb_report_step, indicator_step}},
-    {"dm", 512U, 23U, common::every_ms(1U), {dm_step}},
-    {"link", 512U, 22U, common::every_ms(1U), {link_step}},
+constexpr std::array<scheduler::TaskSpec, 6> TASKS{{
+    {"imu", 1024U, 28U, scheduler::on_topic(topics::bringup::imu_event, 1U), {imu_step}},
+    {"monitor", 256U, 26U, scheduler::on_topic(topics::bringup::heartbeat), {monitor_step}},
+    {"heartbeat", 256U, 25U, scheduler::every_ms(1U), {heartbeat_step}},
+    {"io", 768U, 20U, scheduler::every_ms(5U), {can_step, sbus_step, usb_report_step, indicator_step}},
+    {"dm", 512U, 23U, scheduler::every_ms(1U), {dm_step}},
+    {"link", 512U, 22U, scheduler::every_ms(1U), {link_step}},
 }};
 
-common::TaskRunner<TASKS> g_runner;
+scheduler::TaskRunner<TASKS> g_runner;
 
 } // namespace
 

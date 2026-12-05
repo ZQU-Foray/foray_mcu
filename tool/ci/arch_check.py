@@ -15,17 +15,19 @@ graph 检查（规则 1、2、5、6、15 与评审报告 §5.2）：
     测试到不了 port/board/生成区/assembly；只有固件可执行文件能链接 assembly；
   - 无环；port、board 与生成区必须是 OBJECT 库；必需的 target 都存在；
   - framework 模式（框架独立构建）：图里不得出现产品、板卡、RTOS 或测试，连未定义的同名库也不行。
-scan 检查（规则 1、3、4、7、8、9、10、12、13、15、16、17、19）：board.hpp 与 peripherals.hpp 只给组合根与 port；
+scan 检查（规则 1、3、4、7、8、9、10、12、13、15、16、17、19、20）：board.hpp 与 peripherals.hpp 只给组合根与 port；
   hal 接口类没有虚析构，只在 platform 下派生；契约头不出现厂商与 RTOS 名；CMake 不用 file(GLOB) 与
   全局 include_directories()；app/ 与 src/ 不用 #if 做裁剪（头文件保护与 __cplusplus 除外）；
   一级目录白名单；不用原子读改写；框架代码不引用产品的路径或 target；topic 只在 app/topics 定义、
-  每个 topic 只在一处取得发布句柄、清单头只 include 标准库与 topic 机制。
+  每个 topic 只在一处取得发布句柄、清单头只 include 标准库与 topic 机制；线程、互斥、队列、定时器与
+  任务运行器只给调度器、platform 与测试用（能力只有 init/step）。
 atomics 检查（规则 13）：framework-m0plus 构建出的静态库里没有 __atomic_*、__sync_* 库调用。
   Cortex-M0+ 没有 LDREX/STREX，原子读改写只能编译成库调用；文本扫描查不到的写法（如对原子变量用 ++）在这里现形。
 callbacks 检查（规则 16）：port 源码里定义的每个 HAL_*Callback，在固件里都是强符号（覆盖了 HAL 的弱实现）；
   固件里没有被 C++ 改名的 HAL 回调（.cpp 没有 include 对应 HAL 头时，定义得到 C++ 链接，弱实现照旧生效）。
 interfaces 检查（规则 19）：固件里没有 operator delete 与 __cxa_pure_virtual。接口类写了虚析构时，
   删除析构函数引用 operator delete，把堆带进固件；对象不是常量初始化时，基类构造会引用纯虚函数的桩。
+规则 10 的正文：RTOS 头只在 platform/ 与生成区；src/、app/、config/ 一律经 hal/os（规则 20 再限制 OS 对象的可见范围）。
 迁移源 legacy/ 不在扫描范围内（例外 X-12）。
 """
 
@@ -61,7 +63,6 @@ LAYERS = [
     ("lib", r"lib_\w+"),
     ("driver", r"driver_\w+"),
     ("middleware", r"middleware_\w+"),
-    ("app_common", r"app_common"),
     # 产品的 topic 清单：能力之间只经它通信，它只依赖 topic 机制与契约
     ("topics", r"app_topics"),
     ("app", r"app_\w+"),
@@ -89,11 +90,10 @@ PRODUCT = {
     "assembly",
     "profile",
     "app",
-    "app_common",
     "topics",
 }
 PLATFORM = {"os", "os_impl", "port", "board", "vendor", "mock"}
-APP = {"app", "app_common", "topics"}
+APP = {"app", "topics"}
 FORBIDDEN_FOR_APP = {"port", "board", "vendor", "assembly"}
 FORBIDDEN_FOR_TEST = {
     "port",
@@ -128,9 +128,8 @@ ALLOWED = {
     # 架构 v2 §2.3：middleware 只依赖 utils 与契约（hal/os；传输类服务另可依赖 hal），不依赖 driver、lib。
     "middleware": {"middleware", "contract", "utils"},
     "topics": {"middleware", "contract"},
-    # 能力零 RTOS：不得依赖任务运行器（app_common 带 RTOS 头，规则 10），也不得依赖其他能力（规则 18）
+    # 能力零 RTOS：只有 init/step，不得依赖任务运行器（规则 10、20），也不得依赖其他能力（规则 18）
     "app": APP_DEPENDENCIES,
-    "app_common": APP_DEPENDENCIES | {"os"},
     # 板级只看 RTOS 头，实现在 os_impl：它依赖契约与这块板的 RTOS 头
     "os": set(),
     "os_impl": {"contract", "os"},
@@ -140,7 +139,7 @@ ALLOWED = {
     # 生成区只调 boot_*（USER CODE 区）；USB 生成桩（Q8 方案①）见 TRANSITIONAL_TARGETS
     "vendor": {"boot"},
     "mock": {"contract", "utils"},
-    "test": FRAMEWORK | {"mock", "app", "app_common", "os_impl"},
+    "test": FRAMEWORK | {"mock", "app", "os_impl"},
     # 框架独立构建里的检查用 target（如 check_templates：实例化只有头文件的模板），只能依赖框架；
     # check_os_baremetal 用 $<TARGET_OBJECTS:os_baremetal> 把裸机实现的目标文件包成静态库给 atomics 检查，
     # 图里会出现它到 os_impl 的边。
@@ -342,7 +341,6 @@ def check_graph(path: Path, mode: str) -> list[str]:
 WHITELIST = {
     "app": {
         "topics",
-        "common",
         "bringup",
         "actuator",  # 安全门
         "imu",
@@ -394,11 +392,16 @@ ATOMIC_RMW = re.compile(
 # 放行的文件 → 依据。改掉后删除对应条目（文件里已经没有时，扫描会提示）。
 # X-08 已关闭（DJI 电机驱动改用 CAN 契约时去掉了快照的手写序列锁）。
 ATOMIC_RMW_EXCEPTIONS: dict[str, str] = {}
-# 规则 10：RTOS 头（FreeRTOS 与 CMSIS-RTOS）在 src/、app/ 中只有任务运行器（app/common）可以 include
+# 规则 10：RTOS 头（FreeRTOS 与 CMSIS-RTOS）只在 platform/ 与生成区，src/、app/、config/ 一律经 hal/os
 RTOS_HEADER = re.compile(
     r"(?:FreeRTOS|task|queue|semphr|timers|event_groups|stream_buffer|message_buffer|cmsis_os2?)\.h"
 )
-RTOS_ALLOWED = ("app/common/",)
+# 现在没有例外：os_freertos_<板> 只给 platform/ 的 target 用
+RTOS_ALLOWED: tuple[str, ...] = ()
+# 规则 20：线程、互斥、队列、定时器契约与任务运行器只给调度器、platform 与测试用（能力只有 init/step）。
+# 运行器的头也拦：include 它等于间接拿到线程。
+OS_OBJECT_HEADER = re.compile(r"hal/os/(?:thread|mutex|queue|timer)\.hpp|middleware/scheduler/\w+\.hpp")
+OS_OBJECT_ALLOWED = ("src/hal/os/", "src/middleware/scheduler/")
 # 规则 17：topic 只在产品清单（app/topics）定义；topic 机制本身在 src/middleware/topic。
 TOPIC_TYPE = re.compile(r"\bTopic\s*<")
 TOPIC_HOMES = ("app/topics/", "src/middleware/topic/")
@@ -563,6 +566,7 @@ def check_scan() -> list[str]:
     errors += check_topics()
     errors += check_generated_includes()
     errors += check_rtos_includes()
+    errors += check_os_objects()
     errors += check_board_includes()
     errors += check_interfaces()
     errors += check_c_linkage()
@@ -582,7 +586,7 @@ def check_scan() -> list[str]:
                 errors.append(f"规则 15：框架文件 {path} 引用了产品：{match.group(0)}")
     print(
         "文本扫描：规则 1（board.hpp、peripherals.hpp）、3、4（params.hpp 的 include）、7（include）、8、9、10、"
-        "11（链路 CRC）、12、13、15、16（C 链接位置）、17、19（接口类）"
+        "11（链路 CRC）、12、13、15、16（C 链接位置）、17、19（接口类）、20（OS 对象）"
     )
     return sorted(set(errors))
 
@@ -629,9 +633,9 @@ def check_generated_includes() -> list[str]:
 
 
 def check_rtos_includes() -> list[str]:
-    """规则 10：src/、app/ 中只有 app/common 可以 include RTOS 头（组合根在 config/，平台实现在 platform/）。"""
+    """规则 10：src/、app/、config/ 都不得 include RTOS 头；只有 platform/ 与生成区可以。"""
     errors = []
-    for path in handwritten_sources("src", "app"):
+    for path in handwritten_sources("src", "app", "config"):
         name = path.as_posix()
         if name.startswith(RTOS_ALLOWED):
             continue
@@ -639,7 +643,31 @@ def check_rtos_includes() -> list[str]:
         for _, header in INCLUDE.findall(code):
             if RTOS_HEADER.fullmatch(Path(header).name):
                 errors.append(
-                    f"规则 10：{name} include 了 RTOS 头 {header}：能力与框架零 RTOS，只经 hal/os"
+                    f"规则 10：{name} include 了 RTOS 头 {header}：只有 platform 与生成区能看 RTOS 头，"
+                    "能力与框架只经 hal/os"
+                )
+    return errors
+
+
+def check_os_objects() -> list[str]:
+    """规则 20：src/、app/、config/profiles 不得 include 线程、互斥、队列、定时器契约与任务运行器。
+
+    组合根（config/assembly）不扫：它就是要用运行器。放行契约头自己（src/hal/os）与运行器
+    （src/middleware/scheduler）。
+    """
+    errors = []
+    for path in handwritten_sources("src", "app", "config/profiles"):
+        name = path.as_posix()
+        if name.startswith(OS_OBJECT_ALLOWED):
+            continue
+        code = strip_comments(path, path.read_text("utf-8"))
+        for match in INCLUDE.finditer(code):
+            header = match.group(2)
+            if OS_OBJECT_HEADER.fullmatch(header):
+                number = code.count("\n", 0, match.start()) + 1
+                errors.append(
+                    f"规则 20：{name}:{number} include 了 {header}：线程、互斥、队列、定时器与运行器只给"
+                    "框架的调度器与登记过的模块用，能力只有 init/step"
                 )
     return errors
 
@@ -647,7 +675,7 @@ def check_rtos_includes() -> list[str]:
 def check_params() -> list[str]:
     """规则 4：config/profiles/*/params.hpp 只 include 能力的头与标准库头。"""
     errors = []
-    capabilities = WHITELIST["app"] - {"topics", "common"}
+    capabilities = WHITELIST["app"] - {"topics"}
     for path in tracked("config/profiles/*/params.hpp"):
         code = strip_comments(path, path.read_text("utf-8"))
         for kind, header in INCLUDE.findall(code):

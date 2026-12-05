@@ -40,7 +40,7 @@ if(FRAMEWORK_ONLY)
     endif()
     # 只有头文件的模板没人用就不会被编译：在这里显式实例化，宿主与 Cortex-M0+ 上都编一遍。
     add_library(check_templates STATIC test/framework/template_check.cpp)
-    target_link_libraries(check_templates PRIVATE middleware_topic utils_concurrency)
+    target_link_libraries(check_templates PRIVATE middleware_scheduler middleware_topic utils_concurrency)
     enable_strict_warnings(check_templates)
     # arch_check.py 的 atomics 检查只看静态库：把 OBJECT 库的目标文件包一层，M0+ 上也能检查到它。
     add_library(check_os_baremetal STATIC $<TARGET_OBJECTS:os_baremetal>)

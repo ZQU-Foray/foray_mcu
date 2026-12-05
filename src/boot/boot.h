@@ -22,12 +22,13 @@ extern "C"
     /**
      * @brief 创建任务：内核初始化之后、启动之前调用（freertos.c 的 USER CODE RTOS_THREADS）。
      * @return false 时生成代码进入 Error_Handler()。
+     * @note 有线程的实现上返回是否全部任务都建起来了；裸机实现上不返回：运行器在这里按任务表轮询。
      */
     bool boot_init_rtos(void);
 
     /**
      * @brief 默认任务的周期工作：内核启动后由默认任务每拍调用一次（freertos.c 的 StartDefaultTask）。
-     * @note 可以为空；不得长时间阻塞。
+     * @note 可以为空；不得长时间阻塞。裸机实现上不会被调用（boot_init_rtos() 不返回）。
      */
     void boot_run(void);
 

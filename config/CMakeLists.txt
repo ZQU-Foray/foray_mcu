@@ -21,12 +21,11 @@ add_library(${assembly} STATIC
     "assembly/${PROFILE_ID}.cpp")
 enable_strict_warnings(${assembly})
 target_link_libraries(${assembly} PRIVATE
-    app_common
     boot
     hal
     hal_os
-    profile_${PROFILE_ID}
-    os_freertos_${BOARD_ID})
+    middleware_scheduler
+    profile_${PROFILE_ID})
 foreach(capability IN LISTS CAPABILITIES)
     target_link_libraries(${assembly} PRIVATE app_${capability})
 endforeach()

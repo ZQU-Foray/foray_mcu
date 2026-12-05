@@ -6,7 +6,7 @@
 #include "board_link/gimbal_node.hpp"
 #include "boot/boot.h"
 #include "command/arbiter.hpp"
-#include "common/task_runner.hpp"
+#include "middleware/scheduler/task_runner.hpp"
 #include "driver/bmi088/bmi088.hpp"
 #include "driver/bmi088/bmi088_heater.hpp"
 #include "driver/can_bus/can_bus.hpp"
@@ -126,19 +126,19 @@ void safety_step(hal::os::Microseconds now)
 // 遥控每 5 ms 发一次 remote.input。CubeMX 的默认任务是 24，只调 boot_run。
 // 板间链路 1 ms 一轮（2 ms 的时间格发指令、收应答），加在最后、低于默认任务：前四个任务的序号不变，
 // 每轮只有几十微秒，晚一点发不影响（底盘 50 ms 才判超时）。
-constexpr std::array<common::TaskSpec, 5> TASKS{{
-    {"imu", 1024U, 28U, common::on_topic(topics::imu::event, 1U), {imu_step}},
+constexpr std::array<scheduler::TaskSpec, 5> TASKS{{
+    {"imu", 1024U, 28U, scheduler::on_topic(topics::imu::event, 1U), {imu_step}},
     {"gimbal",
      1024U,
      27U,
-     common::on_topic(topics::imu::attitude, 2U),
+     scheduler::on_topic(topics::imu::attitude, 2U),
      {gimbal_receive, command_step, gimbal_step, safety_step, gimbal_transmit}},
-    {"pc_link", 1024U, 26U, common::on_topic(topics::imu::attitude, 1U), {pc_link_step}},
-    {"remote", 512U, 25U, common::every_ms(5U), {remote_step}},
-    {"board_link", 768U, 23U, common::every_ms(1U), {board_link_step}},
+    {"pc_link", 1024U, 26U, scheduler::on_topic(topics::imu::attitude, 1U), {pc_link_step}},
+    {"remote", 512U, 25U, scheduler::every_ms(5U), {remote_step}},
+    {"board_link", 768U, 23U, scheduler::every_ms(1U), {board_link_step}},
 }};
 
-common::TaskRunner<TASKS> g_runner;
+scheduler::TaskRunner<TASKS> g_runner;
 
 } // namespace
 

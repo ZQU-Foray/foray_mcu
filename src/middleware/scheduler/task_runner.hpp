@@ -1,5 +1,5 @@
-#ifndef COMMON_TASK_RUNNER_HPP
-#define COMMON_TASK_RUNNER_HPP
+#ifndef MIDDLEWARE_SCHEDULER_TASK_RUNNER_HPP
+#define MIDDLEWARE_SCHEDULER_TASK_RUNNER_HPP
 
 #include "hal/os/clock.hpp"
 #include "hal/os/signal.hpp"
@@ -21,10 +21,10 @@
 //   （多次发布可能合并成一轮，step 用 update() 读最新值）；on_topic(topic, 超时) 另外在超过这么久没有发布时
 //   也运行一轮（例如驱动的初始化要按时间推进）。
 // - 栈、线程控制块与等待用的 Signal 都是本对象的成员（静态分配），不用堆。
-// - 任务表作模板实参：common::TaskRunner<TASKS> g_runner; 任务数、栈总字数与任务表的检查都在编译期完成。
+// - 任务表作模板实参：scheduler::TaskRunner<TASKS> g_runner; 任务数、栈总字数与任务表的检查都在编译期完成。
 // - 三个入口对应启动入口：init() 在 boot_init()，start() 在 boot_init_rtos()，sample_stack_health() 在 boot_run()。
 
-namespace common
+namespace scheduler
 {
 
 /** 任务的一步：调用一个能力的 step(now)。 */
@@ -493,6 +493,6 @@ class TaskRunner final
     bool started_{false};
 };
 
-} // namespace common
+} // namespace scheduler
 
-#endif // COMMON_TASK_RUNNER_HPP
+#endif // MIDDLEWARE_SCHEDULER_TASK_RUNNER_HPP
