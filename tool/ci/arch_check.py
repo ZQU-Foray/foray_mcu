@@ -65,6 +65,8 @@ LAYERS = [
     # 产品的 topic 清单：能力之间只经它通信，它只依赖 topic 机制与契约
     ("topics", r"app_topics"),
     ("app", r"app_\w+"),
+    # OS 的实现（OBJECT）：放在 os 前面，os_freertos_impl_<板> 也匹配 os 的正则，先匹配先用
+    ("os_impl", r"os_baremetal|os_freertos_impl_\w+"),
     ("os", r"os_freertos_\w+"),
     ("port", r"port_\w+"),
     ("board", r"board_\w+"),
@@ -90,7 +92,7 @@ PRODUCT = {
     "app_common",
     "topics",
 }
-PLATFORM = {"os", "port", "board", "vendor", "mock"}
+PLATFORM = {"os", "os_impl", "port", "board", "vendor", "mock"}
 APP = {"app", "app_common", "topics"}
 FORBIDDEN_FOR_APP = {"port", "board", "vendor", "assembly"}
 FORBIDDEN_FOR_TEST = {
@@ -129,16 +131,20 @@ ALLOWED = {
     # 能力零 RTOS：不得依赖任务运行器（app_common 带 RTOS 头，规则 10），也不得依赖其他能力（规则 18）
     "app": APP_DEPENDENCIES,
     "app_common": APP_DEPENDENCIES | {"os"},
+    # 板级只看 RTOS 头，实现在 os_impl：它依赖契约与这块板的 RTOS 头
     "os": set(),
+    "os_impl": {"contract", "os"},
     # port 用本板的 board.hpp 核对外设表
     "port": {"vendor", "contract", "utils", "board"},
     "board": {"contract"},
     # 生成区只调 boot_*（USER CODE 区）；USB 生成桩（Q8 方案①）见 TRANSITIONAL_TARGETS
     "vendor": {"boot"},
     "mock": {"contract", "utils"},
-    "test": FRAMEWORK | {"mock", "app", "app_common"},
-    # 框架独立构建里的检查用 target（如 check_templates：实例化只有头文件的模板），只能依赖框架。
-    "check": FRAMEWORK,
+    "test": FRAMEWORK | {"mock", "app", "app_common", "os_impl"},
+    # 框架独立构建里的检查用 target（如 check_templates：实例化只有头文件的模板），只能依赖框架；
+    # check_os_baremetal 用 $<TARGET_OBJECTS:os_baremetal> 把裸机实现的目标文件包成静态库给 atomics 检查，
+    # 图里会出现它到 os_impl 的边。
+    "check": FRAMEWORK | {"os_impl"},
 }
 
 # 迁移期放行的具体边：(起点, 终点) → 依据。到期后删除对应条目。
@@ -165,7 +171,7 @@ REQUIRED = {
         "driver",
     ],
     "host": ["contract", "mock", "test", "lib", "driver"],
-    "framework": ["contract", "utils", "middleware", "lib", "driver", "mock", "check"],
+    "framework": ["contract", "utils", "middleware", "lib", "driver", "mock", "os_impl", "check"],
 }
 # 框架独立构建（规则 2、15）中不得出现的层：产品、板卡与 RTOS、测试。
 FORBIDDEN_IN_FRAMEWORK = PRODUCT | {"os", "port", "board", "vendor", "test"}
@@ -361,7 +367,7 @@ WHITELIST = {
         "third_party",
     },
     # 板级目录是"厂商 / 板"两级：一级是厂商、mock 与宿主后端，二级见 BOARD_WHITELIST
-    "platform": {"st", "mock", "host_sim"},
+    "platform": {"st", "mock", "host_sim", "os"},
 }
 # 每个厂商目录下的板标识（规则 12）
 BOARD_WHITELIST = {"st": {"dm_mc02"}}

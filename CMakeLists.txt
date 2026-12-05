@@ -32,6 +32,8 @@ if(FRAMEWORK_ONLY)
     # 框架独立构建（规则 2、15）。交叉编译时不选板卡：框架只依赖契约，
     # 契约的实现在 port，这里只编译不链接。framework-m0plus 用它检查原子读改写（规则 13）。
     add_subdirectory(src)
+    # OS 契约的裸机实现与芯片无关，框架构建里也编译（port 的两个钩子只声明、不链接）。
+    add_subdirectory(platform/os)
     # 交叉编译（Cortex-M0+）时整个框架都编译：例外 X-17 已在 F3 关闭。
     if(NOT CMAKE_CROSSCOMPILING)
         add_subdirectory(platform/mock)
@@ -40,6 +42,8 @@ if(FRAMEWORK_ONLY)
     add_library(check_templates STATIC test/framework/template_check.cpp)
     target_link_libraries(check_templates PRIVATE middleware_topic utils_concurrency)
     enable_strict_warnings(check_templates)
+    # arch_check.py 的 atomics 检查只看静态库：把 OBJECT 库的目标文件包一层，M0+ 上也能检查到它。
+    add_library(check_os_baremetal STATIC $<TARGET_OBJECTS:os_baremetal>)
 elseif(CMAKE_CROSSCOMPILING)
     enable_language(ASM)
 
@@ -99,6 +103,7 @@ else()
         enable_testing()
         add_subdirectory(test/host_sim)
     else()
+        add_subdirectory(platform/os)
         add_subdirectory(platform/mock)
         enable_testing()
         add_subdirectory(test/host)

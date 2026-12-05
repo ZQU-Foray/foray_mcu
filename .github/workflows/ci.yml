@@ -240,7 +240,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/framework"
-          git archive HEAD CMakeLists.txt CMakePresets.json cmake src platform/mock test/framework \
+          git archive HEAD CMakeLists.txt CMakePresets.json cmake src platform/mock platform/os test/framework \
             | tar -x -C "$RUNNER_TEMP/framework"
           ls "$RUNNER_TEMP/framework"
 

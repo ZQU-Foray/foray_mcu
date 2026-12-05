@@ -125,7 +125,15 @@ host_test(hal_os_queue
     LINK platform_mock)
 host_test(hal_os_timer
     SOURCES unit/hal_os/timer_test.cpp
-    LINK platform_mock)# 误用检查：每个场景都应打印 mock 的报错并 abort()，按输出判定（PASS_REGULAR_EXPRESSION 不看退出状态）。
+    LINK platform_mock)
+# 裸机实现（platform/os/baremetal）：不链接 platform_mock—两边都实现 hal::os，会重复定义；
+# 时基、临界区与两个板级钩子由 fake_port.cpp 提供。
+host_test(os_baremetal
+    SOURCES unit/os_baremetal/os_baremetal_test.cpp unit/os_baremetal/fake_port.cpp
+    LINK os_baremetal hal_os)
+# fake_port.cpp 实现板级钩子，要 include platform/os 的私有头 os_port.hpp
+target_include_directories(test_os_baremetal PRIVATE "${PROJECT_SOURCE_DIR}/platform/os")
+# 误用检查：每个场景都应打印 mock 的报错并 abort()，按输出判定（PASS_REGULAR_EXPRESSION 不看退出状态）。
 host_test(signal_misuse NO_TEST
     SOURCES unit/hal_os/signal_misuse_test.cpp
     LINK platform_mock)
