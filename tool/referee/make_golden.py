@@ -61,7 +61,9 @@ def crc16_mcrf4xx(data: bytes, initial: int = CRC16_INITIAL) -> int:
 
 def build_frame(command: int, data: bytes, sequence: int) -> bytes:
     """帧头（SOF、data_length、seq、CRC8）+ 命令码 + 数据段 + CRC16。"""
-    header = bytes([START_BYTE]) + struct.pack("<H", len(data)) + bytes([sequence & 0xFF])
+    header = (
+        bytes([START_BYTE]) + struct.pack("<H", len(data)) + bytes([sequence & 0xFF])
+    )
     header += bytes([crc8_maxim(header)])
     frame = header + struct.pack("<H", command) + data
     return frame + struct.pack("<H", crc16_mcrf4xx(frame))
@@ -204,7 +206,13 @@ def main() -> int:
     add("radar_key", "ok", 0x0A06, RADAR_KEY)
 
     # 噪声在前：丢掉 3 字节后仍能找到 SOF
-    vectors.append(("noise_then_status", "ok", bytes([0x00, 0x11, 0x22]) + build_frame(0x0001, GAME_STATUS, sequence)))
+    vectors.append(
+        (
+            "noise_then_status",
+            "ok",
+            bytes([0x00, 0x11, 0x22]) + build_frame(0x0001, GAME_STATUS, sequence),
+        )
+    )
 
     # 帧头 CRC8 错：翻转第 4 字节
     bad_crc8 = bytearray(build_frame(0x0001, GAME_STATUS, sequence))
@@ -217,7 +225,13 @@ def main() -> int:
     vectors.append(("crc16_bad", "crc16", bytes(bad_crc16)))
 
     # 命令长度不符：0x0001 应该是 11 字节
-    vectors.append(("length_mismatch", "length", build_frame(0x0001, GAME_STATUS + b"\x00", sequence)))
+    vectors.append(
+        (
+            "length_mismatch",
+            "length",
+            build_frame(0x0001, GAME_STATUS + b"\x00", sequence),
+        )
+    )
 
     # 数据段超过 300 字节：帧层在帧头就拒绝（只给 5 字节帧头，完整帧超过解析缓冲）
     oversize_header = bytes([START_BYTE]) + struct.pack("<H", 301) + bytes([0])
@@ -225,7 +239,13 @@ def main() -> int:
     vectors.append(("oversize_header", "length", oversize_header))
 
     # CRC 正确但命令不在表里
-    vectors.append(("unknown_command", "unknown", build_frame(0x7777, b"\x01\x02\x03\x04", sequence)))
+    vectors.append(
+        (
+            "unknown_command",
+            "unknown",
+            build_frame(0x7777, b"\x01\x02\x03\x04", sequence),
+        )
+    )
 
     # 第一个字节不是 SOF：长度与 CRC 都对，整帧仍要被逐字节丢掉
     no_start = bytearray(build_frame(0x0001, GAME_STATUS, sequence))

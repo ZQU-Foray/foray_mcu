@@ -65,7 +65,9 @@ def main() -> int:
     parser.add_argument("--baud", type=int, default=115200)
     parser.add_argument("--rate", type=float, default=10.0, help="每秒帧数（默认 10）")
     parser.add_argument("--repeat", type=int, default=1, help="把选中的帧重复几遍")
-    parser.add_argument("--name", action="append", default=[], help="只发这些标准帧，可重复")
+    parser.add_argument(
+        "--name", action="append", default=[], help="只发这些标准帧，可重复"
+    )
     arguments = parser.parse_args()
 
     vectors = load_vectors()
@@ -76,7 +78,9 @@ def main() -> int:
             return 1
         selected = [(name, vectors[name]) for name in arguments.name]
     else:
-        selected = [(name, vector) for name, vector in vectors.items() if vector[0] == "ok"]
+        selected = [
+            (name, vector) for name, vector in vectors.items() if vector[0] == "ok"
+        ]
 
     fd = open_port(arguments.port, arguments.baud)
     period = 1.0 / arguments.rate if arguments.rate > 0 else 0.0

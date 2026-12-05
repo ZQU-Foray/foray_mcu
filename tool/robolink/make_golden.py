@@ -213,7 +213,9 @@ def status_diagnostics(
     )
 
 
-def control(seq, source, mode, flags, floats, validity_ms, reserved=0, accel=None) -> bytes:
+def control(
+    seq, source, mode, flags, floats, validity_ms, reserved=0, accel=None
+) -> bytes:
     """§4.7 CONTROL_SNAPSHOT（48 B；带角加速度时 56 B）：9 个 float 依次为 chassis_vx、vy、wz、gimbal_yaw、
     pitch、yaw_rate、pitch_rate、friction_rads、feeder_rads；accel 是末尾追加的 (yaw, pitch) 角加速度，
     单位 rad/s²、世界系（§4.7 的可选尾部）。"""
@@ -415,7 +417,9 @@ def vectors() -> list[tuple[str, str, bytes]]:
                     slot(
                         CONTROL_SNAPSHOT,
                         3,
-                        control(3, 2, 2, 0x0002, CONTROL_FLOATS, 30, accel=(12.5, -3.0)),
+                        control(
+                            3, 2, 2, 0x0002, CONTROL_FLOATS, 30, accel=(12.5, -3.0)
+                        ),
                     )
                 ],
             ),
@@ -426,7 +430,9 @@ def vectors() -> list[tuple[str, str, bytes]]:
         (
             "pc_control_partial_acceleration",
             "ok",
-            frame(11, 123458289, [slot(CONTROL_SNAPSHOT, 4, CONTROL_PAYLOAD + f32(1.0))]),
+            frame(
+                11, 123458289, [slot(CONTROL_SNAPSHOT, 4, CONTROL_PAYLOAD + f32(1.0))]
+            ),
         )
     )
     v.append(
@@ -565,7 +571,10 @@ def self_check() -> None:
         "SYSTEM_STATUS": (len(status_core(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)), 28),
         "diagnostics": (len(status_diagnostics(0, 0, 0, 0, 0, 0, 0)), 24),
         "CONTROL_SNAPSHOT": (len(CONTROL_PAYLOAD), 48),
-        "CONTROL_SNAPSHOT 角加速度": (len(control(0, 0, 0, 0, CONTROL_FLOATS, 0, accel=(0.0, 0.0))), 56),
+        "CONTROL_SNAPSHOT 角加速度": (
+            len(control(0, 0, 0, 0, CONTROL_FLOATS, 0, accel=(0.0, 0.0))),
+            56,
+        ),
         "GIMBAL_ATTITUDE": (len(attitude(0, [0.0] * 4, [0.0] * 3, 0, 0)), 36),
     }
     for name, (actual, expected) in sizes.items():

@@ -171,7 +171,16 @@ REQUIRED = {
         "driver",
     ],
     "host": ["contract", "mock", "test", "lib", "driver"],
-    "framework": ["contract", "utils", "middleware", "lib", "driver", "mock", "os_impl", "check"],
+    "framework": [
+        "contract",
+        "utils",
+        "middleware",
+        "lib",
+        "driver",
+        "mock",
+        "os_impl",
+        "check",
+    ],
 }
 # 框架独立构建（规则 2、15）中不得出现的层：产品、板卡与 RTOS、测试。
 FORBIDDEN_IN_FRAMEWORK = PRODUCT | {"os", "port", "board", "vendor", "test"}
@@ -400,7 +409,9 @@ RTOS_HEADER = re.compile(
 RTOS_ALLOWED: tuple[str, ...] = ()
 # 规则 20：线程、互斥、队列、定时器契约与任务运行器只给调度器、platform 与测试用（能力只有 init/step）。
 # 运行器的头也拦：include 它等于间接拿到线程。
-OS_OBJECT_HEADER = re.compile(r"hal/os/(?:thread|mutex|queue|timer)\.hpp|middleware/scheduler/\w+\.hpp")
+OS_OBJECT_HEADER = re.compile(
+    r"hal/os/(?:thread|mutex|queue|timer)\.hpp|middleware/scheduler/\w+\.hpp"
+)
 OS_OBJECT_ALLOWED = ("src/hal/os/", "src/middleware/scheduler/")
 # 规则 17：topic 只在产品清单（app/topics）定义；topic 机制本身在 src/middleware/topic。
 TOPIC_TYPE = re.compile(r"\bTopic\s*<")
@@ -445,7 +456,8 @@ LINK_CRC_ALLOWED = re.compile(r"src/middleware/robolink/|src/utils/crc/|test/")
 # 规则 1：board.hpp 与实现类的声明头 peripherals.hpp 只给组合根与本板的 port；
 # 依赖图另外保证能力与框架看不到 board_*
 BOARD_HEADER = re.compile(
-    r'^\s*#\s*include\s*[<"](?:[\w/]*/)?(?P<header>board|peripherals)\.hpp[>"]', re.MULTILINE
+    r'^\s*#\s*include\s*[<"](?:[\w/]*/)?(?P<header>board|peripherals)\.hpp[>"]',
+    re.MULTILINE,
 )
 BOARD_HEADER_ALLOWED = re.compile(r"config/assembly/|platform/\w+/\w+/(?:port|board)/")
 # 规则 19：硬件契约的接口类只有 protected 的非虚析构，派生它的类只在 platform/（port、mock、host_sim）

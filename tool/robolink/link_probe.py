@@ -235,11 +235,20 @@ class Probe:
         if self.no_acceleration:
             acceleration = 0.0
         if self.sweep_axis == "pitch":
-            return self.gimbal_yaw, self.gimbal_pitch + offset, 0.0, rate, 0.0, acceleration
+            return (
+                self.gimbal_yaw,
+                self.gimbal_pitch + offset,
+                0.0,
+                rate,
+                0.0,
+                acceleration,
+            )
         return self.gimbal_yaw + offset, self.gimbal_pitch, rate, 0.0, acceleration, 0.0
 
     def send_control(self) -> None:
-        yaw, pitch, yaw_rate, pitch_rate, yaw_accel, pitch_accel = self.gimbal_setpoint()
+        yaw, pitch, yaw_rate, pitch_rate, yaw_accel, pitch_accel = (
+            self.gimbal_setpoint()
+        )
         payload = rl.control(
             self.control_seq & 0xFFFFFFFF,
             2,
