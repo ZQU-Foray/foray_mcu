@@ -15,7 +15,8 @@ bool PowerOutputs::init(const Config &config) noexcept
     bool written = true;
     for (std::size_t index = 0U; index < config.count; ++index)
     {
-        written = hal::gpio::write(config.outputs[index], level) && written; // 一路失败也继续写其余各路
+        hal::gpio::Pin *const output = config.outputs[index];
+        written = output != nullptr && output->write(level) && written; // 一路失败也继续写其余各路
     }
     on_ = written && config.parameters.on;
     return written;

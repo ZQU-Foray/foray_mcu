@@ -1,9 +1,8 @@
-// hal::gpio 在 DM-MC02 上的实现。引脚表的下标就是 board.hpp 里句柄的编号。
+// hal::gpio 在 DM-MC02 上的实现（port::gpio::Pin）。引脚表的下标就是 board.hpp 里对象的编号。
 // 覆盖 HAL 弱符号 HAL_GPIO_EXTI_Callback：main.h 带进 HAL 头，定义因此是 C 链接（规则 16）。
 #include "hal/gpio.hpp"
 
 #include "board.hpp"
-#include "hal/handle_access.hpp"
 #include "main.h" // CubeMX 的引脚名；带进 stm32h7xx_hal.h
 #include "port.hpp"
 
@@ -36,56 +35,52 @@ std::array<port::Notifier, board::GPIO_COUNT> g_interrupts{};
 
 } // namespace
 
-namespace hal::gpio
+namespace port::gpio
 {
 
-Level read(Pin pin) noexcept
+hal::gpio::Level Pin::read() const noexcept
 {
-    const std::uint8_t index = HandleAccess::index(pin);
-    if (index >= PINS.size())
+    if (index_ >= PINS.size())
     {
-        return Level::LOW;
+        return hal::gpio::Level::LOW;
     }
-    const PinEntry &entry = PINS[index];
-    return HAL_GPIO_ReadPin(entry.port, entry.mask) == GPIO_PIN_SET ? Level::HIGH : Level::LOW;
+    const PinEntry &entry = PINS[index_];
+    return HAL_GPIO_ReadPin(entry.port, entry.mask) == GPIO_PIN_SET ? hal::gpio::Level::HIGH : hal::gpio::Level::LOW;
 }
 
-bool write(Pin pin, Level level) noexcept
+bool Pin::write(hal::gpio::Level level) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(pin);
-    if (index >= PINS.size() || !PINS[index].output)
+    if (index_ >= PINS.size() || !PINS[index_].output)
     {
         return false;
     }
-    const PinEntry &entry = PINS[index];
+    const PinEntry &entry = PINS[index_];
     // 写 BSRR，单条存储，不需要临界区
-    HAL_GPIO_WritePin(entry.port, entry.mask, level == Level::HIGH ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(entry.port, entry.mask, level == hal::gpio::Level::HIGH ? GPIO_PIN_SET : GPIO_PIN_RESET);
     return true;
 }
 
-bool toggle(Pin pin) noexcept
+bool Pin::toggle() noexcept
 {
-    const std::uint8_t index = HandleAccess::index(pin);
-    if (index >= PINS.size() || !PINS[index].output)
+    if (index_ >= PINS.size() || !PINS[index_].output)
     {
         return false;
     }
-    HAL_GPIO_TogglePin(PINS[index].port, PINS[index].mask);
+    HAL_GPIO_TogglePin(PINS[index_].port, PINS[index_].mask);
     return true;
 }
 
-bool set_interrupt(Pin pin, Callback callback, void *context) noexcept
+bool Pin::set_interrupt(hal::Callback callback, void *context) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(pin);
-    if (index >= PINS.size() || !PINS[index].interrupt)
+    if (index_ >= PINS.size() || !PINS[index_].interrupt)
     {
         return false;
     }
-    g_interrupts[index].set(callback, context);
+    g_interrupts[index_].set(callback, context);
     return true;
 }
 
-} // namespace hal::gpio
+} // namespace port::gpio
 
 // 外部中断（EXTI15_10_IRQHandler → HAL_GPIO_EXTI_IRQHandler）：按中断线找到引脚，调用登记的回调。
 void HAL_GPIO_EXTI_Callback(std::uint16_t gpio_pin)

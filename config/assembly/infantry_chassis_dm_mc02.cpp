@@ -84,7 +84,7 @@ device::DjiMotor::Config steer_motors()
 device::DjiMotor g_dji_can_1{g_can_1, wheel_motors()};
 device::DjiMotor g_dji_can_2{g_can_2, steer_motors()};
 
-constexpr std::array POWER_RAILS{board::POWER_24V_0, board::POWER_24V_1, board::POWER_5V};
+constexpr std::array<hal::gpio::Pin *, 3> POWER_RAILS{&board::POWER_24V_0, &board::POWER_24V_1, &board::POWER_5V};
 actuator::PowerOutputs g_power_outputs;
 // 底盘的 IMU：给 chassis.state 的 wz 用（小陀螺时比轮速里程计准）
 device::Bmi088 g_bmi088{board::SPI_IMU_ACCEL, board::SPI_IMU_GYRO};
@@ -185,8 +185,8 @@ bool boot_init(void)
                POWER_RAILS.data(), POWER_RAILS.size(), hal::gpio::Level::HIGH, params::POWER_OUTPUTS}) &&
            g_imu.init(imu::Imu::Config{&g_bmi088,
                                        &g_heater,
-                                       board::IMU_ACCEL_INTERRUPT,
-                                       board::IMU_GYRO_INTERRUPT,
+                                       &board::IMU_ACCEL_INTERRUPT,
+                                       &board::IMU_GYRO_INTERRUPT,
                                        board::NVS_BIAS,
                                        params::IMU}) &&
            g_can_1.init() && g_can_2.init() && g_dji_can_1.init() && g_dji_can_2.init() &&

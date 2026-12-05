@@ -18,8 +18,6 @@ namespace
 constexpr std::uint8_t ACCEL{0U};
 constexpr std::uint8_t GYRO{1U};
 constexpr std::uint8_t BUS{0U};
-constexpr std::uint8_t ACCEL_PIN{3U};
-constexpr std::uint8_t GYRO_PIN{4U};
 constexpr std::uint8_t HEATER{1U};
 
 std::uint8_t g_registers[2][128]{};
@@ -62,7 +60,8 @@ int main()
 {
     mock::reset();
     mock::spi::reset();
-    mock::gpio::reset();
+    mock::gpio::Pin accel_pin;
+    mock::gpio::Pin gyro_pin;
     mock::pwm::reset();
     mock::spi::set_bus(GYRO, BUS);
     mock::spi::set_responder(ACCEL, respond, nullptr);
@@ -84,11 +83,9 @@ int main()
     bringup::ImuCheck check;
     const bringup::ImuCheck::Parameters parameters{
         device::Bmi088::Config{}, estimate::IDENTITY_AXIS_MAPPING, 1000U, 200U, 50.0F};
-    assert(check.init(
-        bringup::ImuCheck::Config{&imu, &heater, hal::gpio::Pin{ACCEL_PIN}, hal::gpio::Pin{GYRO_PIN}, parameters}));
+    assert(check.init(bringup::ImuCheck::Config{&imu, &heater, &accel_pin, &gyro_pin, parameters}));
     bringup::ImuCheck second;
-    assert(!second.init(
-        bringup::ImuCheck::Config{&imu, nullptr, hal::gpio::Pin{ACCEL_PIN}, hal::gpio::Pin{GYRO_PIN}, parameters}));
+    assert(!second.init(bringup::ImuCheck::Config{&imu, nullptr, &accel_pin, &gyro_pin, parameters}));
 
     // 驱动初始化：按时间推进（任务的 1 ms 超时），完成中断会发布 imu_event
     for (int round = 0; round < 1000 && !check.report().ready; ++round)
@@ -104,10 +101,10 @@ int main()
     for (int edge = 0; edge < 20; ++edge)
     {
         mock::advance_us(250U);
-        assert(mock::gpio::trigger_interrupt(GYRO_PIN));
+        assert(gyro_pin.trigger_interrupt());
         if (edge % 4 == 0)
         {
-            assert(mock::gpio::trigger_interrupt(ACCEL_PIN));
+            assert(accel_pin.trigger_interrupt());
         }
         mock::advance_us(30U); // 中断发布到任务运行的延迟
         cycle(check, 0U);
@@ -139,7 +136,7 @@ int main()
 
     // 延迟超限计数
     mock::advance_us(250U);
-    assert(mock::gpio::trigger_interrupt(GYRO_PIN));
+    assert(gyro_pin.trigger_interrupt());
     mock::advance_us(500U);
     cycle(check, 0U);
     assert(check.report().late == 1U && check.report().max_latency_us >= 500U);
@@ -148,7 +145,7 @@ int main()
     // 原来用本轮开始的时刻减最近一次发布的时刻，得到 −3～−6 µs，按无符号数计成 42 亿 µs 并记为超限）
     const hal::os::Microseconds woke_us = hal::os::now_us();
     mock::advance_us(5U);
-    assert(mock::gpio::trigger_interrupt(GYRO_PIN));
+    assert(gyro_pin.trigger_interrupt());
     const std::uint32_t late_before = check.report().late;
     const hal::os::Microseconds max_before = check.report().max_latency_us;
     check.step(woke_us);

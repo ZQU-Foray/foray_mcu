@@ -1,138 +1,93 @@
-// hal::gpio 的宿主替身。
+// hal::gpio 的宿主替身（mock::gpio::Pin）。
 #include "hal/gpio.hpp"
-#include "hal/handle_access.hpp"
 #include "mock_hal.hpp"
 
-#include <array>
 #include <mutex>
-
-namespace
-{
-
-struct PinState
-{
-    hal::gpio::Level level{hal::gpio::Level::LOW};
-    bool output{true};
-    bool interrupt{true};
-    std::uint32_t write_count{0U};
-    hal::Callback callback{nullptr};
-    void *context{nullptr};
-};
-
-std::mutex g_mutex;
-std::array<PinState, mock::gpio::PIN_COUNT> g_pins{};
-
-} // namespace
-
-namespace hal::gpio
-{
-
-Level read(Pin pin) noexcept
-{
-    const std::uint8_t index = HandleAccess::index(pin);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    return index < g_pins.size() ? g_pins[index].level : Level::LOW;
-}
-
-bool write(Pin pin, Level level) noexcept
-{
-    const std::uint8_t index = HandleAccess::index(pin);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index >= g_pins.size() || !g_pins[index].output)
-    {
-        return false;
-    }
-    g_pins[index].level = level;
-    ++g_pins[index].write_count;
-    return true;
-}
-
-bool toggle(Pin pin) noexcept
-{
-    const std::uint8_t index = HandleAccess::index(pin);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index >= g_pins.size() || !g_pins[index].output)
-    {
-        return false;
-    }
-    PinState &state = g_pins[index];
-    state.level = state.level == Level::HIGH ? Level::LOW : Level::HIGH;
-    ++state.write_count;
-    return true;
-}
-
-bool set_interrupt(Pin pin, Callback callback, void *context) noexcept
-{
-    const std::uint8_t index = HandleAccess::index(pin);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index >= g_pins.size() || !g_pins[index].interrupt)
-    {
-        return false;
-    }
-    g_pins[index].callback = callback;
-    g_pins[index].context = context;
-    return true;
-}
-
-} // namespace hal::gpio
 
 namespace mock::gpio
 {
 
-void reset() noexcept
+hal::gpio::Level Pin::read() const noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    g_pins.fill(PinState{});
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return level_;
 }
 
-void set_capabilities(std::uint8_t pin, bool output, bool interrupt) noexcept
+bool Pin::write(hal::gpio::Level level) noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (pin < g_pins.size())
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (!output_)
     {
-        g_pins[pin].output = output;
-        g_pins[pin].interrupt = interrupt;
+        return false;
     }
+    level_ = level;
+    ++write_count_;
+    return true;
 }
 
-void set_level(std::uint8_t pin, hal::gpio::Level level) noexcept
+bool Pin::toggle() noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (pin < g_pins.size())
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (!output_)
     {
-        g_pins[pin].level = level;
+        return false;
     }
+    level_ = level_ == hal::gpio::Level::HIGH ? hal::gpio::Level::LOW : hal::gpio::Level::HIGH;
+    ++write_count_;
+    return true;
 }
 
-hal::gpio::Level level(std::uint8_t pin) noexcept
+bool Pin::set_interrupt(hal::Callback callback, void *context) noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    return pin < g_pins.size() ? g_pins[pin].level : hal::gpio::Level::LOW;
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (!interrupt_)
+    {
+        return false;
+    }
+    callback_ = callback;
+    context_ = context;
+    return true;
 }
 
-std::uint32_t write_count(std::uint8_t pin) noexcept
+void Pin::set_capabilities(bool output, bool interrupt) noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    return pin < g_pins.size() ? g_pins[pin].write_count : 0U;
+    const std::lock_guard<std::mutex> lock{mutex_};
+    output_ = output;
+    interrupt_ = interrupt;
 }
 
-bool trigger_interrupt(std::uint8_t pin) noexcept
+void Pin::set_level(hal::gpio::Level level) noexcept
+{
+    const std::lock_guard<std::mutex> lock{mutex_};
+    level_ = level;
+}
+
+hal::gpio::Level Pin::level() const noexcept
+{
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return level_;
+}
+
+std::uint32_t Pin::write_count() const noexcept
+{
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return write_count_;
+}
+
+bool Pin::trigger_interrupt() noexcept
 {
     hal::Callback callback = nullptr;
     void *context = nullptr;
     {
-        const std::lock_guard<std::mutex> lock{g_mutex};
-        if (pin < g_pins.size())
-        {
-            callback = g_pins[pin].callback;
-            context = g_pins[pin].context;
-        }
+        const std::lock_guard<std::mutex> lock{mutex_};
+        callback = callback_;
+        context = context_;
     }
     if (callback == nullptr)
     {
         return false;
     }
-    callback(context); // 回调可能再调用 hal::gpio，所以在锁外执行
+    callback(context); // 回调可能再调用这个引脚，所以在锁外执行
     return true;
 }
 

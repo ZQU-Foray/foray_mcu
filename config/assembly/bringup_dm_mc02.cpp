@@ -59,7 +59,7 @@ static_assert(device::can_load_percent(device::DmMotor::frames_per_second(1U, 10
 
 // ---- 能力 ----
 // 板上电源输出，高电平打开：两路 24 V（电机）与 5 V（无线烧录器等外设）
-constexpr std::array POWER_RAILS{board::POWER_24V_0, board::POWER_24V_1, board::POWER_5V};
+constexpr std::array<hal::gpio::Pin *, 3> POWER_RAILS{&board::POWER_24V_0, &board::POWER_24V_1, &board::POWER_5V};
 actuator::PowerOutputs g_power_outputs;
 bringup::Heartbeat g_heartbeat;
 bringup::Monitor g_monitor;
@@ -146,7 +146,7 @@ bool boot_init(void)
                POWER_RAILS.data(), POWER_RAILS.size(), hal::gpio::Level::HIGH, params::POWER_OUTPUTS}) &&
            g_heartbeat.init() && g_monitor.init(params::MONITOR) &&
            g_imu_check.init(bringup::ImuCheck::Config{
-               &g_imu, &g_heater, board::IMU_ACCEL_INTERRUPT, board::IMU_GYRO_INTERRUPT, params::IMU}) &&
+               &g_imu, &g_heater, &board::IMU_ACCEL_INTERRUPT, &board::IMU_GYRO_INTERRUPT, params::IMU}) &&
            g_can_1.init() &&
            g_dm_check.init(bringup::DmCheck::Config{&g_can_1, &g_dm_motor, &g_dm_joint, params::DM_CHECK}) &&
            g_can_2.init() && g_can_3.init() && g_sbus.init() && g_usb_report.init(params::USB_REPORT) &&

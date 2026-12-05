@@ -26,14 +26,15 @@ namespace
 constexpr std::uint8_t ACCEL{0U};
 constexpr std::uint8_t GYRO{1U};
 constexpr std::uint8_t BUS{0U};
-constexpr std::uint8_t ACCEL_PIN{3U};
-constexpr std::uint8_t GYRO_PIN{4U};
 constexpr std::uint8_t HEATER{1U};
 constexpr std::uint8_t NVS_REGION{0U}; // mock 的零偏记录区
 constexpr float DEG{3.14159265F / 180.0F};
 constexpr float GYRO_LSB_RAD{2000.0F / 32768.0F * DEG}; // 量程 ±2000 °/s
 
 std::uint8_t g_registers[2][128]{};
+// 数据就绪中断的引脚。每个场景是单独的进程，替身对象放在文件作用域。
+mock::gpio::Pin g_accel_pin;
+mock::gpio::Pin g_gyro_pin;
 
 void respond(void *, std::uint8_t device, const std::uint8_t *transmit, std::uint8_t *receive, std::size_t length)
 {
@@ -82,7 +83,6 @@ void setup_sensor()
     mock::reset();
     mock::nvs::reset();
     mock::spi::reset();
-    mock::gpio::reset();
     mock::pwm::reset();
     mock::spi::set_bus(GYRO, BUS);
     mock::spi::set_responder(ACCEL, respond, nullptr);
@@ -173,10 +173,10 @@ void run(imu::Imu &capability, std::uint32_t duration_us, GyroZ gyro_z)
     {
         gyro_z(edge);
         mock::advance_us(470U);
-        assert(mock::gpio::trigger_interrupt(GYRO_PIN));
+        assert(g_gyro_pin.trigger_interrupt());
         if (edge % 5U == 0U)
         {
-            assert(mock::gpio::trigger_interrupt(ACCEL_PIN));
+            assert(g_accel_pin.trigger_interrupt());
         }
         mock::advance_us(30U);
         step_and_finish_transfers(capability);
@@ -195,10 +195,10 @@ void run_jittered(imu::Imu &capability, std::uint32_t duration_us)
         const std::uint32_t jitter = JITTER[edge % 8U];
         const std::uint32_t delay = DELAY[edge % 8U];
         mock::advance_us(500U + jitter - previous_end);
-        assert(mock::gpio::trigger_interrupt(GYRO_PIN));
+        assert(g_gyro_pin.trigger_interrupt());
         if (edge % 5U == 0U)
         {
-            assert(mock::gpio::trigger_interrupt(ACCEL_PIN));
+            assert(g_accel_pin.trigger_interrupt());
         }
         mock::advance_us(delay);
         const hal::os::Microseconds before = hal::os::now_us();
@@ -221,8 +221,8 @@ int scenario_ready()
     imu::Imu capability;
     assert(capability.init(imu::Imu::Config{&g_sensor,
                                             &g_heater,
-                                            hal::gpio::Pin{ACCEL_PIN},
-                                            hal::gpio::Pin{GYRO_PIN},
+                                            &g_accel_pin,
+                                            &g_gyro_pin,
                                             hal::nvs::Region{NVS_REGION},
                                             fast_parameters(estimate::IDENTITY_AXIS_MAPPING)}));
     topic::Subscriber<topics::imu::Attitude> attitude_topic{topics::imu::attitude};
@@ -302,12 +302,8 @@ int scenario_degraded()
     imu::Imu capability;
     // 安装方向：云台 x ← 传感器 y，云台 y ← 传感器 -x，云台 z ← 传感器 z（板子转了 90°）
     const estimate::AxisMapping rotated{{1U, 0U, 2U}, {1, -1, 1}};
-    assert(capability.init(imu::Imu::Config{&g_sensor,
-                                            &g_heater,
-                                            hal::gpio::Pin{ACCEL_PIN},
-                                            hal::gpio::Pin{GYRO_PIN},
-                                            hal::nvs::Region{NVS_REGION},
-                                            fast_parameters(rotated)}));
+    assert(capability.init(imu::Imu::Config{
+        &g_sensor, &g_heater, &g_accel_pin, &g_gyro_pin, hal::nvs::Region{NVS_REGION}, fast_parameters(rotated)}));
     topic::Subscriber<topics::imu::Attitude> attitude_topic{topics::imu::attitude};
     bring_up(capability);
 
@@ -343,8 +339,8 @@ int scenario_heater()
     imu::Imu capability;
     assert(capability.init(imu::Imu::Config{&g_sensor,
                                             &g_heater,
-                                            hal::gpio::Pin{ACCEL_PIN},
-                                            hal::gpio::Pin{GYRO_PIN},
+                                            &g_accel_pin,
+                                            &g_gyro_pin,
                                             hal::nvs::Region{NVS_REGION},
                                             fast_parameters(estimate::IDENTITY_AXIS_MAPPING)}));
     topic::Subscriber<topics::imu::Attitude> attitude_topic{topics::imu::attitude};
@@ -395,12 +391,8 @@ int scenario_stored()
     imu::Imu::Parameters parameters = fast_parameters(estimate::IDENTITY_AXIS_MAPPING);
     parameters.bias_update_temperature_celsius = 1.0F;
     imu::Imu capability;
-    assert(capability.init(imu::Imu::Config{&g_sensor,
-                                            &g_heater,
-                                            hal::gpio::Pin{ACCEL_PIN},
-                                            hal::gpio::Pin{GYRO_PIN},
-                                            hal::nvs::Region{NVS_REGION},
-                                            parameters}));
+    assert(capability.init(
+        imu::Imu::Config{&g_sensor, &g_heater, &g_accel_pin, &g_gyro_pin, hal::nvs::Region{NVS_REGION}, parameters}));
     topic::Subscriber<topics::imu::Attitude> attitude_topic{topics::imu::attitude};
     bring_up(capability);
     assert(capability.report().store_has_bias && capability.report().store_records == 2U);
@@ -460,8 +452,8 @@ int scenario_stored_moving()
     imu::Imu capability;
     assert(capability.init(imu::Imu::Config{&g_sensor,
                                             &g_heater,
-                                            hal::gpio::Pin{ACCEL_PIN},
-                                            hal::gpio::Pin{GYRO_PIN},
+                                            &g_accel_pin,
+                                            &g_gyro_pin,
                                             hal::nvs::Region{NVS_REGION},
                                             fast_parameters(estimate::IDENTITY_AXIS_MAPPING)}));
     topic::Subscriber<topics::imu::Attitude> attitude_topic{topics::imu::attitude};
@@ -490,51 +482,31 @@ int scenario_reject()
     setup_sensor();
     imu::Imu capability;
     imu::Imu::Parameters parameters = fast_parameters(estimate::IDENTITY_AXIS_MAPPING);
-    assert(!capability.init(imu::Imu::Config{&g_sensor,
-                                             nullptr,
-                                             hal::gpio::Pin{ACCEL_PIN},
-                                             hal::gpio::Pin{GYRO_PIN},
-                                             hal::nvs::Region{NVS_REGION},
-                                             parameters})); // 没有加热器
+    assert(!capability.init(imu::Imu::Config{
+        &g_sensor, nullptr, &g_accel_pin, &g_gyro_pin, hal::nvs::Region{NVS_REGION}, parameters})); // 没有加热器
     parameters.mounting = estimate::AxisMapping{{0U, 0U, 2U}, {1, 1, 1}};
     assert(!capability.init(imu::Imu::Config{&g_sensor,
                                              &g_heater,
-                                             hal::gpio::Pin{ACCEL_PIN},
-                                             hal::gpio::Pin{GYRO_PIN},
+                                             &g_accel_pin,
+                                             &g_gyro_pin,
                                              hal::nvs::Region{NVS_REGION},
                                              parameters})); // 安装方向不是旋转
     parameters = fast_parameters(estimate::IDENTITY_AXIS_MAPPING);
     parameters.publish_period_us = 0U;
-    assert(!capability.init(imu::Imu::Config{&g_sensor,
-                                             &g_heater,
-                                             hal::gpio::Pin{ACCEL_PIN},
-                                             hal::gpio::Pin{GYRO_PIN},
-                                             hal::nvs::Region{NVS_REGION},
-                                             parameters}));
+    assert(!capability.init(
+        imu::Imu::Config{&g_sensor, &g_heater, &g_accel_pin, &g_gyro_pin, hal::nvs::Region{NVS_REGION}, parameters}));
     parameters = fast_parameters(estimate::IDENTITY_AXIS_MAPPING);
     parameters.calibration.window_us = 0U;
-    assert(!capability.init(imu::Imu::Config{&g_sensor,
-                                             &g_heater,
-                                             hal::gpio::Pin{ACCEL_PIN},
-                                             hal::gpio::Pin{GYRO_PIN},
-                                             hal::nvs::Region{NVS_REGION},
-                                             parameters}));
+    assert(!capability.init(
+        imu::Imu::Config{&g_sensor, &g_heater, &g_accel_pin, &g_gyro_pin, hal::nvs::Region{NVS_REGION}, parameters}));
     parameters = fast_parameters(estimate::IDENTITY_AXIS_MAPPING);
     parameters.bias_update_temperature_celsius = -1.0F;
-    assert(!capability.init(imu::Imu::Config{&g_sensor,
-                                             &g_heater,
-                                             hal::gpio::Pin{ACCEL_PIN},
-                                             hal::gpio::Pin{GYRO_PIN},
-                                             hal::nvs::Region{NVS_REGION},
-                                             parameters}));
+    assert(!capability.init(
+        imu::Imu::Config{&g_sensor, &g_heater, &g_accel_pin, &g_gyro_pin, hal::nvs::Region{NVS_REGION}, parameters}));
     parameters = fast_parameters(estimate::IDENTITY_AXIS_MAPPING);
     parameters.quick_calibration.window_us = 0U;
-    assert(!capability.init(imu::Imu::Config{&g_sensor,
-                                             &g_heater,
-                                             hal::gpio::Pin{ACCEL_PIN},
-                                             hal::gpio::Pin{GYRO_PIN},
-                                             hal::nvs::Region{NVS_REGION},
-                                             parameters}));
+    assert(!capability.init(
+        imu::Imu::Config{&g_sensor, &g_heater, &g_accel_pin, &g_gyro_pin, hal::nvs::Region{NVS_REGION}, parameters}));
     std::puts("imu reject: 全部通过");
     return 0;
 }

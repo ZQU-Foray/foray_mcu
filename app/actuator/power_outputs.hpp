@@ -25,7 +25,7 @@ class PowerOutputs final
     /** 组合根注入：输出引脚与打开时的电平（板级约定）。 */
     struct Config
     {
-        const hal::gpio::Pin *outputs; // 指向组合根里的引脚数组
+        hal::gpio::Pin *const *outputs; // 指向组合根里的引脚指针数组
         std::size_t count;
         hal::gpio::Level on_level; // 打开时的电平，DM-MC02 为 HIGH
         Parameters parameters;

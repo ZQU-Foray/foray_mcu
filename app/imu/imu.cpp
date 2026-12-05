@@ -48,9 +48,9 @@ bool nvs_erase(void *context) noexcept
 
 bool Imu::init(const Config &config) noexcept
 {
-    if (config.imu == nullptr || config.heater == nullptr ||
-        !estimate::is_valid_axis_mapping(config.parameters.mounting) || config.parameters.publish_period_us == 0U ||
-        !std::isfinite(config.parameters.heater_target_celsius) ||
+    if (config.imu == nullptr || config.heater == nullptr || config.accel_interrupt == nullptr ||
+        config.gyro_interrupt == nullptr || !estimate::is_valid_axis_mapping(config.parameters.mounting) ||
+        config.parameters.publish_period_us == 0U || !std::isfinite(config.parameters.heater_target_celsius) ||
         !std::isfinite(config.parameters.bias_update_temperature_celsius) ||
         config.parameters.bias_update_temperature_celsius < 0.0F)
     {
@@ -91,8 +91,8 @@ bool Imu::init(const Config &config) noexcept
     config.imu->init(config.parameters.driver);
     config.imu->set_completion_notification(on_transfer_complete, this);
     // 中断最后打开：之前的状态都已就绪
-    if (!hal::gpio::set_interrupt(config.accel_interrupt, on_accel_ready, this) ||
-        !hal::gpio::set_interrupt(config.gyro_interrupt, on_gyro_ready, this))
+    if (!config.accel_interrupt->set_interrupt(on_accel_ready, this) ||
+        !config.gyro_interrupt->set_interrupt(on_gyro_ready, this))
     {
         return false;
     }

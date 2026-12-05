@@ -54,7 +54,7 @@ static_assert(device::can_load_percent(device::DmMotor::frames_per_second(2U, 10
 
 // 能力
 // 板上电源输出，高电平打开：两路 24 V（电机）与 5 V（无线烧录器等外设）
-constexpr std::array POWER_RAILS{board::POWER_24V_0, board::POWER_24V_1, board::POWER_5V};
+constexpr std::array<hal::gpio::Pin *, 3> POWER_RAILS{&board::POWER_24V_0, &board::POWER_24V_1, &board::POWER_5V};
 actuator::PowerOutputs g_power_outputs;
 imu::Imu g_imu;
 gimbal::Gimbal g_gimbal;
@@ -150,8 +150,8 @@ bool boot_init(void)
                POWER_RAILS.data(), POWER_RAILS.size(), hal::gpio::Level::HIGH, params::POWER_OUTPUTS}) &&
            g_imu.init(imu::Imu::Config{&g_bmi088,
                                        &g_heater,
-                                       board::IMU_ACCEL_INTERRUPT,
-                                       board::IMU_GYRO_INTERRUPT,
+                                       &board::IMU_ACCEL_INTERRUPT,
+                                       &board::IMU_GYRO_INTERRUPT,
                                        board::NVS_BIAS,
                                        params::IMU}) &&
            g_can_1.init() && g_dm_can_1.init() &&

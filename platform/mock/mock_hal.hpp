@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 
 // 宿主测试控制 hal 外设替身的接口。
 // 测试自己构造句柄（hal::pwm::Channel{0U}），这里按同一个编号注入输入、检查输出。编号从 0 到各外设的 *_COUNT − 1，
@@ -63,25 +64,44 @@ void set_statistics(std::uint8_t bus, const hal::can::Statistics &statistics) no
 namespace mock::gpio
 {
 
-inline constexpr std::uint8_t PIN_COUNT{16U};
+/**
+ * hal::gpio::Pin 的替身对象。新建时：电平 LOW、可输出、有外部中断、没有登记回调。
+ * 每个对象自己保存状态，测试之间不共享；全部函数线程安全。
+ */
+class Pin final : public hal::gpio::Pin
+{
+  public:
+    Pin() noexcept = default;
 
-/** 全部引脚恢复为：电平 LOW、可输出、有外部中断、没有登记回调。 */
-void reset() noexcept;
+    [[nodiscard]] hal::gpio::Level read() const noexcept override;
+    [[nodiscard]] bool write(hal::gpio::Level level) noexcept override;
+    [[nodiscard]] bool toggle() noexcept override;
+    [[nodiscard]] bool set_interrupt(hal::Callback callback, void *context) noexcept override;
 
-/** 设置引脚能力，用来模拟板上只能输入或没有中断线的引脚。 */
-void set_capabilities(std::uint8_t pin, bool output, bool interrupt) noexcept;
+    /** 设置引脚能力，用来模拟板上只能输入或没有中断线的引脚。 */
+    void set_capabilities(bool output, bool interrupt) noexcept;
 
-/** 设置输入电平（read() 读到的值）。 */
-void set_level(std::uint8_t pin, hal::gpio::Level level) noexcept;
+    /** 设置输入电平（read() 读到的值）。 */
+    void set_level(hal::gpio::Level level) noexcept;
 
-/** 当前电平：write()、toggle() 或 set_level() 最后设定的值。 */
-[[nodiscard]] hal::gpio::Level level(std::uint8_t pin) noexcept;
+    /** 当前电平：write()、toggle() 或 set_level() 最后设定的值。 */
+    [[nodiscard]] hal::gpio::Level level() const noexcept;
 
-/** write() 与 toggle() 成功的次数。 */
-[[nodiscard]] std::uint32_t write_count(std::uint8_t pin) noexcept;
+    /** write() 与 toggle() 成功的次数。 */
+    [[nodiscard]] std::uint32_t write_count() const noexcept;
 
-/** 模拟一次外部中断：调用登记的回调。没有登记时返回 false。 */
-bool trigger_interrupt(std::uint8_t pin) noexcept;
+    /** 模拟一次外部中断：在调用线程里调用登记的回调（不持锁）。没有登记时返回 false。 */
+    bool trigger_interrupt() noexcept;
+
+  private:
+    mutable std::mutex mutex_;
+    hal::gpio::Level level_{hal::gpio::Level::LOW};
+    bool output_{true};
+    bool interrupt_{true};
+    std::uint32_t write_count_{0U};
+    hal::Callback callback_{nullptr};
+    void *context_{nullptr};
+};
 
 } // namespace mock::gpio
 

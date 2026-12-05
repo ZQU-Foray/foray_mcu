@@ -205,7 +205,7 @@ set(linker_script "${cubemx_dir}/STM32H723xG_flash.ld")
 # 自定义段（.axi_bss）放 board/overlay.ld，作为第二个 -T 追加，不改生成的脚本（Q9）。
 # 两个 -T 必须在同一次调用里给，保证生成脚本在前。
 set(linker_overlay "${CMAKE_CURRENT_SOURCE_DIR}/board/overlay.ld")
-add_library(board_${BOARD_ID} OBJECT "${linker_script}" "${linker_overlay}" board/board.hpp)
+add_library(board_${BOARD_ID} OBJECT "${linker_script}" "${linker_overlay}" board/board.hpp board/peripherals.hpp)
 set_target_properties(board_${BOARD_ID} PROPERTIES LINKER_LANGUAGE C)
 target_include_directories(board_${BOARD_ID} INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/board")
 target_link_libraries(board_${BOARD_ID} INTERFACE hal)

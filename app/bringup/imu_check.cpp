@@ -15,7 +15,8 @@ constexpr float ACCEL_OUTPUT_RATE_HZ{1600.0F}; // Bmi088Accel 固定配置为 16
 
 bool ImuCheck::init(const Config &config) noexcept
 {
-    if (config.imu == nullptr || !estimate::is_valid_axis_mapping(config.parameters.mounting))
+    if (config.imu == nullptr || config.accel_interrupt == nullptr || config.gyro_interrupt == nullptr ||
+        !estimate::is_valid_axis_mapping(config.parameters.mounting))
     {
         return false;
     }
@@ -37,8 +38,8 @@ bool ImuCheck::init(const Config &config) noexcept
     config.imu->init(config.parameters.driver);
     config.imu->set_completion_notification(on_transfer_complete, this);
     // 中断最后打开：之前的状态都已就绪
-    if (!hal::gpio::set_interrupt(config.accel_interrupt, on_accel_ready, this) ||
-        !hal::gpio::set_interrupt(config.gyro_interrupt, on_gyro_ready, this))
+    if (!config.accel_interrupt->set_interrupt(on_accel_ready, this) ||
+        !config.gyro_interrupt->set_interrupt(on_gyro_ready, this))
     {
         return false;
     }

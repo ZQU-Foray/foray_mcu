@@ -20,48 +20,48 @@ void count(void *context) noexcept
     ++static_cast<Counter *>(context)->calls;
 }
 
-// 句柄是一个字节、可以常量初始化，驱动按值保存
-constexpr hal::gpio::Pin OUTPUT_PIN{0U};
-static_assert(sizeof(hal::gpio::Pin) == 1U && sizeof(hal::pwm::Channel) == 1U);
+// pwm 句柄是一个字节、可以常量初始化，驱动按值保存
+static_assert(sizeof(hal::pwm::Channel) == 1U);
 
 void test_gpio()
 {
-    mock::gpio::reset();
-    const hal::gpio::Pin input{1U};
-    const hal::gpio::Pin invalid{mock::gpio::PIN_COUNT};
+    mock::gpio::Pin output_pin;
+    mock::gpio::Pin input_pin;
+    mock::gpio::Pin interrupt_pin;
+    // 驱动经接口调用：下面都通过 hal::gpio::Pin 的引用
+    hal::gpio::Pin &output = output_pin;
+    hal::gpio::Pin &input = input_pin;
+    hal::gpio::Pin &interrupt = interrupt_pin;
 
     // 输出：write、toggle 改变电平，read 读到正在输出的电平
-    assert(hal::gpio::read(OUTPUT_PIN) == hal::gpio::Level::LOW);
-    assert(hal::gpio::write(OUTPUT_PIN, hal::gpio::Level::HIGH));
-    assert(hal::gpio::read(OUTPUT_PIN) == hal::gpio::Level::HIGH);
-    assert(hal::gpio::toggle(OUTPUT_PIN));
-    assert(mock::gpio::level(0U) == hal::gpio::Level::LOW);
-    assert(mock::gpio::write_count(0U) == 2U);
+    assert(output.read() == hal::gpio::Level::LOW);
+    assert(output.write(hal::gpio::Level::HIGH));
+    assert(output.read() == hal::gpio::Level::HIGH);
+    assert(output.toggle());
+    assert(output_pin.level() == hal::gpio::Level::LOW);
+    assert(output_pin.write_count() == 2U);
 
     // 只能输入的引脚：write、toggle 返回 false，电平由外部决定
-    mock::gpio::set_capabilities(1U, false, false);
-    assert(!hal::gpio::write(input, hal::gpio::Level::HIGH));
-    assert(!hal::gpio::toggle(input));
-    mock::gpio::set_level(1U, hal::gpio::Level::HIGH);
-    assert(hal::gpio::read(input) == hal::gpio::Level::HIGH);
+    input_pin.set_capabilities(false, false);
+    assert(!input.write(hal::gpio::Level::HIGH));
+    assert(!input.toggle());
+    input_pin.set_level(hal::gpio::Level::HIGH);
+    assert(input.read() == hal::gpio::Level::HIGH);
 
     // 外部中断：没有中断线的引脚登记失败；登记后每次触发调用一次回调；传 nullptr 取消
     Counter counter;
-    assert(!hal::gpio::set_interrupt(input, count, &counter));
-    const hal::gpio::Pin interrupt_pin{2U};
-    assert(!mock::gpio::trigger_interrupt(2U));
-    assert(hal::gpio::set_interrupt(interrupt_pin, count, &counter));
-    assert(mock::gpio::trigger_interrupt(2U));
-    assert(mock::gpio::trigger_interrupt(2U));
+    assert(!input.set_interrupt(count, &counter));
+    assert(!interrupt_pin.trigger_interrupt());
+    assert(interrupt.set_interrupt(count, &counter));
+    assert(interrupt_pin.trigger_interrupt());
+    assert(interrupt_pin.trigger_interrupt());
     assert(counter.calls == 2U);
-    assert(hal::gpio::set_interrupt(interrupt_pin, nullptr, nullptr));
-    assert(!mock::gpio::trigger_interrupt(2U));
+    assert(interrupt.set_interrupt(nullptr, nullptr));
+    assert(!interrupt_pin.trigger_interrupt());
     assert(counter.calls == 2U);
 
-    // 无效编号：读到 LOW，其余失败
-    assert(hal::gpio::read(invalid) == hal::gpio::Level::LOW);
-    assert(!hal::gpio::write(invalid, hal::gpio::Level::HIGH));
-    assert(!hal::gpio::set_interrupt(invalid, count, &counter));
+    // 替身之间不共享状态
+    assert(input_pin.write_count() == 0U && interrupt_pin.level() == hal::gpio::Level::LOW);
 }
 
 void test_pwm()
