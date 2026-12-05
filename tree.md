@@ -22,12 +22,12 @@ foray_mcu/
 ├── src/                      框架（include 根：#include "hal/can.hpp"）
 │   ├── CMakeLists.txt        框架的全部 target：hal、hal_os、boot、utils_*、middleware_*、lib_*、driver_*（框架库带 -Wdouble-promotion）
 │   ├── README.md             迁移源 Libraries/README.md（正文为旧路径，F1 更新）
-│   ├── hal/                  硬件契约（命名空间 + 自由函数 + 不透明句柄：can、gpio、nvs、pwm、spi、uart、usb_cdc；callback.hpp、init.hpp；handle_access.hpp 只给 platform 读句柄编号）；os/ 为最小 OS 契约（clock、critical_section、signal）。nvs 是块设备契约（Decision-20261125-03）
+│   ├── hal/                  硬件契约（每类外设一个抽象接口类：can、gpio、nvs、pwm、spi、uart、usb_cdc；callback.hpp、init.hpp）；os/ 为最小 OS 契约（clock、critical_section、signal）。nvs 是块设备契约（Decision-20261125-03）
 │   ├── boot/                 boot.h：生成区唯一调用的启动入口（F2）
 │   ├── utils/                math、crc（F1 第 1 步由 lib 移入）、concurrency（spsc_queue、latest_value，F1 第 2 步）
 │   ├── middleware/           fsm（F1 第 1 步由 lib 移入）、topic（topic.hpp，F1 第 4 步）、robolink（上位机链路协议，阶段 A）
 │   ├── lib/                  control（pid、slope、heater_control、state_feedback）、estimate（vqf、四元数 EKF、零偏标定、bias_store、eso）、filter、kinematics（omni/mecanum 的 Kinematics、四舵轮的 Swerve）、component（目录名即命名空间名）
-│   └── driver/               can_bus（CAN 总线分发）、motor（joint.hpp 关节；dji/、dm/ 品牌驱动与型号常量，Decision-20261102-03）、bmi088、buzzer、ws2812、protocol/{dji,dm,sbus}（构造时接收 hal 句柄，F2 第 5 步）、protocol/referee（裁判系统帧层、命令表与接收解码，Decision-20261126-01）、protocol/power_meter（电流计分电板帧层与解码，Decision-20261128-04）、protocol/board_link（板间链路帧层：定界与组帧，Decision-20261202-02）
+│   └── driver/               can_bus（CAN 总线分发）、motor（joint.hpp 关节；dji/、dm/ 品牌驱动与型号常量，Decision-20261102-03）、bmi088、buzzer、ws2812、protocol/{dji,dm,sbus}（构造时拿 hal 接口的引用，G2b）、protocol/referee（裁判系统帧层、命令表与接收解码，Decision-20261126-01）、protocol/power_meter（电流计分电板帧层与解码，Decision-20261128-04）、protocol/board_link（板间链路帧层：定界与组帧，Decision-20261202-02）
 ├── app/                      产品（include 根：#include "topics/bringup.hpp"）；固件与宿主构建都加入
 │   ├── CMakeLists.txt        产品的全部 target：app_topics、app_actuator、app_imu、app_pc_link、app_referee、app_gimbal、app_remote、app_command、app_bringup、app_chassis、app_power_meter、app_board_link、app_common（只在固件构建中）
 │   ├── topics/               topic 清单：bringup.hpp（heartbeat、imu_event、imu、sbus）、safety.hpp（stop）、imu.hpp（event、attitude）、pc_link.hpp（control）、operator_input.hpp（共用的操作输入类型）、remote.hpp（input）、command.hpp（gimbal、chassis）、gimbal.hpp（state）、chassis.hpp（state）、referee.hpp（match、self、power、ammo、team、field、events、link、map_command）、power.hpp（measurement）、all.hpp（topics::ALL）；约定见 README.md
@@ -51,10 +51,10 @@ foray_mcu/
 ├── platform/                 厂商 / 板两级（Decision-20261101-04）
 │   ├── st/dm_mc02/           DM-MC02：board.cmake（板标识 dm_mc02）+ CMakeLists.txt（mx_generated、rtos、usb、port、board、os_freertos）
 │   │   ├── cubemx/           CubeMX 生成物：Core、Drivers、Middlewares、USB_DEVICE、.ioc、启动文件、链接脚本（冻结）
-│   │   ├── port/             hal 与 hal/os 契约的 C++ 实现（每个外设一个 .cpp）、port.hpp（外设初始化、中断通知）；nvs.cpp 用最后一个 Flash 扇区（Decision-20261125-03）；os/ 是 hal/os 的实现（TIM2、BASEPRI、任务通知槽）；UsbCdc.h 被 USB 生成桩按名字 include（Q8 方案①：生成桩归板级实现）
-│   │   └── board/            board.hpp：物理资源句柄、外设个数、能力常量（只给组合根与 port）；overlay.ld：自定义段 .axi_bss 与"镜像不进 NVS 扇区"的链接期断言（Decision-20261106-02、20261125-03）
-│   ├── mock/                 platform_mock：hal 与 hal_os 的宿主替身（mock_hal.hpp、mock_os.hpp：注入输入、检查输出、测试推进时间；mock_nvs 是 2 × 4 KB 的假 Flash 区）
-│   └── host_sim/             hal 与 hal_os 的宿主真实实现（host-sim preset）：时基、递归锁临界区、条件变量信号；hal::usb_cdc 落在 PTY 上（Decision-20261113-01）
+│   │   ├── port/             hal 接口与 hal/os 契约的 C++ 实现（每个外设一个 .cpp，实现 peripherals.hpp 声明的类）、port.hpp（外设初始化、中断通知）；nvs.cpp 用最后一个 Flash 扇区（Decision-20261125-03）；os/ 是 hal/os 的实现（TIM2、BASEPRI、任务通知槽）；UsbCdc.h 被 USB 生成桩按名字 include（Q8 方案①：生成桩归板级实现）
+│   │   └── board/            board.hpp：物理资源对象、外设个数、能力常量；peripherals.hpp：hal 接口实现类的声明（两个头只给组合根与 port）；overlay.ld：自定义段 .axi_bss 与"镜像不进 NVS 扇区"的链接期断言（Decision-20261106-02、20261125-03）
+│   ├── mock/                 platform_mock：hal 与 hal_os 的宿主替身（mock_hal.hpp 是各外设的替身类，测试建对象注入被测代码、注入输入、检查输出；mock_os.hpp 由测试推进时间；mock::nvs::Region 是 2 × 4 KB 的假 Flash 区）
+│   └── host_sim/             hal 与 hal_os 的宿主真实实现（host-sim preset）：时基、递归锁临界区、条件变量信号；host_usb_cdc.hpp 的 host_sim::usb_cdc::Port 落在 PTY 上（Decision-20261113-01）
 ├── legacy/                   迁移源的 README 与既有架构图（源码已在 P2、P2.5 全部搬出）
 │   ├── .docs/images/         既有架构图
 │   └── README.md
@@ -113,7 +113,7 @@ foray_mcu/
 │   ├── toolchains/               arm-gcc-cortex-m7 / arm-gcc-cortex-m4f / arm-gcc-cortex-m0plus / host；按需 cortex-r5
 │   └── targets.cmake             严格告警、OBJECT 库目标文件传递、固件产物、烧录目标
 ├── src/                          框架：与产品、板都无关；零 RTOS
-│   ├── hal/                      硬件契约（C++ 自由函数 + 不透明句柄，阶段 G2）：can、spi、uart、gpio、pwm、usb_cdc、nvs
+│   ├── hal/                      硬件契约（C++ 抽象接口类，阶段 G2b）：can、spi、uart、gpio、pwm、usb_cdc、nvs
 │   │   └── os/                   OS 契约：临界区、单调时基、信号；阶段 G3 加线程、互斥、队列、定时器（FreeRTOS 与裸机两套实现，能力不用）
 │   ├── boot/                     启动入口 boot.h：boot_init / boot_init_rtos / boot_run（F2）
 │   ├── utils/                    无领域含义的基础件：math、crc、concurrency（spsc_queue、latest_value）
@@ -128,13 +128,13 @@ foray_mcu/
 │   ├── st/                       厂商：ST
 │   │   ├── dm_mc02/              DM-MC02（STM32H723，F2）
 │   │   │   ├── cubemx/           生成物（冻结；USER CODE 区只调 boot_*）
-│   │   │   ├── port/             hal 与 hal/os 的 C++ 实现、HAL 回调（OBJECT）
-│   │   │   ├── board/            board.hpp（物理资源句柄、能力常量）、overlay.ld（OBJECT）
+│   │   │   ├── port/             hal 接口与 hal/os 的 C++ 实现、HAL 回调（OBJECT）
+│   │   │   ├── board/            board.hpp（物理资源对象、能力常量）、peripherals.hpp（实现类）、overlay.ld（OBJECT）
 │   │   │   ├── board.cmake       板标识、CPU、烧录配置
 │   │   │   └── CMakeLists.txt    本板全部 target
 │   │   ├── <通用 STM32 外设实现>  阶段 G5：同厂商的板共用，每块板只给映射表
 │   │   └── <F407 C 板>/          阶段 B
-│   └── mock/                     hal 与 hal/os 的宿主替身（测试控制时间、注入输入、检查输出）
+│   └── mock/                     hal 替身类与 hal/os 的宿主替身（测试控制时间、注入输入、检查输出）
 ├── app/                          产品：RM 能力（按能力，不按兵种）
 │   ├── topics/                   全部 topic 的清单（消息类型 + 实例），集中一处；以后由描述文件生成
 │   ├── common/                   任务运行器（阶段 G3 移入框架）

@@ -1,5 +1,5 @@
 // 组合根：bringup_dm_mc02（框架验证）。
-// 构造驱动与能力对象、注入板级句柄与参数、定义任务表、实现启动入口 boot_*；不含行为。
+// 构造驱动与能力对象、注入板级外设对象与参数、定义任务表、实现启动入口 boot_*；不含行为。
 #include "actuator/power_outputs.hpp"
 #include "board.hpp"
 #include "boot/boot.h"
@@ -34,7 +34,7 @@ namespace
 // 可选能力的编译期检查（架构 §3.1"能力分级"）：BMI088 驱动只用 SPI 异步事务
 static_assert(!device::Bmi088::REQUIRES_SPI_ASYNC || board::SPI_ASYNC, "BMI088 驱动需要板支持 SPI 异步");
 
-// ---- 驱动：板级句柄在这里注入 ----
+// ---- 驱动：板级外设对象在这里注入 ----
 device::Bmi088 g_imu{board::SPI_IMU_ACCEL, board::SPI_IMU_GYRO};
 device::Bmi088Heater g_heater{board::PWM_IMU_HEATER, params::HEATER};
 device::Buzzer g_buzzer{board::PWM_BUZZER};

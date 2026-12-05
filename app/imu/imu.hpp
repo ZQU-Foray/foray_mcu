@@ -51,7 +51,7 @@ constexpr estimate::GyroBiasCalibration::Config power_on_calibration() noexcept
  *      角速度与积分），不改状态、不重取 yaw 零点——正在保持的云台和 PC 的世界系目标不会跳。加热器坏或没接
  *      24 V 时它停在等温度，不影响 READY；
  *   5. 限频发布 imu.attitude：四元数（云台系 → 世界系）、扣除零偏的角速度、采样时刻、状态。
- * 由 bringup::ImuCheck 改写。能力零 RTOS；驱动对象与引脚句柄由组合根注入。
+ * 由 bringup::ImuCheck 改写。能力零 RTOS；驱动对象与引脚由组合根注入。
  */
 class Imu final
 {

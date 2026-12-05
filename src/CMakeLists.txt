@@ -32,14 +32,13 @@ endfunction()
 # ==== 契约：hal、hal_os、boot ====
 
 # hal：硬件资源的 C++ 契约：每类外设一个命名空间（can、gpio、nvs、pwm、spi、uart、usb_cdc），
-# 自由函数以不透明句柄为第一个参数，由 platform 的 port 实现、宿主测试由 platform/mock 实现；
-# handle_access.hpp 只给 platform 读句柄里的编号；hal::init() 不带句柄。
+# 每个命名空间一个抽象接口类，由 platform 的 port 派生实现、宿主测试由 platform/mock 派生替身；
+# 驱动与能力拿接口的引用或指针。hal::init() 不带外设参数。
 # 时间参数用 hal_os 的 Microseconds；中断回调统一为 hal::Callback。
 framework_interface(hal
     hal/callback.hpp
     hal/can.hpp
     hal/gpio.hpp
-    hal/handle_access.hpp
     hal/init.hpp
     hal/nvs.hpp
     hal/pwm.hpp

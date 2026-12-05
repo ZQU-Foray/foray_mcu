@@ -309,13 +309,14 @@ jobs:
           python3 tool/ci/arch_check.py graph build/arm-debug-gimbal/graph/targets.dot --mode firmware
           python3 tool/ci/arch_check.py graph build/arm-debug-chassis/graph/targets.dot --mode firmware
 
-      - name: HAL 回调符号检查（规则 16）
+      - name: HAL 回调与接口类符号检查（规则 16、19）
         shell: bash
         run: |
           nm="$ARM_GCC_ROOT/bin/arm-none-eabi-nm"
           for dir in build/arm-*; do
             for elf in "$dir"/firmware_*.elf; do
               python3 tool/ci/arch_check.py callbacks "$elf" --nm "$nm" --port platform/st/dm_mc02/port
+              python3 tool/ci/arch_check.py interfaces "$elf" --nm "$nm"
             done
           done
 

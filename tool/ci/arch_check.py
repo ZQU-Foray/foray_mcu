@@ -6,6 +6,7 @@
     arch_check.py scan                                                 # 文本扫描（仓库根执行）
     arch_check.py atomics <构建目录> --nm <arm-none-eabi-nm>           # Cortex-M0+ 原子库调用
     arch_check.py callbacks <ELF> --nm <arm-none-eabi-nm> --port <目录>  # HAL 回调是否生效
+    arch_check.py interfaces <ELF> --nm <arm-none-eabi-nm>             # 接口类没有把堆与纯虚桩带进固件
 
 graph 检查（规则 1、2、5、6、15 与评审报告 §5.2）：
   - 每个 target 名都要符合命名白名单（新增一类 target 先改规则与本脚本）；
@@ -14,8 +15,8 @@ graph 检查（规则 1、2、5、6、15 与评审报告 §5.2）：
     测试到不了 port/board/生成区/assembly；只有固件可执行文件能链接 assembly；
   - 无环；port、board 与生成区必须是 OBJECT 库；必需的 target 都存在；
   - framework 模式（框架独立构建）：图里不得出现产品、板卡、RTOS 或测试，连未定义的同名库也不行。
-scan 检查（规则 1、3、4、7、8、9、10、12、13、15、16、17、19）：board.hpp 只给组合根与 port；
-  hal/handle_access.hpp 只给 platform；契约头不出现厂商与 RTOS 名；CMake 不用 file(GLOB) 与
+scan 检查（规则 1、3、4、7、8、9、10、12、13、15、16、17、19）：board.hpp 与 peripherals.hpp 只给组合根与 port；
+  hal 接口类没有虚析构，只在 platform 下派生；契约头不出现厂商与 RTOS 名；CMake 不用 file(GLOB) 与
   全局 include_directories()；app/ 与 src/ 不用 #if 做裁剪（头文件保护与 __cplusplus 除外）；
   一级目录白名单；不用原子读改写；框架代码不引用产品的路径或 target；topic 只在 app/topics 定义、
   每个 topic 只在一处取得发布句柄、清单头只 include 标准库与 topic 机制。
@@ -23,6 +24,8 @@ atomics 检查（规则 13）：framework-m0plus 构建出的静态库里没有 
   Cortex-M0+ 没有 LDREX/STREX，原子读改写只能编译成库调用；文本扫描查不到的写法（如对原子变量用 ++）在这里现形。
 callbacks 检查（规则 16）：port 源码里定义的每个 HAL_*Callback，在固件里都是强符号（覆盖了 HAL 的弱实现）；
   固件里没有被 C++ 改名的 HAL 回调（.cpp 没有 include 对应 HAL 头时，定义得到 C++ 链接，弱实现照旧生效）。
+interfaces 检查（规则 19）：固件里没有 operator delete 与 __cxa_pure_virtual。接口类写了虚析构时，
+  删除析构函数引用 operator delete，把堆带进固件；对象不是常量初始化时，基类构造会引用纯虚函数的桩。
 迁移源 legacy/ 不在扫描范围内（例外 X-12）。
 """
 
@@ -429,15 +432,22 @@ LINK_CRC_HEADER = re.compile(
     r'^\s*#\s*include\s*[<"]utils/crc/crc32\.hpp[>"]', re.MULTILINE
 )
 LINK_CRC_ALLOWED = re.compile(r"src/middleware/robolink/|src/utils/crc/|test/")
-# 规则 1：board.hpp 只给组合根与本板的 port；依赖图另外保证能力与框架看不到 board_*
+# 规则 1：board.hpp 与实现类的声明头 peripherals.hpp 只给组合根与本板的 port；
+# 依赖图另外保证能力与框架看不到 board_*
 BOARD_HEADER = re.compile(
-    r'^\s*#\s*include\s*[<"](?:[\w/]*/)?board\.hpp[>"]', re.MULTILINE
+    r'^\s*#\s*include\s*[<"](?:[\w/]*/)?(?P<header>board|peripherals)\.hpp[>"]', re.MULTILINE
 )
 BOARD_HEADER_ALLOWED = re.compile(r"config/assembly/|platform/\w+/\w+/(?:port|board)/")
-# 规则 19：读句柄编号的头只给 platform（port、mock、host_sim）；驱动、能力与测试只把句柄当不透明值传
-HANDLE_ACCESS_HEADER = re.compile(
-    r'^\s*#\s*include\s*"hal/handle_access\.hpp"', re.MULTILINE
+# 规则 19：硬件契约的接口类只有 protected 的非虚析构，派生它的类只在 platform/（port、mock、host_sim）
+HAL_INTERFACE_NAMESPACES = ("can", "gpio", "nvs", "pwm", "spi", "uart", "usb_cdc")
+VIRTUAL_DESTRUCTOR = re.compile(r"\bvirtual\s+~")
+HAL_DERIVATION = re.compile(
+    r"\b(?:class|struct)\s+(?P<name>\w+)(?:\s+final)?\s*:[^;{]*?\bhal::(?:"
+    + "|".join(HAL_INTERFACE_NAMESPACES)
+    + r")::\w+"
 )
+# 规则 19：固件里不该有的符号——operator delete 的各个重载（_ZdlPv…、_ZdaPv…）与纯虚函数的桩
+VIRTUAL_RUNTIME_SYMBOL = re.compile(r"^(?:_Zd[la]Pv\w*|__cxa_pure_virtual)$")
 # 规则 7：生成区的 #include "…" 只能指向生成区自己的头，或下面这些
 GENERATED_EXTERNAL_INCLUDES = {
     "boot/boot.h": "启动入口（规则 7）",
@@ -547,7 +557,7 @@ def check_scan() -> list[str]:
     errors += check_generated_includes()
     errors += check_rtos_includes()
     errors += check_board_includes()
-    errors += check_handle_access_includes()
+    errors += check_interfaces()
     errors += check_c_linkage()
     errors += check_params()
     errors += check_link_codec()
@@ -564,8 +574,8 @@ def check_scan() -> list[str]:
             if match:
                 errors.append(f"规则 15：框架文件 {path} 引用了产品：{match.group(0)}")
     print(
-        "文本扫描：规则 1（board.hpp）、3、4（params.hpp 的 include）、7（include）、8、9、10、11（链路 CRC）、12、13、15、"
-        "16（C 链接位置）、17、19（句柄编号）"
+        "文本扫描：规则 1（board.hpp、peripherals.hpp）、3、4（params.hpp 的 include）、7（include）、8、9、10、"
+        "11（链路 CRC）、12、13、15、16（C 链接位置）、17、19（接口类）"
     )
     return sorted(set(errors))
 
@@ -680,7 +690,7 @@ def check_link_codec() -> list[str]:
 
 
 def check_board_includes() -> list[str]:
-    """规则 1：只有组合根（config/assembly）与本板的 port、board 可以 include board.hpp。"""
+    """规则 1：只有组合根（config/assembly）与本板的 port、board 可以 include board.hpp 与 peripherals.hpp。"""
     errors = []
     for path in handwritten_sources("src", "app", "config", "platform", "test"):
         name = path.as_posix()
@@ -691,24 +701,30 @@ def check_board_includes() -> list[str]:
         if match:
             number = code.count("\n", 0, match.start()) + 1
             errors.append(
-                f"规则 1：{name}:{number} include 了 board.hpp：只有组合根与本板的 port 能看到板级句柄，"
-                "驱动与能力从 Config 拿句柄"
+                f"规则 1：{name}:{number} include 了 {match['header']}.hpp：只有组合根与本板的 port "
+                "能看到板级对象与实现类，驱动与能力在构造时或从 Config 拿 hal 接口"
             )
     return errors
 
 
-def check_handle_access_includes() -> list[str]:
-    """规则 19：只有 platform 下的实现可以 include hal/handle_access.hpp（读句柄里的编号）。"""
+def check_interfaces() -> list[str]:
+    """规则 19：src/hal 里没有虚析构；派生 hal 接口类的类只在 platform/（port、mock、host_sim）。"""
     errors = []
-    for path in handwritten_sources("src", "app", "config", "test"):
-        name = path.as_posix()
+    for path in handwritten_sources("src/hal"):
         code = strip_comments(path, path.read_text("utf-8"))
-        match = HANDLE_ACCESS_HEADER.search(code)
-        if match:
+        for match in VIRTUAL_DESTRUCTOR.finditer(code):
             number = code.count("\n", 0, match.start()) + 1
             errors.append(
-                f"规则 19：{name}:{number} include 了 hal/handle_access.hpp：只有 platform 能读句柄的编号，"
-                "驱动、能力与测试只把句柄当不透明值传"
+                f"规则 19：{path.as_posix()}:{number} 有虚析构：接口类只用 protected 的非虚析构，"
+                "虚析构会把 operator delete 与堆链接进固件"
+            )
+    for path in handwritten_sources("src", "app", "config", "test"):
+        code = strip_comments(path, path.read_text("utf-8"))
+        for match in HAL_DERIVATION.finditer(code):
+            number = code.count("\n", 0, match.start()) + 1
+            errors.append(
+                f"规则 19：{path.as_posix()}:{number} 的 {match['name']} 派生了 hal 接口类：外设实现只在 platform/"
+                "（port、mock、host_sim），要在别处包装外设先登记例外"
             )
     return errors
 
@@ -851,6 +867,23 @@ def check_callbacks(elf: Path, nm: str, ports: list[Path]) -> list[str]:
     return errors
 
 
+def check_virtual_runtime(elf: Path, nm: str) -> list[str]:
+    """规则 19：固件里没有 operator delete 与 __cxa_pure_virtual。"""
+    result = subprocess.run(
+        [nm, str(elf)], check=True, stdout=subprocess.PIPE, text=True, encoding="utf-8"
+    )
+    found = set()
+    for line in result.stdout.splitlines():
+        match = NM_LINE.match(line.strip())
+        if match and VIRTUAL_RUNTIME_SYMBOL.match(match["name"]):
+            found.add(match["name"])
+    print(f"接口类符号检查（{elf}）")
+    return [
+        f"规则 19：固件里有 {name}：接口类写了虚析构，或外设对象不是常量初始化（{elf}）"
+        for name in sorted(found)
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -875,6 +908,11 @@ def main() -> int:
         required=True,
         help="port 源码目录，可重复",
     )
+    interfaces = commands.add_parser(
+        "interfaces", help="检查固件里没有 operator delete 与 __cxa_pure_virtual"
+    )
+    interfaces.add_argument("elf", type=Path)
+    interfaces.add_argument("--nm", required=True, help="arm-none-eabi-nm 的路径")
     args = parser.parse_args()
 
     if args.command == "graph":
@@ -883,6 +921,8 @@ def main() -> int:
         errors = check_atomics(args.build, args.nm)
     elif args.command == "callbacks":
         errors = check_callbacks(args.elf, args.nm, args.port)
+    elif args.command == "interfaces":
+        errors = check_virtual_runtime(args.elf, args.nm)
     else:
         errors = check_scan()
     for error in errors:

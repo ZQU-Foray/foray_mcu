@@ -3,7 +3,7 @@
 在宿主机上编译被测代码，用 ctest 运行，不需要开发板。由根工程在宿主构建中引入（`host-tests` preset）。
 
 - 单元测试直接链接被测 target：框架的 `lib_*`、`driver_*`、`middleware_*`，能力的 `app_*`（能力零 RTOS，`app/` 也加入宿主构建，任务运行器 `app_common` 除外），以及 `platform_mock`；
-- 外设与时间都经 `platform_mock` 的替身：测试用 `mock_hal.hpp`（`mock::can::inject`、`mock::spi::set_responder`、`mock::gpio::trigger_interrupt` 等）注入输入、检查输出，用 `mock_os.hpp` 控制时间（Decision-20261101-01）。迁移期的 C ABI 桩已删除。被测代码的头文件随链接的 target 而来（`"driver/bmi088/bmi088.hpp"`、`"bringup/monitor.hpp"`）。
+- 外设与时间都经 `platform_mock` 的替身：测试建 `mock_hal.hpp` 里的替身对象（`mock::can::Bus`、`mock::spi::Device`、`mock::gpio::Pin` 等）注入被测代码，经替身的成员函数（`bus.inject(…)`、`device.set_responder(…)`、`pin.trigger_interrupt()`）注入输入、检查输出；新建的替身就是初始状态，测试之间不共享。用 `mock_os.hpp` 控制时间（Decision-20261101-01、Decision-20261204-04）。迁移期的 C ABI 桩已删除。被测代码的头文件随链接的 target 而来（`"driver/bmi088/bmi088.hpp"`、`"bringup/monitor.hpp"`）。
 - 旧 app 的底盘集成测试已随旧 app 归档到 tag `archive/pre-rebuild`（Decision-20261031-13，例外 X-10 关闭）。
 
 ## 运行

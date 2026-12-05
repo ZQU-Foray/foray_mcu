@@ -12,9 +12,10 @@
 
 #include <cstdint>
 
-// DM-MC02（STM32H723）的物理资源：hal 契约的句柄、各类外设的个数与能力常量。
-// 只给组合根（config/assembly）与本板的 port 用：驱动与能力只认 Config 里传进来的句柄，不知道这些名字（规则 1）。
-// 句柄的编号是 port 里外设表的下标，port 用 static_assert 核对表长与这里的个数。
+// DM-MC02（STM32H723）的物理资源：hal 接口的实现对象、各类外设的个数与能力常量。
+// 只给组合根（config/assembly）与本板的 port 用：驱动与能力只认构造时或 Config 里传进来的 hal 接口，
+// 不知道这些名字（规则 1）。对象只存 port 外设表的下标（实现类见 peripherals.hpp），constexpr 构造，
+// 常量初始化、没有全局构造；port 用 static_assert 核对表长与这里的个数。
 
 namespace board
 {

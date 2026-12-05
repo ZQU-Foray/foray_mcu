@@ -23,7 +23,7 @@ namespace bringup
  * - 任务（按 bringup.imu_event 触发，带 1 ms 左右的超时让驱动的初始化按时间推进）：step() 把事件交给驱动，
  *   收割样本，换算到机体坐标系，喂给 VQF，限频发布 bringup.imu；加热器按温度样本恒温。
  *
- * 能力零 RTOS；驱动对象与引脚句柄由组合根注入。
+ * 能力零 RTOS；驱动对象与引脚由组合根注入。
  */
 class ImuCheck final
 {

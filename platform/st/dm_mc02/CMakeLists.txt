@@ -3,7 +3,7 @@
 #   rtos_<板>          FreeRTOS 与 CMSIS-RTOS2 适配                            OBJECT
 #   usb_<板>           ST USB Device 库（CDC）                                  OBJECT
 #   port_<板>          hal 与 hal/os 契约的 C++ 实现、HAL 回调、USB 生成区接缝   OBJECT
-#   board_<板>         board.hpp（句柄与能力常量）与链接脚本                       OBJECT
+#   board_<板>         board.hpp（外设对象与能力常量）与链接脚本                   OBJECT
 #   os_freertos_<板>   RTOS 头文件，只给 app_tasks、app_common 与 assembly       INTERFACE
 #
 # port 与 board 必须是 OBJECT 库（覆盖 HAL 弱符号的回调在静态库里会被静默丢弃）。
@@ -188,7 +188,7 @@ add_library(port_${BOARD_ID} OBJECT
     port/usb_cdc.cpp
     port/UsbCdc.h)
 enable_strict_warnings(port_${BOARD_ID})
-# board：board.hpp（句柄编号、外设个数），port 用它核对自己的外设表；utils_concurrency：接收队列。
+# board：board.hpp（外设对象、外设个数）与 peripherals.hpp（实现类），port 用它核对自己的外设表；utils_concurrency：接收队列。
 target_link_libraries(port_${BOARD_ID} PRIVATE hal hal_os utils_concurrency board_${BOARD_ID})
 link_object_library(port_${BOARD_ID}
     mx_generated_${BOARD_ID}
@@ -198,7 +198,7 @@ link_object_library(port_${BOARD_ID}
 # USB 设备句柄等也放进 DMA 可达内存（随 X-03）后再删除。
 target_link_options(port_${BOARD_ID} INTERFACE "-Wl,--wrap=HAL_PCD_EP_Transmit")
 
-# ---- board：板级内容——board.hpp（物理资源句柄、外设个数与能力常量）、生成的链接脚本
+# ---- board：板级内容——board.hpp（物理资源对象、外设个数与能力常量）、peripherals.hpp（实现类的声明）、生成的链接脚本
 #      （冻结）与自定义段的 overlay ----
 # board.hpp 只给组合根与本板的 port：include 路径只开到 board/，看不到 port/（规则 1）。
 set(linker_script "${cubemx_dir}/STM32H723xG_flash.ld")

@@ -10,7 +10,7 @@
 2026-12-04 负责人完成方向对齐（Decision-20261204-02）：
 - 框架（`src/`、`platform/`、`cmake/`）定位为通用电控中间件。
 - 先做阶段 G（框架优化），车到后上车优先。阶段 G 包括：
-  - 硬件契约改回自由函数 + 不透明句柄；
+  - 硬件契约改为抽象接口类 + 平台实现类 + 对象注入（G2 先改为自由函数 + 不透明句柄，G2b 由 Decision-20261204-04 改为虚接口）；
   - OS 抽象与调度器进框架；
   - 参数与录制服务；
   - 按厂商的板级适配。
@@ -24,7 +24,7 @@
 
 - 注释、文档、提交信息一律使用 **简体中文**；文件编码 **UTF-8（无 BOM）**。
 - 代码与配置文件（头文件、源文件、CMake、脚本、CI 配置等）的注释不写决策号（`Decision-YYYYMMDD-NN`）：注释只说明代码本身，来由记在 decision.md、plan、`docs/` 与提交信息里；文档照常引用决策号（负责人 2026-11-03，Decision-20261103-06）。
-- 主语言 **C++17**（`-fno-rtti -fno-exceptions -fno-threadsafe-statics`，无堆分配，热路径不用虚函数）。C 只用于外部强制的接缝：CubeMX 生成区调用的启动入口 `boot_*`（`extern "C"` 声明，实现写在 C++ 里）、覆盖 HAL 弱符号的回调、生成区里的中断入口，以及 USB 生成桩调用的板级接口 `UsbCdcPort_*` 与例外 X-02 的 `--wrap`（架构 v2 §9.3；`extern "C"` 的位置由 `arch_check.py scan` 检查）。覆盖 HAL 回调的 `.cpp` 必须 include 对应 HAL 头，否则回调会被 C++ 改名而静默失效（评审报告 §5.11）。
+- 主语言 **C++17**（`-fno-rtti -fno-exceptions -fno-threadsafe-statics`，无堆分配，热路径不用虚函数；唯一的例外是硬件契约的接口类，架构 v2 §3.1）。C 只用于外部强制的接缝：CubeMX 生成区调用的启动入口 `boot_*`（`extern "C"` 声明，实现写在 C++ 里）、覆盖 HAL 弱符号的回调、生成区里的中断入口，以及 USB 生成桩调用的板级接口 `UsbCdcPort_*` 与例外 X-02 的 `--wrap`（架构 v2 §9.3；`extern "C"` 的位置由 `arch_check.py scan` 检查）。覆盖 HAL 回调的 `.cpp` 必须 include 对应 HAL 头，否则回调会被 C++ 改名而静默失效（评审报告 §5.11）。
 - 命名按 ROS 2 C++ 风格，格式按组织规则（4 空格、LF、UTF-8、文件末尾换行），分别由根目录 `.clang-tidy` 与 `.clang-format` 执行；clang-format/clang-tidy 统一用 18（评审报告 §5.12、Decision-20261025-04）。格式化与改名必须单独提交，并登记到 `.git-blame-ignore-revs`。
 - `.clang-tidy` 查不出的命名约定（Decision-20261026-05）：标识符里"数值+单位"和序号单独成段（`ACCEL_ODR_100_HZ`、`POWER_24V_0`、`CHANNEL_1`），名字里固有的数字不拆（型号 `BMI088`、`GM6020_CURRENT`，术语 `crc8`，标号 `WHEEL_M1`）。C ABI 的"模块_函数"、`os*`、`HAL_*` 回调不按 C++ 规则改名。
 - 不提交编译产物（`build/`、`*.elf`、`*.hex`、`*.bin`、`*.map`）、IDE 配置、临时文件与日志。
@@ -35,7 +35,7 @@
 - `platform/**/cubemx/**`、`*.ioc`、`.mxproject`、startup 文件与链接脚本属于 **CubeMX 生成区**：只能通过重新生成修改，**禁止手工编辑**；唯一的例外是 USER CODE 区里对 `boot_*` 的调用（改动行登记在 decision.md，Decision-20261027-01；现行的改动行见 Decision-20261031-11）；自定义段用 `platform/.../board/overlay.ld` 以第二个 `-T` 追加（Q9），不改生成 `.ld`；生成前后必须可复现（CI regenerate-diff 或生成清单校验）。
 - `legacy/` 是迁移源的原样副本：只允许按 plan.md 的阶段做机械操作（搬出、改名、格式化），**禁止在 `legacy/` 里开发新功能或修 bug**；新代码从 P1 起按目标结构编写。
 - **链路协议只在一处编解码**：上下位机链路用 RoboLink v0.2（`foray_interfaces` 的 `protocol/robolink.md`）。组帧、链路 CRC 与消息编解码只在 `src/middleware/robolink`，由 `tool/robolink/make_golden.py` 独立生成的标准帧逐字节核对，改协议先改生成器；其他代码不得自己组帧（规则 11，Decision-20261103-01，取代"只用生成的 `lower_link.hpp`"）。
-- 禁止引入反向/跨层依赖：`app → platform 实现`、`src → platform/app/config`、任何层 → 厂商 HAL/RTOS 头。**例外**：`src/hal` 契约头本身不得出现 HAL/RTOS 类型；`platform` 实现 `src/hal` 时可以使用厂商头。硬件契约是命名空间 + 自由函数 + 不透明句柄（`hal::can::send(bus, frame)`，Decision-20261204-03），只有 `platform` 能 include `hal/handle_access.hpp` 读句柄里的编号（规则 19）；板级句柄在 `platform/<厂商>/<板>/board/board.hpp`（如 `platform/st/dm_mc02`，Decision-20261101-04），只有组合根与本板的 port 能 include 它；驱动在构造时接收句柄。规则以评审报告 §5 与 [docs/ai/architecture.md](docs/ai/architecture.md) 为准；后者是分层判据、依赖规则表与例外登记表的人读入口（v1，Decision-20261026-02）。
+- 禁止引入反向/跨层依赖：`app → platform 实现`、`src → platform/app/config`、任何层 → 厂商 HAL/RTOS 头。**例外**：`src/hal` 契约头本身不得出现 HAL/RTOS 类型；`platform` 实现 `src/hal` 时可以使用厂商头。硬件契约是每类外设一个抽象接口类（`hal::can::Bus`，调用写成 `bus.send(frame)`，Decision-20261204-04）：接口类只有 `protected` 的非虚析构，只有 `platform`（port、mock、host_sim）派生它（规则 19）；板级的外设对象在 `platform/<厂商>/<板>/board/board.hpp`，实现类的声明在同目录的 `peripherals.hpp`（如 `platform/st/dm_mc02`，Decision-20261101-04），只有组合根与本板的 port 能 include 它们；驱动在构造时拿接口的引用，能力的 `Config` 里存指针。规则以评审报告 §5 与 [docs/ai/architecture.md](docs/ai/architecture.md) 为准；后者是分层判据、依赖规则表与例外登记表的人读入口（v1，Decision-20261026-02）。
 - 禁止 `file(GLOB)` 收集业务源码；禁止全局 `include_directories()`；禁止把仓库根加入 include 路径。
 - CMake 文件按层组织：一层的全部 target 写在该层的一个 `CMakeLists.txt` 里（根、`src/`、`app/`、`config/`、每块板、`platform/mock`、`test/host`），不在子目录里各放一个；需要拆分时先在 [decision.md](decision.md) 登记（Decision-20261026-07）。
 - 禁止在 `app/` 与 `src/` 代码中用 `#if` 兵种/能力宏做裁剪（能力用 target/装配表达；`#if` 只允许出现在生成头与 platform 适配层）。

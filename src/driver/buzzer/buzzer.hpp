@@ -9,7 +9,7 @@ namespace device
 
 /**
  * @brief 无源蜂鸣器：用一路 PWM 按频率与音量发声。
- * @note 句柄由组合根在构造时注入（如 board::PWM_BUZZER）；在任务里调用，不阻塞。
+ * @note PWM 通道由组合根在构造时注入（如 board::PWM_BUZZER）；在任务里调用，不阻塞。
  */
 class Buzzer final
 {
