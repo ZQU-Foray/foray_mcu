@@ -61,6 +61,31 @@ elseif(CMAKE_CROSSCOMPILING)
         message(FATAL_ERROR "${profile_file} 中的 PROFILE_ID（${PROFILE_ID}）必须与目录名 ${PROFILE} 一致")
     endif()
 
+    # ---- OS：profile 里选（不写时用 freertos），板卡在 board.cmake 的 BOARD_OS 里声明支持哪几种 ----
+    if(NOT OS)
+        set(OS freertos)
+    endif()
+
+    # ---- BASE：组合根与参数复用被继承的 profile（只能一层） ----
+    if(BASE)
+        set(base_profile_file "${PROJECT_SOURCE_DIR}/config/profiles/${BASE}/profile.cmake")
+        if(NOT EXISTS "${base_profile_file}")
+            message(FATAL_ERROR "profile ${PROFILE} 的 BASE 指向不存在的 profile：${BASE}")
+        endif()
+        if(BASE STREQUAL PROFILE_ID)
+            message(FATAL_ERROR "profile ${PROFILE} 的 BASE 不能指向自己")
+        endif()
+        # 被继承的 profile 自己不能再有 BASE：单独 include 一遍（在自己的作用域里）看它有没有设
+        function(check_profile_has_no_base file)
+            unset(BASE)
+            include("${file}")
+            if(BASE)
+                message(FATAL_ERROR "profile ${PROFILE} 的 BASE（${BASE}）自己也有 BASE：profile 只能继承一层")
+            endif()
+        endfunction()
+        check_profile_has_no_base("${base_profile_file}")
+    endif()
+
     set(board_root "${PROJECT_SOURCE_DIR}/platform/${BOARD}")
     if(NOT EXISTS "${board_root}/board.cmake")
         message(FATAL_ERROR "profile ${PROFILE} 指定的板卡 ${BOARD} 不存在（缺少 ${board_root}/board.cmake）")
@@ -69,7 +94,10 @@ elseif(CMAKE_CROSSCOMPILING)
     if(NOT BOARD_CPU STREQUAL TOOLCHAIN_CPU)
         message(FATAL_ERROR "板卡 ${BOARD} 需要 ${BOARD_CPU} 工具链，当前工具链是 ${TOOLCHAIN_CPU}")
     endif()
-    message(STATUS "profile=${PROFILE} board=${BOARD}（${BOARD_ID}） cpu=${BOARD_CPU}")
+    if(NOT OS IN_LIST BOARD_OS)
+        message(FATAL_ERROR "profile ${PROFILE} 选的 OS（${OS}）板卡 ${BOARD} 不支持（支持：${BOARD_OS}）")
+    endif()
+    message(STATUS "profile=${PROFILE} board=${BOARD}（${BOARD_ID}） cpu=${BOARD_CPU} os=${OS}")
 
     # ---- 各层 ----
     add_subdirectory(src)

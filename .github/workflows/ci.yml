@@ -302,12 +302,23 @@ jobs:
           cmake --preset arm-release -B build/arm-release-chassis -DPROFILE=infantry_chassis_dm_mc02
           cmake --build build/arm-release-chassis
 
+      # bringup 的裸机版：组合根与任务表与 bringup 相同，OS 实现换成 platform/os/baremetal
+      - name: 构建固件（bringup_baremetal_dm_mc02）
+        shell: bash
+        run: |
+          cmake --preset arm-debug -B build/arm-debug-baremetal -DPROFILE=bringup_baremetal_dm_mc02 \
+            --graphviz=build/arm-debug-baremetal/graph/targets.dot
+          cmake --build build/arm-debug-baremetal
+          cmake --preset arm-release -B build/arm-release-baremetal -DPROFILE=bringup_baremetal_dm_mc02
+          cmake --build build/arm-release-baremetal
+
       - name: 依赖图检查（固件）
         shell: bash
         run: |
           python3 tool/ci/arch_check.py graph build/arm-debug/graph/targets.dot --mode firmware
           python3 tool/ci/arch_check.py graph build/arm-debug-gimbal/graph/targets.dot --mode firmware
           python3 tool/ci/arch_check.py graph build/arm-debug-chassis/graph/targets.dot --mode firmware
+          python3 tool/ci/arch_check.py graph build/arm-debug-baremetal/graph/targets.dot --mode firmware
 
       - name: HAL 回调与接口类符号检查（规则 16、19）
         shell: bash
