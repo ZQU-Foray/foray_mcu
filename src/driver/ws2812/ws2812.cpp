@@ -47,11 +47,11 @@ void Ws2812::process() noexcept
     }
 
     build_frame();
-    hal::spi::Result result = hal::spi::start_transmit(spi_, frame_.data(), frame_.size(), nullptr, nullptr);
+    hal::spi::Result result = spi_.start_transmit(frame_.data(), frame_.size(), nullptr, nullptr);
     if (result == hal::spi::Result::UNSUPPORTED)
     {
         // 板不支持 SPI 异步（可选能力）：退回阻塞发送
-        result = hal::spi::transmit(spi_, frame_.data(), frame_.size(), BLOCKING_TIMEOUT_US);
+        result = spi_.transmit(frame_.data(), frame_.size(), BLOCKING_TIMEOUT_US);
     }
     handle_start_result(result);
 }
@@ -81,7 +81,7 @@ void Ws2812::build_frame() noexcept
 
 void Ws2812::handle_completed_transfer() noexcept
 {
-    switch (hal::spi::async_result(spi_))
+    switch (spi_.async_result())
     {
     case hal::spi::Result::BUSY:
     case hal::spi::Result::STARTED:

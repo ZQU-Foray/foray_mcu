@@ -161,11 +161,12 @@ void test_usb_report(HeartbeatPublisher &heartbeat, ImuPublisher &imu)
 
 void test_indicator(HeartbeatPublisher &heartbeat, ImuPublisher &imu)
 {
-    mock::spi::reset();
-    mock::spi::set_capabilities(2U, true, true, false);
+    mock::spi::Bus bus;
+    mock::spi::Device spi{bus};
+    spi.set_capabilities(true, true, false);
     mock::pwm::Channel pwm;
     device::Buzzer buzzer{pwm};
-    device::Ws2812 led{hal::spi::Device{2U}};
+    device::Ws2812 led{spi};
     bringup::Indicator indicator;
     // 100 ms 没有新数据算停。test_usb_report 先发布过心跳与 IMU：订阅者第一次 step() 会把它们当作新数据
     assert(indicator.init(bringup::Indicator::Config{&buzzer, &led, {100000U, 255U, true}}));
@@ -194,7 +195,7 @@ void test_indicator(HeartbeatPublisher &heartbeat, ImuPublisher &imu)
     indicator.step(1100000U); // 都停了
     assert(indicator.status() == bringup::Indicator::Status::STOPPED);
     assert(led.get_color() == device::ws2812_color::RED);
-    assert(mock::spi::transaction_count(2U) > 0U); // 灯确实在刷新
+    assert(spi.transaction_count() > 0U); // 灯确实在刷新
 }
 
 } // namespace

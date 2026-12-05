@@ -1,12 +1,11 @@
 // hal::spi 在 DM-MC02 上的实现，由迁移期的 spi.c 改写，DMA 与出错恢复的逻辑不变。
-// 设备表的下标就是 board.hpp 里句柄的编号；同一条总线上的设备共用一份总线状态（busy 标志与异步事务）。
+// 设备表的下标就是 board.hpp 里对象的编号（port::spi::Device）；同一条总线上的设备共用一份总线状态（busy 标志与异步事务）。
 // 覆盖 HAL 弱符号 HAL_SPI_TxCpltCallback、HAL_SPI_TxRxCpltCallback、HAL_SPI_ErrorCallback：spi.h 带进 HAL 头，
 // 定义因此是 C 链接（规则 16）。
 //
 // 异步事务（DMA）：发送数据先拷进 DMA 缓冲区（D-cache 按缓存行清理），调用方的缓冲区返回前就能复用；
 // 全双工要等 SPI 传输结束（TxRxCplt）与 TX DMA 结束两件事都发生才算完成，再把接收缓冲区作废缓存后拷给调用方。
 #include "hal/spi.hpp"
-#include "hal/handle_access.hpp"
 
 #include "board.hpp"
 #include "hal/os/critical_section.hpp"
@@ -509,65 +508,57 @@ bool port::init_spi() noexcept
     return true;
 }
 
-namespace hal::spi
+namespace port::spi
 {
 
-bool is_ready(Device device) noexcept
+bool Device::is_ready() const noexcept
 {
-    const std::uint8_t index = HandleAccess::index(device);
-    if (!g_initialized || index >= DEVICES.size())
+    if (!g_initialized || index_ >= DEVICES.size())
     {
         return false;
     }
-    const BusEntry &bus = g_buses[DEVICES[index].bus];
+    const BusEntry &bus = g_buses[DEVICES[index_].bus];
     return !bus.busy && HAL_SPI_GetState(bus.handle) == HAL_SPI_STATE_READY && dma_ready(bus);
 }
 
-Result transmit(Device device, const std::uint8_t *data, std::size_t length, os::Microseconds timeout) noexcept
+Result Device::transmit(const std::uint8_t *data, std::size_t length, hal::os::Microseconds timeout) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(device);
-    return blocking(index, data, nullptr, length, timeout, false);
+    return blocking(index_, data, nullptr, length, timeout, false);
 }
 
-Result transfer(Device device,
-                const std::uint8_t *transmit_data,
-                std::uint8_t *receive_data,
-                std::size_t length,
-                os::Microseconds timeout) noexcept
+Result Device::transfer(const std::uint8_t *transmit_data,
+                        std::uint8_t *receive_data,
+                        std::size_t length,
+                        hal::os::Microseconds timeout) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(device);
-    return blocking(index, transmit_data, receive_data, length, timeout, true);
+    return blocking(index_, transmit_data, receive_data, length, timeout, true);
 }
 
 Result
-start_transmit(Device device, const std::uint8_t *data, std::size_t length, Callback callback, void *context) noexcept
+Device::start_transmit(const std::uint8_t *data, std::size_t length, hal::Callback callback, void *context) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(device);
     const Result checked = check_async_arguments(data, nullptr, length, false);
     return checked != Result::COMPLETED
                ? checked
-               : start_async(index, data, nullptr, static_cast<std::uint32_t>(length), false, callback, context);
+               : start_async(index_, data, nullptr, static_cast<std::uint32_t>(length), false, callback, context);
 }
 
-Result start_transfer(Device device,
-                      const std::uint8_t *transmit_data,
-                      std::uint8_t *receive_data,
-                      std::size_t length,
-                      Callback callback,
-                      void *context) noexcept
+Result Device::start_transfer(const std::uint8_t *transmit_data,
+                              std::uint8_t *receive_data,
+                              std::size_t length,
+                              hal::Callback callback,
+                              void *context) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(device);
     const Result checked = check_async_arguments(transmit_data, receive_data, length, true);
     return checked != Result::COMPLETED
                ? checked
                : start_async(
-                     index, transmit_data, receive_data, static_cast<std::uint32_t>(length), true, callback, context);
+                     index_, transmit_data, receive_data, static_cast<std::uint32_t>(length), true, callback, context);
 }
 
-Result async_result(Device device) noexcept
+Result Device::async_result() const noexcept
 {
-    const std::uint8_t index = HandleAccess::index(device);
-    if (index >= DEVICES.size())
+    if (index_ >= DEVICES.size())
     {
         return Result::INVALID_ARGUMENT;
     }
@@ -575,10 +566,10 @@ Result async_result(Device device) noexcept
     {
         return Result::NOT_READY;
     }
-    return g_results[index].load(std::memory_order_acquire);
+    return g_results[index_].load(std::memory_order_acquire);
 }
 
-} // namespace hal::spi
+} // namespace port::spi
 
 void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *handle)
 {

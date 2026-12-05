@@ -45,7 +45,7 @@ void Bmi088Temperature::harvest() noexcept
         return;
     }
 
-    switch (hal::spi::async_result(spi_))
+    switch (spi_.async_result())
     {
     case hal::spi::Result::BUSY:
     case hal::spi::Result::STARTED:
@@ -80,12 +80,11 @@ bool Bmi088Temperature::try_start() noexcept
 
     transmit_buffer_.fill(0U);
     transmit_buffer_[0] = static_cast<std::uint8_t>(READ_FLAG | DATA_REGISTER);
-    const hal::spi::Result result = hal::spi::start_transfer(spi_,
-                                                             transmit_buffer_.data(),
-                                                             receive_buffer_.data(),
-                                                             transmit_buffer_.size(),
-                                                             Bmi088Transfer::complete,
-                                                             &completion_);
+    const hal::spi::Result result = spi_.start_transfer(transmit_buffer_.data(),
+                                                        receive_buffer_.data(),
+                                                        transmit_buffer_.size(),
+                                                        Bmi088Transfer::complete,
+                                                        &completion_);
     switch (result)
     {
     case hal::spi::Result::STARTED:

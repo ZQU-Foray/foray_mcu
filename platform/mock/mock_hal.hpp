@@ -226,46 +226,123 @@ class Channel final : public hal::pwm::Channel
 namespace mock::spi
 {
 
-inline constexpr std::uint8_t DEVICE_COUNT{8U};
+class Device;
 
 /**
  * 设备应答：替身在事务完成时调用它，由测试扮演设备——读 transmit、写 receive（各 length 字节）。
- * 阻塞事务在 transmit()/transfer() 里调用；异步事务在 complete() 里、回调之前调用。只发送的事务 receive 为空。
+ * 阻塞事务在 transmit()/transfer() 里调用；异步事务在 Bus::complete() 里、回调之前调用。只发送的事务 receive 为空。
  */
-using Responder = void (*)(
-    void *context, std::uint8_t device, const std::uint8_t *transmit, std::uint8_t *receive, std::size_t length);
+using Responder = void (*)(void *context, const std::uint8_t *transmit, std::uint8_t *receive, std::size_t length);
 
 /**
- * 全部设备恢复为：已初始化、支持异步与全双工、各占一条总线（总线号 = 设备号）、没有应答函数（接收全 0）、
- * async_result() 为 NOT_READY、没有进行中的事务；关闭立即完成模式。
+ * 一条替身 SPI 总线：总线上同时只能有一个异步事务，进行中时总线上的设备都得到 BUSY。
+ * 设备在构造时挂到总线上；总线与它上面的设备共用一把锁。新建时没有进行中的事务、关闭立即完成模式。
  */
-void reset() noexcept;
+class Bus final
+{
+  public:
+    Bus() noexcept = default;
+    Bus(const Bus &) = delete;
+    Bus &operator=(const Bus &) = delete;
 
-/** 把设备放到某条总线上：同一条总线上同时只能有一个事务，其余设备得到 BUSY。 */
-void set_bus(std::uint8_t device, std::uint8_t bus) noexcept;
+    /** 立即完成模式：异步事务在 start_* 返回之前就完成并调用回调（模拟 DMA 完成中断抢在调用方之前）。 */
+    void set_complete_immediately(bool enabled) noexcept;
 
-/** 设置能力：未初始化时返回 NOT_READY；不支持异步或全双工的操作返回 UNSUPPORTED。 */
-void set_capabilities(std::uint8_t device, bool ready, bool async, bool transfer) noexcept;
+    /** 有没有进行中的异步事务。 */
+    [[nodiscard]] bool busy() const noexcept;
 
-void set_responder(std::uint8_t device, Responder responder, void *context) noexcept;
+    /** 进行中的异步事务所属的设备；没有时为 nullptr。 */
+    [[nodiscard]] const Device *active_device() const noexcept;
 
-/** 立即完成模式：异步事务在 start_* 返回之前就完成并调用回调（模拟 DMA 完成中断抢在调用方之前）。 */
-void set_complete_immediately(bool enabled) noexcept;
+    /**
+     * 结束进行中的异步事务：成功时调用应答函数、把数据拷进调用方的接收缓冲区，async_result() 变为 COMPLETED；
+     * error 为 true 时不调用应答函数，结果为 ERROR。然后在调用线程里调用登记的回调（不持锁）。
+     * 没有进行中的事务时返回 false。
+     */
+    bool complete(bool error = false) noexcept;
 
-/** 总线上有没有进行中的异步事务；有时把设备号写进 device（可以为空）。 */
-bool busy(std::uint8_t bus, std::uint8_t *device = nullptr) noexcept;
+  private:
+    friend class Device;
+
+    struct Pending
+    {
+        Device *device{nullptr}; // 为空：没有进行中的事务
+        std::array<std::uint8_t, hal::spi::MAX_ASYNC_LENGTH> transmit{};
+        std::uint8_t *receive{nullptr};
+        std::size_t length{0U};
+        hal::Callback callback{nullptr};
+        void *context{nullptr};
+    };
+
+    mutable std::mutex mutex_;
+    Pending pending_{};
+    bool complete_immediately_{false};
+};
 
 /**
- * 结束总线上进行中的异步事务：成功时调用应答函数、把数据拷进调用方的接收缓冲区，async_result() 变为 COMPLETED；
- * error 为 true 时不调用应答函数，结果为 ERROR。然后在调用线程里调用登记的回调。没有进行中的事务时返回 false。
+ * hal::spi::Device 的替身对象，挂在一条替身总线上（总线要比设备活得久）。新建时：已初始化、支持异步与全双工、
+ * 没有应答函数（接收全 0）、async_result() 为 NOT_READY。参数检查与结果优先级与 DM-MC02 的 port 一致：
+ * 参数 → 初始化 → 总线占用 → 能力。全部函数线程安全。
  */
-bool complete(std::uint8_t bus, bool error = false) noexcept;
+class Device final : public hal::spi::Device
+{
+  public:
+    explicit Device(Bus &bus) noexcept : bus_{bus} {}
 
-/** 设备开始过的事务数（阻塞与异步，不含被拒绝的）。 */
-[[nodiscard]] std::uint32_t transaction_count(std::uint8_t device) noexcept;
+    [[nodiscard]] bool is_ready() const noexcept override;
+    [[nodiscard]] hal::spi::Result
+    transmit(const std::uint8_t *data, std::size_t length, hal::os::Microseconds timeout) noexcept override;
+    [[nodiscard]] hal::spi::Result transfer(const std::uint8_t *transmit_data,
+                                            std::uint8_t *receive_data,
+                                            std::size_t length,
+                                            hal::os::Microseconds timeout) noexcept override;
+    [[nodiscard]] hal::spi::Result start_transmit(const std::uint8_t *data,
+                                                  std::size_t length,
+                                                  hal::Callback callback,
+                                                  void *context) noexcept override;
+    [[nodiscard]] hal::spi::Result start_transfer(const std::uint8_t *transmit_data,
+                                                  std::uint8_t *receive_data,
+                                                  std::size_t length,
+                                                  hal::Callback callback,
+                                                  void *context) noexcept override;
+    [[nodiscard]] hal::spi::Result async_result() const noexcept override;
 
-/** 设备最后一次事务发出的字节（最多 hal::spi::MAX_ASYNC_LENGTH 个）；返回字节数。 */
-std::size_t last_transmit(std::uint8_t device, std::uint8_t *data, std::size_t capacity) noexcept;
+    /** 设置能力：未初始化时返回 NOT_READY；不支持异步或全双工的操作返回 UNSUPPORTED。 */
+    void set_capabilities(bool ready, bool async, bool transfer) noexcept;
+
+    void set_responder(Responder responder, void *context) noexcept;
+
+    /** 开始过的事务数（阻塞与异步，不含被拒绝的）。 */
+    [[nodiscard]] std::uint32_t transaction_count() const noexcept;
+
+    /** 最后一次事务发出的字节（最多 hal::spi::MAX_ASYNC_LENGTH 个）；返回字节数。 */
+    std::size_t last_transmit(std::uint8_t *data, std::size_t capacity) const noexcept;
+
+  private:
+    friend class Bus;
+
+    [[nodiscard]] hal::spi::Result admit(bool async, bool transfer) const noexcept;
+    void record_transmit(const std::uint8_t *data, std::size_t length) noexcept;
+    [[nodiscard]] hal::spi::Result
+    blocking(const std::uint8_t *transmit_data, std::uint8_t *receive_data, std::size_t length, bool transfer) noexcept;
+    [[nodiscard]] hal::spi::Result start(const std::uint8_t *transmit_data,
+                                         std::uint8_t *receive_data,
+                                         std::size_t length,
+                                         bool transfer,
+                                         hal::Callback callback,
+                                         void *context) noexcept;
+
+    Bus &bus_; // 以下状态由 bus_ 的锁保护
+    bool ready_{true};
+    bool async_{true};
+    bool transfer_{true};
+    Responder responder_{nullptr};
+    void *responder_context_{nullptr};
+    hal::spi::Result result_{hal::spi::Result::NOT_READY};
+    std::uint32_t transaction_count_{0U};
+    std::array<std::uint8_t, hal::spi::MAX_ASYNC_LENGTH> last_transmit_{};
+    std::size_t last_transmit_length_{0U};
+};
 
 } // namespace mock::spi
 

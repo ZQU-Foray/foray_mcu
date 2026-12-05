@@ -34,8 +34,8 @@ class Bmi088Temperature final
         std::int16_t raw{0};
     };
 
-    /** 温度寄存器在加速度计的片选域内：句柄与加速度计相同（如 board::SPI_IMU_ACCEL）。 */
-    constexpr explicit Bmi088Temperature(hal::spi::Device spi) noexcept : spi_{spi} {}
+    /** 温度寄存器在加速度计的片选域内：与加速度计是同一个 SPI 设备（如 board::SPI_IMU_ACCEL）。 */
+    constexpr explicit Bmi088Temperature(hal::spi::Device &spi) noexcept : spi_{spi} {}
 
     /**
    * @brief 重置状态机并回到禁用状态，等待协调器在加速度计就绪后启用。
@@ -123,7 +123,7 @@ class Bmi088Temperature final
 
     void fail() noexcept;
 
-    hal::spi::Device spi_;
+    hal::spi::Device &spi_;
     State state_{State::DISABLED};
     Bmi088Transfer completion_{};
     bool transfer_active_{false};

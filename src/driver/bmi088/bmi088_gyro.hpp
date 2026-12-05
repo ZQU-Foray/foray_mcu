@@ -20,7 +20,7 @@ namespace device
  *       可选 1000 Hz / 116 Hz（0x02）作对照；量程 GYRO_RANGE_2000_DPS（±2000 °/s），
  *       并启用高有效推挽 INT3 DRDY；配置链完成后逐项读回校验（带宽保留位按掩码忽略），
  *       失败重试后进入 Error。
- * @note SPI 设备句柄由组合根在构造时注入（如 board::SPI_IMU_GYRO），需要异步能力。
+ * @note SPI 设备由组合根在构造时注入（如 board::SPI_IMU_GYRO），需要异步能力。
  */
 class Bmi088Gyro final
 {
@@ -79,7 +79,7 @@ class Bmi088Gyro final
         std::int16_t z_axis{0};
     };
 
-    constexpr explicit Bmi088Gyro(hal::spi::Device spi) noexcept : spi_{spi} {}
+    constexpr explicit Bmi088Gyro(hal::spi::Device &spi) noexcept : spi_{spi} {}
 
     /**
    * @brief 重置状态机并进入初始化序列，本函数不访问硬件。
@@ -204,7 +204,7 @@ class Bmi088Gyro final
     void fail() noexcept;
     [[nodiscard]] bool wait_elapsed() const noexcept;
 
-    hal::spi::Device spi_;
+    hal::spi::Device &spi_;
     Bandwidth bandwidth_{Bandwidth::ODR_2000_HZ_532_HZ};
     State state_{State::SHUTDOWN};
     Step step_{Step::CHECK_CHIP_ID};

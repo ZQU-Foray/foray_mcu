@@ -19,7 +19,7 @@ namespace device
  *       逻辑 SPI 设备，双方启动前避让对方的在途事务。
  * @note 温度按 40 ms 时间周期读取；数据事件积压时只读取传感器输出
  *       寄存器中的最新样本，并记录无法逐个消费的合并事件数。
- * @note 两个 SPI 设备句柄由组合根在构造时注入（如 board::SPI_IMU_ACCEL、board::SPI_IMU_GYRO）。
+ * @note 两个 SPI 设备由组合根在构造时注入（如 board::SPI_IMU_ACCEL、board::SPI_IMU_GYRO）。
  *       全部 SPI 事务都是异步的：要求板支持 SPI 异步（REQUIRES_SPI_ASYNC，组合根用
  *       static_assert 对照 board::SPI_ASYNC）。
  */
@@ -42,7 +42,7 @@ class Bmi088 final
         ERROR
     };
 
-    constexpr Bmi088(hal::spi::Device accelerometer, hal::spi::Device gyroscope) noexcept
+    constexpr Bmi088(hal::spi::Device &accelerometer, hal::spi::Device &gyroscope) noexcept
         : accelerometer_{accelerometer}, gyroscope_{gyroscope}, temperature_{accelerometer}
     {
     }

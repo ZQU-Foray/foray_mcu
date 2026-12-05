@@ -6,6 +6,7 @@
 #include "hal/gpio.hpp"
 #include "hal/nvs.hpp"
 #include "hal/pwm.hpp"
+#include "hal/spi.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -74,6 +75,39 @@ class Channel final : public hal::pwm::Channel
 };
 
 } // namespace port::pwm
+
+namespace port::spi
+{
+
+/** port/spi.cpp：设备表 DEVICES 的下标。 */
+class Device final : public hal::spi::Device
+{
+  public:
+    constexpr explicit Device(std::uint8_t index) noexcept : index_{index} {}
+
+    [[nodiscard]] bool is_ready() const noexcept override;
+    [[nodiscard]] hal::spi::Result
+    transmit(const std::uint8_t *data, std::size_t length, hal::os::Microseconds timeout) noexcept override;
+    [[nodiscard]] hal::spi::Result transfer(const std::uint8_t *transmit_data,
+                                            std::uint8_t *receive_data,
+                                            std::size_t length,
+                                            hal::os::Microseconds timeout) noexcept override;
+    [[nodiscard]] hal::spi::Result start_transmit(const std::uint8_t *data,
+                                                  std::size_t length,
+                                                  hal::Callback callback,
+                                                  void *context) noexcept override;
+    [[nodiscard]] hal::spi::Result start_transfer(const std::uint8_t *transmit_data,
+                                                  std::uint8_t *receive_data,
+                                                  std::size_t length,
+                                                  hal::Callback callback,
+                                                  void *context) noexcept override;
+    [[nodiscard]] hal::spi::Result async_result() const noexcept override;
+
+  private:
+    std::uint8_t index_;
+};
+
+} // namespace port::spi
 
 namespace port::nvs
 {

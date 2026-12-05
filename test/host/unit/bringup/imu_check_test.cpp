@@ -17,12 +17,18 @@ namespace
 
 constexpr std::uint8_t ACCEL{0U};
 constexpr std::uint8_t GYRO{1U};
-constexpr std::uint8_t BUS{0U};
 
 std::uint8_t g_registers[2][128]{};
+// SPI2 替身：加速度计与陀螺仪共用一条总线
+mock::spi::Bus g_spi_bus;
+mock::spi::Device g_accel_spi{g_spi_bus};
+mock::spi::Device g_gyro_spi{g_spi_bus};
 
-void respond(void *, std::uint8_t device, const std::uint8_t *transmit, std::uint8_t *receive, std::size_t length)
+// 加速度计与陀螺仪共用总线，各用一个应答函数（Chip 为寄存器表的下标）
+template <std::uint8_t Chip>
+void respond(void *, const std::uint8_t *transmit, std::uint8_t *receive, std::size_t length)
 {
+    const std::uint8_t device = Chip;
     const auto address = transmit[0] & 0x7f;
     if ((transmit[0] & 0x80) != 0)
     {
@@ -45,10 +51,10 @@ void cycle(bringup::ImuCheck &check, hal::os::Microseconds advance)
 {
     mock::advance_us(advance);
     check.step(hal::os::now_us());
-    while (mock::spi::busy(BUS))
+    while (g_spi_bus.busy())
     {
         mock::advance_us(20U);
-        assert(mock::spi::complete(BUS));
+        assert(g_spi_bus.complete());
         check.step(hal::os::now_us());
     }
 }
@@ -58,13 +64,11 @@ void cycle(bringup::ImuCheck &check, hal::os::Microseconds advance)
 int main()
 {
     mock::reset();
-    mock::spi::reset();
     mock::gpio::Pin accel_pin;
     mock::gpio::Pin gyro_pin;
     mock::pwm::Channel heater_pwm;
-    mock::spi::set_bus(GYRO, BUS);
-    mock::spi::set_responder(ACCEL, respond, nullptr);
-    mock::spi::set_responder(GYRO, respond, nullptr);
+    g_accel_spi.set_responder(respond<ACCEL>, nullptr);
+    g_gyro_spi.set_responder(respond<GYRO>, nullptr);
     g_registers[ACCEL][0x00] = device::Bmi088Accel::EXPECTED_CHIP_ID;
     g_registers[GYRO][0x00] = device::Bmi088Gyro::EXPECTED_CHIP_ID;
     g_registers[ACCEL][0x22] = 27; // 温度寄存器：23 + 216 × 0.125 = 50 ℃
@@ -76,7 +80,7 @@ int main()
     put16(ACCEL, 0x14, 0);
     put16(ACCEL, 0x16, 10923);
 
-    device::Bmi088 imu{hal::spi::Device{ACCEL}, hal::spi::Device{GYRO}};
+    device::Bmi088 imu{g_accel_spi, g_gyro_spi};
     device::Bmi088Heater heater{heater_pwm,
                                 device::Bmi088Heater::Config{control::HeaterControl::Model{0.967F, 15.5F, 0.95F}}};
     bringup::ImuCheck check;
@@ -151,10 +155,10 @@ int main()
     check.step(woke_us);
     assert(check.report().late == late_before);
     assert(check.report().last_latency_us == 0U && check.report().max_latency_us == max_before);
-    while (mock::spi::busy(BUS))
+    while (g_spi_bus.busy())
     {
         mock::advance_us(20U);
-        assert(mock::spi::complete(BUS));
+        assert(g_spi_bus.complete());
         check.step(hal::os::now_us());
     }
     return 0;

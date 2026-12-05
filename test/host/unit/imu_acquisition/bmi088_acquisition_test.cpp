@@ -17,15 +17,21 @@ namespace
 {
 constexpr std::uint8_t ACCEL{0U};
 constexpr std::uint8_t GYRO{1U};
-constexpr std::uint8_t BUS{0U};
 
 std::uint32_t g_callbacks{};
 std::uint8_t g_registers[2][128]{};
+// SPI2 替身：加速度计与陀螺仪共用一条总线
+mock::spi::Bus g_spi_bus;
+mock::spi::Device g_accel_spi{g_spi_bus};
+mock::spi::Device g_gyro_spi{g_spi_bus};
 
 // 设备应答：读（地址最高位为 1）从寄存器表取数据，加速度计多一个哑字节；写只取第一个数据字节。
 // 每个事务耗时 10 µs。
-void respond(void *, std::uint8_t device, const std::uint8_t *transmit, std::uint8_t *receive, std::size_t length)
+// 加速度计与陀螺仪共用总线，各用一个应答函数（Chip 为寄存器表的下标）
+template <std::uint8_t Chip>
+void respond(void *, const std::uint8_t *transmit, std::uint8_t *receive, std::size_t length)
 {
+    const std::uint8_t device = Chip;
     const auto address = transmit[0] & 0x7f;
     if ((transmit[0] & 0x80) != 0)
     {
@@ -45,14 +51,14 @@ std::uint32_t now()
 
 bool busy()
 {
-    return mock::spi::busy(BUS);
+    return g_spi_bus.busy();
 }
 
 std::uint8_t active_device()
 {
-    std::uint8_t device = 0xFFU;
-    assert(mock::spi::busy(BUS, &device));
-    return device;
+    const mock::spi::Device *const device = g_spi_bus.active_device();
+    assert(device == &g_accel_spi || device == &g_gyro_spi);
+    return device == &g_accel_spi ? ACCEL : GYRO;
 }
 
 void complete(bool error = false)
@@ -60,7 +66,7 @@ void complete(bool error = false)
     assert(busy());
     if (error)
         mock::advance_us(10U); // 出错的事务同样耗时，应答函数不会被调用
-    assert(mock::spi::complete(BUS, error));
+    assert(g_spi_bus.complete(error));
 }
 
 void wake(void *) noexcept
@@ -71,10 +77,13 @@ void wake(void *) noexcept
 void initialize(device::Bmi088 &imu)
 {
     mock::set_now_us(0U);
-    mock::spi::reset();
-    mock::spi::set_bus(GYRO, BUS);
-    mock::spi::set_responder(ACCEL, respond, nullptr);
-    mock::spi::set_responder(GYRO, respond, nullptr);
+    // 上一个场景留下的异步事务按出错结束（驱动随后重新 init()），并关闭立即完成模式
+    while (g_spi_bus.complete(true))
+    {
+    }
+    g_spi_bus.set_complete_immediately(false);
+    g_accel_spi.set_responder(respond<ACCEL>, nullptr);
+    g_gyro_spi.set_responder(respond<GYRO>, nullptr);
     g_callbacks = 0U;
     std::memset(g_registers, 0, sizeof(g_registers));
     g_registers[0][0] = device::Bmi088Accel::EXPECTED_CHIP_ID;
@@ -106,7 +115,7 @@ void initialize(device::Bmi088 &imu)
 int main()
 {
     mock::reset();
-    device::Bmi088 imu{hal::spi::Device{ACCEL}, hal::spi::Device{GYRO}};
+    device::Bmi088 imu{g_accel_spi, g_gyro_spi};
     device::Bmi088SampleRecord record{};
     initialize(imu);
     const auto before_callbacks = g_callbacks;
@@ -222,7 +231,7 @@ int main()
 
     // Completion can interrupt start_transfer_async before it returns to the driver.
     initialize(imu);
-    mock::spi::set_complete_immediately(true);
+    g_spi_bus.set_complete_immediately(true);
     mock::set_now_us(0xfffffff8U);
     imu.notify_data_ready({}, {1U, now()});
     imu.process();

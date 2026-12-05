@@ -60,7 +60,7 @@ class Ws2812 final
    * @brief 绑定发送波形用的 SPI 设备（组合根注入，如 board::SPI_LED）。
    * @note 优先用异步发送（可选能力）；板不支持时（UNSUPPORTED）改用阻塞发送，一帧约 0.1 ms。
    */
-    constexpr explicit Ws2812(hal::spi::Device spi) noexcept : spi_{spi} {}
+    constexpr explicit Ws2812(hal::spi::Device &spi) noexcept : spi_{spi} {}
 
     /**
    * @brief 设置下一次刷新使用的 RGB 颜色。
@@ -128,7 +128,7 @@ class Ws2812 final
 
     static constexpr hal::os::Microseconds BLOCKING_TIMEOUT_US{2000U};
 
-    hal::spi::Device spi_;
+    hal::spi::Device &spi_;
     RgbColor color_{};
     std::uint8_t brightness_{255U};
     State state_{State::IDLE};

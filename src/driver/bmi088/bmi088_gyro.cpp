@@ -59,7 +59,7 @@ void Bmi088Gyro::harvest() noexcept
         return;
     }
 
-    switch (hal::spi::async_result(spi_))
+    switch (spi_.async_result())
     {
     case hal::spi::Result::BUSY:
     case hal::spi::Result::STARTED:
@@ -172,8 +172,8 @@ void Bmi088Gyro::begin_step() noexcept
         break;
     }
 
-    const hal::spi::Result result = hal::spi::start_transfer(
-        spi_, transmit_buffer_.data(), receive_buffer_.data(), length, Bmi088Transfer::complete, &completion_);
+    const hal::spi::Result result = spi_.start_transfer(
+        transmit_buffer_.data(), receive_buffer_.data(), length, Bmi088Transfer::complete, &completion_);
     switch (result)
     {
     case hal::spi::Result::STARTED:
