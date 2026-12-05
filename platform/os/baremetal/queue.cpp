@@ -48,7 +48,8 @@ bool QueueCore::send(const void *item, Microseconds timeout) noexcept
     {
         return false;
     }
-    // 中断里只能不阻塞地发送；要等空位就会卡住主循环（外层的临界区放不开）
+    // 临界区内只能不阻塞地发送：要等空位就会卡住主循环（外层的临界区放不开）。
+    // 中断里分不出来，靠调用方约定只用 NO_WAIT（见文件开头）
     if (port::os::critical_section_active() && timeout != NO_WAIT)
     {
         __builtin_trap();

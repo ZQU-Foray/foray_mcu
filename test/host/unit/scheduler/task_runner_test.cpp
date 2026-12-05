@@ -77,6 +77,8 @@ constexpr std::array<TaskSpec, 3> PRIORITY_TASKS{{
     {"middle", 256U, 25U, scheduler::every_ms(1U), {step_middle}},
 }};
 TaskRunner<PRIORITY_TASKS> g_priority_runner;
+// 构造函数是 constexpr：能定义 constexpr 对象，组合根的 g_runner 就是常量初始化、在 .bss
+[[maybe_unused]] constexpr TaskRunner<PRIORITY_TASKS> CONSTANT_INITIALIZED{};
 
 // ---- 裸机：周期 ----
 

@@ -45,7 +45,8 @@ class Timer final
      * @param context 原样传给回调的指针，可以为空。
      * @return false：已经 init 过、callback 为空，或内核建不出来。
      * @note 在 boot_init_rtos() 里或任务里调用，不在 boot_init() 里（内核启动前不能调 RTOS）；
-     *       不能在中断里调用，不阻塞。对象是全局的时要在测试结束前 stop()，实现不释放链表。
+     *       不能在中断里调用，不阻塞。对象要是静态存储（全局或 static）：init() 之后实现一直引用它
+     *       （裸机与 mock 把它挂进链表，不再摘下）；宿主测试结束前要 stop()。
      */
     [[nodiscard]] bool init(TimerCallback callback, void *context) noexcept;
 

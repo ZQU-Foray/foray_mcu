@@ -39,7 +39,7 @@ foreach(driver IN LISTS DRIVERS)
     target_link_libraries(${assembly} PRIVATE driver_${driver})
 endforeach()
 link_object_library(${assembly} board_${BOARD_ID})
-# OS 契约的实现：按 profile 选的 OS 链接一份（两个可执行文件里不能同时有）。
+# OS 契约的实现：按 profile 选的 OS 链接一份（一个固件里只能有一份）。
 if(OS STREQUAL "freertos")
     link_object_library(${assembly} os_freertos_impl_${BOARD_ID})
 elseif(OS STREQUAL "baremetal")
