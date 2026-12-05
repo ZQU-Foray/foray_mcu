@@ -11,7 +11,7 @@
   - 框架定位为通用电控中间件；
   - **先做阶段 G（框架优化）**；车到后上车优先，阶段 G 让路。
 - 分支：每步一个功能分支，验证后快进合入 `dev` 并推送，分支随即删除（Decision-20261103-05）。
-- 状态：G1、G2 完成；G2b 进行中（Decision-20261204-04）；G3 待开始（先在 decision.md 登记 OS 抽象的接口与任务运行器在框架里的位置，负责人过目后改代码）。
+- 状态：G1、G2、G2b 完成；G3 待开始（先在 decision.md 登记 OS 抽象的接口与任务运行器在框架里的位置，负责人过目后改代码）。
 
 ## 阶段 G：框架优化（2026-12-04 起，Decision-20261204-02）
 
@@ -41,14 +41,14 @@
   - [x] 七类外设改写；只有 platform 能读句柄编号，`arch_check.py scan` 加规则 19
   - [x] 文档：architecture.md §3.1、§5.2、§5.3（v2.17），框架使用指南、AGENTS.md、README.md、tree.md
   - [x] 验收：宿主测试全过；固件的函数与对象按新旧名字对应后，大小差异只来自句柄按值传递；两块板台架冒烟（bringup 探测、两节点链路）
-- [ ] **G2b 硬件契约改虚接口**：抽象类 + 平台实现类 + 对象注入（Decision-20261204-04；gpio、pwm、nvs、can、spi、uart、usb_cdc 各一个提交），port、mock、host_sim、驱动、能力、测试一起改；不改行为
+- [x] **G2b 硬件契约改虚接口**：抽象类 + 平台实现类 + 对象注入（Decision-20261204-04；gpio、pwm、nvs、can、spi、uart、usb_cdc 各一个提交），port、mock、host_sim、驱动、能力、测试一起改；不改行为
   - [x] 七类外设改写：`src/hal` 改抽象类；port 实现类声明在 `board/peripherals.hpp`，`board.hpp` 定义对象；mock 改为替身对象
   - [x] 删 `hal/handle_access.hpp`；规则 19 改写（接口不写虚析构、只有 platform 派生接口；固件没有 `operator delete`、`__cxa_pure_virtual`），规则 1 扩到 `peripherals.hpp`
   - [x] 文档：architecture.md §1.1、§3.1、§5.2、§5.3，框架使用指南、AGENTS.md、README.md、tree.md
-  - [ ] 验收：宿主测试全过；固件对照 G2（`614466e`），差异只有外设对象、虚表、驱动里存外设的成员；两块板台架冒烟（bringup 探测、两节点链路）
+  - [x] 验收：宿主测试全过；固件对照 G2（`614466e`），差异只有外设对象、虚表、驱动里存外设的成员；两块板台架冒烟（bringup 探测、两节点链路）
     - [x] 宿主测试、构建、静态检查（见进度记录）
-    - [ ] 固件对照：另有两项差异超出预期，待负责人确认（见进度记录 2026-12-05）
-    - [ ] 台架冒烟：2026-12-05 宿主机没接调试器，未做
+    - [x] 固件对照：另有两项差异超出预期，负责人 2026-12-05 接受（见进度记录）
+    - [x] 台架冒烟（见进度记录）
 - [ ] **G3 OS 抽象与调度器进框架**
   - OS 契约加线程、互斥、队列、定时器（信号、时基、临界区已有），不用虚接口：照 `hal::os::Signal` 的写法，具体类、链接期实现（Decision-20261204-04 第 6 点）；FreeRTOS 实现、裸机实现、mock。
   - 任务运行器从 `app/common` 移进框架（位置先登记），任务表写法不变。
@@ -132,3 +132,5 @@
 | 2026-12-04 | G2 | 两块板台架冒烟（G2 最终代码的 arm-debug；两板不接 24 V 与电机） | bringup（云台板）21/27：BMI088 SPI 异步与 GPIO 中断唤醒（最大延迟 70 µs）、加热、CAN2/3、SBUS、USB 正常，没停在故障处理函数；未过 6 项是达妙电机与 CAN1 发送，电机未上电、无节点应答，与 G1 相同。节点固件：链路 11/11（488 帧/s，错误 0）；注入逐字段一致；停住云台 1.5 s，底盘安全门在 47.0–50.7 ms 锁住、链路 47.9–51.6 ms 判离线，恢复后仍锁住 |
 | 2026-12-05 | G2b | 硬件契约改为虚接口（Decision-20261204-04），按外设分 7 个提交，最后一个提交删 `handle_access.hpp`、改写规则 19、加 `arch_check.py interfaces`、改文档（`ed7b2a5`） | 每个提交宿主测试 156/156、三个 Debug 固件 0 告警；最终：6 个固件（Debug/Release）、framework、framework-m0plus、host-sim 0 告警，host_sim_link 通过，format、naming、scan、atomics、6 个固件的 callbacks 与 interfaces 通过；规则 19 反例自测：src/hal 写虚析构、app 里派生接口、app include `peripherals.hpp` 都被 scan 拦下，用虚析构构建的固件被 interfaces 拦下（`_ZdlPv`，还带进了 `malloc`、`_sbrk`） |
 | 2026-12-05 | G2b | 固件大小对照（基准 `614466e`，Release；bringup / gimbal / chassis） | `.init_array` 不变，没有 `operator delete`、`__cxa_pure_virtual`。`.text` +664 / +2360 / +2216 B，`.rodata` +184 / +232 / +184 B（6 张虚表 176 B），`.data` +584 / +464 / +472 B，`.bss` −436 / −340 / −340 B；RAM +148 / +124 / +132 B，Flash +1432 / +3056 / +2872 B。两项超出预期：① 虚表引用了接口的全部成员函数，没调用的也不能被 gc-sections 丢掉，`.text` 增量里 534 / 约 2220 / 约 2110 B 是这类函数（gimbal、chassis 不用阻塞 SPI，也带上了 `HAL_SPI_TransmitReceive`、`HAL_SPI_Transmit` 与 port 的 `blocking()`，共 1614 B），调用点本身只变了约 +120～+132 B；② 原来存 0 号句柄的驱动对象（bringup 的 `g_can_1` 340 B、`g_sbus` 96 B）现在存非零地址，从 `.bss` 移到 `.data`，RAM 不变、初值占 Flash。Debug `.text` +1152 / +4256 / +4096 B |
+| 2026-12-05 | G2b | 负责人确认固件对照 | 接受两项超出预期的差异（虚表保留未调用的接口函数、存外设地址的驱动对象移到 `.data`）：H723 上不到 Flash 的 0.3%；以后小 Flash 的芯片复用框架时再考虑拆接口 |
+| 2026-12-05 | G2b | 两块板台架冒烟（`ed7b2a5` 的 arm-debug：bringup `.bin` sha256 前 16 位 `9902aae7c8f7ba04`、云台 `a1b6cd7dc53c355f`、底盘 `ccf297eb3b7508b9`；两板不接 24 V 与电机） | 烧录校验通过。bringup（云台板）21/27：BMI088 SPI 异步与 GPIO 中断唤醒（最大延迟 73 µs）、陀螺 1995/s、加速度计 1607/s、CAN2/3、SBUS、各任务栈正常，没停在故障处理函数；未过 6 项是达妙电机与 CAN1 发送，电机未上电，与 G1、G2 相同。节点固件：第一次判定 10/11，云台发 445 帧/s（门限 450）；逐秒看 469–477，复位底盘板换了任务相位后 498–501，复测 11/11（499.7 帧/s，往返最长 3697 µs，错误 0），是两板任务相位所致（G1 记录过逐秒 422–501）。注入逐字段一致、安全门放开；停住云台 1.5 s，底盘安全门在 48.6–51.9 ms 锁住、链路 46.2–49.6 ms 判离线，恢复后安全门仍锁住、链路重新在线 |
