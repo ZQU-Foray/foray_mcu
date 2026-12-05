@@ -16,8 +16,8 @@ namespace
 
 void check(std::initializer_list<std::uint16_t> angles, std::int32_t expected)
 {
-    mock::can::reset(); // 每次重新占用总线 0 的接收
-    device::CanBus bus{hal::can::Bus{0U}};
+    mock::can::Bus can; // 每次一条新的替身总线
+    device::CanBus bus{can};
     device::Joint joint;
     device::DjiMotor::Config config{};
     config.count = 1U;
@@ -28,7 +28,7 @@ void check(std::initializer_list<std::uint16_t> angles, std::int32_t expected)
     {
         const std::array<std::uint8_t, 8> data{
             static_cast<std::uint8_t>(angle >> 8), static_cast<std::uint8_t>(angle), 0, 0, 0, 0, 0, 0};
-        assert(mock::can::inject(0U, 0x201, data));
+        assert(can.inject(0x201, data));
         bus.receive();
     }
     device::DjiMotor::Snapshot state{};

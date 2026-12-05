@@ -1,11 +1,8 @@
-// hal::can 的宿主替身。参数检查、结果优先级与 DM-MC02 的 port 一致。
+// hal::can 的宿主替身（mock::can::Bus）。参数检查、结果优先级与 DM-MC02 的 port 一致。
 #include "hal/can.hpp"
-#include "hal/handle_access.hpp"
 #include "hal/os/clock.hpp"
 #include "mock_hal.hpp"
 
-#include <array>
-#include <deque>
 #include <mutex>
 
 namespace
@@ -14,240 +11,181 @@ namespace
 constexpr std::uint32_t STANDARD_IDENTIFIER_MAX{0x7FFU};
 constexpr std::uint32_t EXTENDED_IDENTIFIER_MAX{0x1FFFFFFFU};
 
-struct BusState
-{
-    bool ready{true};
-    bool bus_off{false};
-    bool receiver_claimed{false};
-    hal::can::SendResult send_result{hal::can::SendResult::QUEUED};
-    std::deque<hal::can::Frame> received{};
-    std::deque<hal::can::Frame> sent{};
-    bool has_last_sent{false};
-    hal::can::Frame last_sent{};
-    hal::can::Statistics statistics{};
-    hal::Callback notification{nullptr};
-    void *context{nullptr};
-};
-
-std::mutex g_mutex;
-std::array<BusState, mock::can::BUS_COUNT> g_buses{};
-
 } // namespace
-
-namespace hal::can
-{
-
-bool is_ready(Bus bus) noexcept
-{
-    const std::uint8_t index = HandleAccess::index(bus);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    return index < g_buses.size() && g_buses[index].ready && !g_buses[index].bus_off;
-}
-
-bool claim_receiver(Bus bus) noexcept
-{
-    const std::uint8_t index = HandleAccess::index(bus);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index >= g_buses.size() || g_buses[index].receiver_claimed)
-    {
-        return false;
-    }
-    g_buses[index].receiver_claimed = true;
-    return true;
-}
-
-SendResult send(Bus bus, const Frame &frame) noexcept
-{
-    const std::uint8_t index = HandleAccess::index(bus);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    const bool standard = frame.identifier_type == IdentifierType::STANDARD;
-    if (index >= g_buses.size() || frame.length > MAX_DATA_LENGTH ||
-        frame.identifier > (standard ? STANDARD_IDENTIFIER_MAX : EXTENDED_IDENTIFIER_MAX))
-    {
-        return SendResult::INVALID_ARGUMENT;
-    }
-    BusState &state = g_buses[index];
-    if (!state.ready)
-    {
-        return SendResult::NOT_READY;
-    }
-    if (state.bus_off)
-    {
-        return SendResult::BUS_OFF;
-    }
-    if (state.send_result != SendResult::QUEUED)
-    {
-        return state.send_result;
-    }
-    if (state.sent.size() >= mock::can::QUEUE_CAPACITY)
-    {
-        state.sent.pop_front(); // 记录只保留最近的帧
-    }
-    state.sent.push_back(frame);
-    state.last_sent = frame;
-    state.has_last_sent = true;
-    return SendResult::QUEUED;
-}
-
-ReceiveResult receive(Bus bus, Frame &frame) noexcept
-{
-    const std::uint8_t index = HandleAccess::index(bus);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index >= g_buses.size())
-    {
-        return ReceiveResult::INVALID_ARGUMENT;
-    }
-    BusState &state = g_buses[index];
-    if (!state.received.empty())
-    {
-        frame = state.received.front();
-        state.received.pop_front();
-        return ReceiveResult::RECEIVED;
-    }
-    if (!state.ready)
-    {
-        return ReceiveResult::NOT_READY;
-    }
-    return state.bus_off ? ReceiveResult::BUS_OFF : ReceiveResult::EMPTY;
-}
-
-bool set_receive_notification(Bus bus, Callback callback, void *context) noexcept
-{
-    const std::uint8_t index = HandleAccess::index(bus);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index >= g_buses.size())
-    {
-        return false;
-    }
-    g_buses[index].notification = callback;
-    g_buses[index].context = context;
-    return true;
-}
-
-Statistics statistics(Bus bus) noexcept
-{
-    const std::uint8_t index = HandleAccess::index(bus);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    return index < g_buses.size() ? g_buses[index].statistics : Statistics{};
-}
-
-} // namespace hal::can
 
 namespace mock::can
 {
 
-void reset() noexcept
+using hal::can::Frame;
+using hal::can::IdentifierType;
+using hal::can::ReceiveResult;
+using hal::can::SendResult;
+using hal::can::Statistics;
+
+bool Bus::is_ready() const noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    for (BusState &bus : g_buses)
-    {
-        bus = BusState{};
-    }
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return ready_ && !bus_off_;
 }
 
-void set_ready(std::uint8_t bus, bool ready) noexcept
+bool Bus::claim_receiver() noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (bus < g_buses.size())
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (receiver_claimed_)
     {
-        g_buses[bus].ready = ready;
+        return false;
     }
+    receiver_claimed_ = true;
+    return true;
 }
 
-void set_bus_off(std::uint8_t bus, bool bus_off) noexcept
+SendResult Bus::send(const Frame &frame) noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (bus < g_buses.size())
+    const std::lock_guard<std::mutex> lock{mutex_};
+    const bool standard = frame.identifier_type == IdentifierType::STANDARD;
+    if (frame.length > hal::can::MAX_DATA_LENGTH ||
+        frame.identifier > (standard ? STANDARD_IDENTIFIER_MAX : EXTENDED_IDENTIFIER_MAX))
     {
-        g_buses[bus].bus_off = bus_off;
+        return SendResult::INVALID_ARGUMENT;
     }
+    if (!ready_)
+    {
+        return SendResult::NOT_READY;
+    }
+    if (bus_off_)
+    {
+        return SendResult::BUS_OFF;
+    }
+    if (send_result_ != SendResult::QUEUED)
+    {
+        return send_result_;
+    }
+    if (sent_.size() >= QUEUE_CAPACITY)
+    {
+        sent_.pop_front(); // 记录只保留最近的帧
+    }
+    sent_.push_back(frame);
+    last_sent_ = frame;
+    has_last_sent_ = true;
+    return SendResult::QUEUED;
 }
 
-void set_send_result(std::uint8_t bus, hal::can::SendResult result) noexcept
+ReceiveResult Bus::receive(Frame &frame) noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (bus < g_buses.size())
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (!received_.empty())
     {
-        g_buses[bus].send_result = result;
+        frame = received_.front();
+        received_.pop_front();
+        return ReceiveResult::RECEIVED;
     }
+    if (!ready_)
+    {
+        return ReceiveResult::NOT_READY;
+    }
+    return bus_off_ ? ReceiveResult::BUS_OFF : ReceiveResult::EMPTY;
 }
 
-bool inject(std::uint8_t bus, const hal::can::Frame &frame) noexcept
+bool Bus::set_receive_notification(hal::Callback callback, void *context) noexcept
+{
+    const std::lock_guard<std::mutex> lock{mutex_};
+    notification_ = callback;
+    context_ = context;
+    return true;
+}
+
+Statistics Bus::statistics() const noexcept
+{
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return statistics_;
+}
+
+void Bus::set_ready(bool ready) noexcept
+{
+    const std::lock_guard<std::mutex> lock{mutex_};
+    ready_ = ready;
+}
+
+void Bus::set_bus_off(bool bus_off) noexcept
+{
+    const std::lock_guard<std::mutex> lock{mutex_};
+    bus_off_ = bus_off;
+}
+
+void Bus::set_send_result(SendResult result) noexcept
+{
+    const std::lock_guard<std::mutex> lock{mutex_};
+    send_result_ = result;
+}
+
+bool Bus::inject(const Frame &frame) noexcept
 {
     // 与 port 一样，入队时写接收时刻（模拟时刻）
-    hal::can::Frame stamped = frame;
+    Frame stamped = frame;
     stamped.received_us = hal::os::now_us();
     hal::Callback notification = nullptr;
     void *context = nullptr;
     {
-        const std::lock_guard<std::mutex> lock{g_mutex};
-        if (bus >= g_buses.size())
+        const std::lock_guard<std::mutex> lock{mutex_};
+        if (received_.size() >= QUEUE_CAPACITY)
         {
+            ++statistics_.rx_dropped_count;
             return false;
         }
-        BusState &target = g_buses[bus];
-        if (target.received.size() >= QUEUE_CAPACITY)
-        {
-            ++target.statistics.rx_dropped_count;
-            return false;
-        }
-        target.received.push_back(stamped);
-        notification = target.notification;
-        context = target.context;
+        received_.push_back(stamped);
+        notification = notification_;
+        context = context_;
     }
     if (notification != nullptr)
     {
-        notification(context); // 与 port 一样在帧入队之后通知；在锁外调用，回调可以再调用 hal::can
+        notification(context); // 与 port 一样在帧入队之后通知；在锁外调用，回调可以再调用这条总线
     }
     return true;
 }
 
-bool inject(std::uint8_t bus, std::uint32_t identifier, const std::array<std::uint8_t, 8> &data) noexcept
+bool Bus::inject(std::uint32_t identifier, const std::array<std::uint8_t, 8> &data) noexcept
 {
-    hal::can::Frame frame{};
+    Frame frame{};
     frame.identifier = identifier;
-    frame.identifier_type = hal::can::IdentifierType::STANDARD;
+    frame.identifier_type = IdentifierType::STANDARD;
     frame.length = 8U;
     frame.data = data;
-    return inject(bus, frame);
+    return inject(frame);
 }
 
-std::size_t sent_count(std::uint8_t bus) noexcept
+std::size_t Bus::sent_count() const noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    return bus < g_buses.size() ? g_buses[bus].sent.size() : 0U;
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return sent_.size();
 }
 
-bool pop_sent(std::uint8_t bus, hal::can::Frame &frame) noexcept
+bool Bus::pop_sent(Frame &frame) noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (bus >= g_buses.size() || g_buses[bus].sent.empty())
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (sent_.empty())
     {
         return false;
     }
-    frame = g_buses[bus].sent.front();
-    g_buses[bus].sent.pop_front();
+    frame = sent_.front();
+    sent_.pop_front();
     return true;
 }
 
-bool last_sent(std::uint8_t bus, hal::can::Frame &frame) noexcept
+bool Bus::last_sent(Frame &frame) const noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (bus >= g_buses.size() || !g_buses[bus].has_last_sent)
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (!has_last_sent_)
     {
         return false;
     }
-    frame = g_buses[bus].last_sent;
+    frame = last_sent_;
     return true;
 }
 
-void set_statistics(std::uint8_t bus, const hal::can::Statistics &statistics) noexcept
+void Bus::set_statistics(const Statistics &statistics) noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (bus < g_buses.size())
-    {
-        g_buses[bus].statistics = statistics;
-    }
+    const std::lock_guard<std::mutex> lock{mutex_};
+    statistics_ = statistics;
 }
 
 } // namespace mock::can

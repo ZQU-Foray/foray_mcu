@@ -632,7 +632,7 @@ bool DmMotor::send(const protocol::DmEsc::Frame &frame) noexcept
     out.identifier_type = hal::can::IdentifierType::STANDARD;
     out.length = frame.length;
     out.data = frame.data;
-    const hal::can::SendResult result = hal::can::send(bus_.bus(), out);
+    const hal::can::SendResult result = bus_.bus().send(out);
     const std::size_t slot = static_cast<std::size_t>(result);
     std::array<std::uint32_t, hal::can::SEND_RESULT_COUNT> &counts = statistics_.tx_result_counts;
     ++counts[slot < counts.size() ? slot : counts.size() - 1U];

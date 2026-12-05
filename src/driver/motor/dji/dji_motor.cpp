@@ -313,7 +313,7 @@ void DjiMotor::transmit(hal::os::Microseconds now) noexcept
         out.identifier_type = hal::can::IdentifierType::STANDARD;
         out.length = static_cast<std::uint8_t>(encoded.data.size());
         out.data = encoded.data;
-        const std::size_t result = static_cast<std::size_t>(hal::can::send(bus_.bus(), out));
+        const std::size_t result = static_cast<std::size_t>(bus_.bus().send(out));
         std::array<std::uint32_t, hal::can::SEND_RESULT_COUNT> &results = statistics_.tx_result_counts;
         ++results[result < results.size() ? result : results.size() - 1U];
     }

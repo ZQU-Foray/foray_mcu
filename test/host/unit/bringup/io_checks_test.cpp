@@ -54,20 +54,20 @@ void test_text_line()
 
 void test_can_check()
 {
-    mock::can::reset();
-    bringup::CanCheck check{hal::can::Bus{1U}};
+    mock::can::Bus can;
+    bringup::CanCheck check{can};
     assert(check.init());
-    bringup::CanCheck duplicate{hal::can::Bus{1U}};
+    bringup::CanCheck duplicate{can};
     assert(!duplicate.init()); // 每条总线一个接收方
-    assert(mock::can::inject(1U, 0x201U, {}));
-    assert(mock::can::inject(1U, 0x205U, {}));
-    assert(mock::can::inject(1U, 0x123U, {}));
+    assert(can.inject(0x201U, {}));
+    assert(can.inject(0x205U, {}));
+    assert(can.inject(0x123U, {}));
     check.step(5000U);
     assert(check.report().frames == 3U);
     assert(check.report().last_identifier == 0x123U && check.report().last_frame_us == 5000U);
     assert(check.report().dji_feedback_seen == ((1U << 0U) | (1U << 4U)));
     assert(check.report().bus_ready);
-    assert(mock::can::sent_count(1U) == 0U); // 只收不发
+    assert(can.sent_count() == 0U); // 只收不发
 }
 
 // 按 SBUS 格式编码一帧：16 路 11 位通道小端连续打包

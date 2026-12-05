@@ -32,7 +32,6 @@ using dm_test::Bench;
 using dm_test::Dm;
 using dm_test::FakeMotor;
 
-constexpr std::uint8_t BUS{0U};
 constexpr std::uint16_t YAW_ESC{1U};
 constexpr std::uint16_t YAW_MASTER{0x11U};
 constexpr std::uint16_t PITCH_ESC{2U};
@@ -154,7 +153,6 @@ class Rig final
     bool init()
     {
         mock::reset();
-        mock::can::reset();
         mock::uart::reset();
         mock::set_now_us(1000U);
         bench_.add(yaw_motor_);
@@ -318,10 +316,11 @@ class Rig final
     }
 
   private:
-    FakeMotor yaw_motor_{BUS, YAW_ESC, YAW_MASTER};
-    FakeMotor pitch_motor_{BUS, PITCH_ESC, PITCH_MASTER};
-    Bench bench_{BUS};
-    device::CanBus bus_{hal::can::Bus{BUS}};
+    mock::can::Bus can_;
+    FakeMotor yaw_motor_{YAW_ESC, YAW_MASTER};
+    FakeMotor pitch_motor_{PITCH_ESC, PITCH_MASTER};
+    Bench bench_{can_};
+    device::CanBus bus_{can_};
     device::Joint yaw_{};
     device::Joint pitch_{};
     device::DmMotor driver_;

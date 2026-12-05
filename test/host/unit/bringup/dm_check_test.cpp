@@ -22,8 +22,6 @@ using dm_test::FakeMotor;
 using dm_test::is_system_command;
 using Stage = DmCheck::Stage;
 
-constexpr std::uint8_t BUS{0U};
-
 // 与 bringup_dm_mc02 的 params.hpp 相同
 constexpr DmCheck::Parameters PARAMETERS{
     1U,
@@ -49,7 +47,6 @@ constexpr DmCheck::Parameters PARAMETERS{
 void reset()
 {
     mock::reset();
-    mock::can::reset();
     mock::set_now_us(1000U);
 }
 
@@ -87,11 +84,12 @@ bool near(float actual, float expected, float tolerance)
 void test_full_sequence()
 {
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     motor.simulate_motion = true;
-    Bench bench{BUS};
+    mock::can::Bus can;
+    Bench bench{can};
     bench.add(motor);
-    device::CanBus bus{hal::can::Bus{BUS}};
+    device::CanBus bus{can};
     device::Joint joint;
     DmMotor driver{bus, motor_config(joint)};
     assert(bus.init());
@@ -147,11 +145,12 @@ void test_full_sequence()
 void test_without_spin()
 {
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     motor.simulate_motion = true;
-    Bench bench{BUS};
+    mock::can::Bus can;
+    Bench bench{can};
     bench.add(motor);
-    device::CanBus bus{hal::can::Bus{BUS}};
+    device::CanBus bus{can};
     device::Joint joint;
     DmMotor driver{bus, motor_config(joint)};
     assert(bus.init());
@@ -171,11 +170,12 @@ void test_no_motor()
 {
     // 总线上没有电机：停在核对阶段直到超时，只发过寄存器读请求，没发过控制帧
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     motor.powered = false;
-    Bench bench{BUS};
+    mock::can::Bus can;
+    Bench bench{can};
     bench.add(motor);
-    device::CanBus bus{hal::can::Bus{BUS}};
+    device::CanBus bus{can};
     device::Joint joint;
     DmMotor driver{bus, motor_config(joint)};
     assert(bus.init());
@@ -200,11 +200,12 @@ void test_no_motor()
 void test_mismatch()
 {
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     motor.torque_max = 7.0F;
-    Bench bench{BUS};
+    mock::can::Bus can;
+    Bench bench{can};
     bench.add(motor);
-    device::CanBus bus{hal::can::Bus{BUS}};
+    device::CanBus bus{can};
     device::Joint joint;
     DmMotor driver{bus, motor_config(joint)};
     assert(bus.init());
@@ -220,11 +221,12 @@ void test_mismatch()
 void test_enable_failure()
 {
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     motor.refuse_enable = true;
-    Bench bench{BUS};
+    mock::can::Bus can;
+    Bench bench{can};
     bench.add(motor);
-    device::CanBus bus{hal::can::Bus{BUS}};
+    device::CanBus bus{can};
     device::Joint joint;
     DmMotor driver{bus, motor_config(joint)};
     assert(bus.init());

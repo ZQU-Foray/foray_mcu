@@ -15,8 +15,6 @@ namespace
 using device::CanBus;
 using Filter = CanBus::Filter;
 
-constexpr std::uint8_t BUS{0U};
-
 struct Recorder final
 {
     std::uint32_t frames{0U};
@@ -50,26 +48,28 @@ CanBus::Client client_of(Recorder &recorder, bool transmits = true)
     return CanBus::Client{&recorder, on_frame, transmits ? on_transmit : nullptr};
 }
 
-void inject(std::uint32_t identifier, hal::can::IdentifierType type = hal::can::IdentifierType::STANDARD)
+void inject(mock::can::Bus &can,
+            std::uint32_t identifier,
+            hal::can::IdentifierType type = hal::can::IdentifierType::STANDARD)
 {
     hal::can::Frame frame{};
     frame.identifier = identifier;
     frame.identifier_type = type;
     frame.length = 8U;
-    assert(mock::can::inject(BUS, frame));
+    assert(can.inject(frame));
 }
 
 void reset()
 {
     mock::reset();
-    mock::can::reset();
     g_sequence = 0U;
 }
 
 void test_dispatch()
 {
     reset();
-    CanBus bus{hal::can::Bus{BUS}};
+    mock::can::Bus can;
+    CanBus bus{can};
     Recorder dji;
     Recorder dm;
     Recorder capacitor;
@@ -81,19 +81,19 @@ void test_dispatch()
     assert(bus.attach(client_of(capacitor, false), capacitor_filters.data(), capacitor_filters.size()));
 
     // init() 之前不收也不调回调
-    inject(0x201U);
+    inject(can, 0x201U);
     bus.receive();
     bus.transmit(5U);
     assert(dji.frames == 0U && dji.transmits == 0U && !bus.is_ready());
     assert(bus.init() && bus.init() && bus.is_ready());
 
     mock::set_now_us(1234U);
-    inject(0x205U);
-    inject(0x011U);
-    inject(0x012U);
-    inject(0x1ABCDEU, hal::can::IdentifierType::EXTENDED);
-    inject(0x1ABCDEU); // 同号的标准帧：不属于扩展帧的登记项
-    inject(0x300U);
+    inject(can, 0x205U);
+    inject(can, 0x011U);
+    inject(can, 0x012U);
+    inject(can, 0x1ABCDEU, hal::can::IdentifierType::EXTENDED);
+    inject(can, 0x1ABCDEU); // 同号的标准帧：不属于扩展帧的登记项
+    inject(can, 0x300U);
     bus.receive();
     assert(dji.frames == 2U && dji.last_identifier == 0x205U); // 包括 init() 之前排队的 0x201
     assert(dji.last_received_us == 1234U);                     // 帧带着接收时刻
@@ -111,13 +111,14 @@ void test_dispatch()
     hal::can::Frame frame{};
     frame.identifier = 0x200U;
     frame.length = 8U;
-    assert(hal::can::send(bus.bus(), frame) == hal::can::SendResult::QUEUED && mock::can::sent_count(BUS) == 1U);
+    assert(bus.bus().send(frame) == hal::can::SendResult::QUEUED && can.sent_count() == 1U);
 }
 
 void test_attach_rules()
 {
     reset();
-    CanBus bus{hal::can::Bus{BUS}};
+    mock::can::Bus can;
+    CanBus bus{can};
     Recorder first;
     Recorder second;
     const std::array<Filter, 1> range{{{0x201U, 0x208U}}};
@@ -140,13 +141,14 @@ void test_attach_rules()
     // 前面失败的都没留下：0x011 还能登记
     assert(bus.attach(client_of(second), fine.data(), fine.size()));
     assert(bus.init());
-    inject(0x011U);
-    inject(0x203U);
+    inject(can, 0x011U);
+    inject(can, 0x203U);
     bus.receive();
     assert(first.frames == 1U && second.frames == 1U);
 
     // 登记表满
-    CanBus full{hal::can::Bus{1U}};
+    mock::can::Bus other_can;
+    CanBus full{other_can};
     Recorder recorders[CanBus::MAXIMUM_CLIENTS + 1U];
     for (std::size_t index = 0U; index < CanBus::MAXIMUM_CLIENTS; ++index)
     {
@@ -161,7 +163,8 @@ void test_attach_rules()
 void test_fallback_and_claim()
 {
     reset();
-    CanBus bus{hal::can::Bus{BUS}};
+    mock::can::Bus can;
+    CanBus bus{can};
     Recorder motor;
     Recorder logger;
     const std::array<Filter, 1> range{{{0x201U, 0x204U}}};
@@ -169,19 +172,20 @@ void test_fallback_and_claim()
     assert(bus.attach_fallback(client_of(logger, false)));
     assert(!bus.attach_fallback(client_of(logger, false))); // 只能有一个兜底
     assert(bus.init());
-    inject(0x202U);
-    inject(0x123U);
-    inject(0x7FFU);
+    inject(can, 0x202U);
+    inject(can, 0x123U);
+    inject(can, 0x7FFU);
     bus.receive();
     assert(motor.frames == 1U && logger.frames == 2U && bus.statistics().unclaimed_count == 0U);
 
     // 每条总线只有一个接收方：别人已占住时 init() 失败；总线没启动时失败
-    CanBus second{hal::can::Bus{BUS}};
+    CanBus second{can};
     assert(!second.init());
-    mock::can::set_ready(1U, false);
-    CanBus not_ready{hal::can::Bus{1U}};
+    mock::can::Bus not_ready_can;
+    not_ready_can.set_ready(false);
+    CanBus not_ready{not_ready_can};
     assert(!not_ready.init());
-    mock::can::set_ready(1U, true);
+    not_ready_can.set_ready(true);
     assert(not_ready.init());
 }
 

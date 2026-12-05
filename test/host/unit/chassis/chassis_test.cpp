@@ -22,8 +22,6 @@ using device::DjiMotor;
 using device::Joint;
 using device::JointMechanics;
 
-constexpr std::uint8_t BUS_WHEELS{0U};
-constexpr std::uint8_t BUS_STEERS{1U};
 constexpr std::size_t JOINT_COUNT{Chassis::JOINT_COUNT};
 constexpr JointMechanics MECHANICS{1, 1.0F, 0.0F, 3000U};
 constexpr float TWO_PI{6.28318530718F};
@@ -31,7 +29,6 @@ constexpr float TWO_PI{6.28318530718F};
 void reset()
 {
     mock::reset();
-    mock::can::reset();
     mock::set_now_us(1000U);
 }
 
@@ -119,11 +116,11 @@ struct SentFrames
     bool has_steers{false};
 };
 
-SentFrames take_sent()
+SentFrames take_sent(mock::can::Bus &wheels, mock::can::Bus &steers)
 {
     SentFrames frames{};
     hal::can::Frame frame{};
-    while (mock::can::pop_sent(BUS_WHEELS, frame))
+    while (wheels.pop_sent(frame))
     {
         if (frame.identifier == 0x200U)
         {
@@ -131,7 +128,7 @@ SentFrames take_sent()
             frames.has_wheels = true;
         }
     }
-    while (mock::can::pop_sent(BUS_STEERS, frame))
+    while (steers.pop_sent(frame))
     {
         if (frame.identifier == 0x1FEU)
         {
@@ -184,12 +181,12 @@ struct Rig
 
     void feedback_wheel(std::size_t index, std::uint16_t angle, std::int16_t rpm)
     {
-        mock::can::inject(BUS_WHEELS, static_cast<std::uint32_t>(0x201U + index), feedback(angle, rpm, 0, 30U));
+        can_wheels.inject(static_cast<std::uint32_t>(0x201U + index), feedback(angle, rpm, 0, 30U));
     }
 
     void feedback_steer(std::size_t index, std::uint16_t angle, std::int16_t rpm)
     {
-        mock::can::inject(BUS_STEERS, static_cast<std::uint32_t>(0x205U + index), feedback(angle, rpm, 0, 30U));
+        can_steers.inject(static_cast<std::uint32_t>(0x205U + index), feedback(angle, rpm, 0, 30U));
     }
 
     void feedback_all()
@@ -242,8 +239,10 @@ struct Rig
         command(enable, modes, targets);
     }
 
-    device::CanBus bus_wheels{hal::can::Bus{BUS_WHEELS}};
-    device::CanBus bus_steers{hal::can::Bus{BUS_STEERS}};
+    mock::can::Bus can_wheels;
+    mock::can::Bus can_steers;
+    device::CanBus bus_wheels{can_wheels};
+    device::CanBus bus_steers{can_steers};
     std::array<Joint, JOINT_COUNT> joints{};
     std::array<Chassis::CaptureSample, 16> capture_buffer{};
     DjiMotor driver_wheels;
@@ -285,7 +284,7 @@ void test_torque_frames()
     assert(near(report.axes[0].output_newton_meter, 1.0F, 1.0e-5F));
     assert(near(report.axes[4].output_newton_meter, 0.5F, 1.0e-5F));
 
-    const SentFrames frames = take_sent();
+    const SentFrames frames = take_sent(rig.can_wheels, rig.can_steers);
     assert(frames.has_wheels && frames.has_steers);
     // M3508_268_17：1 N·m / 0.2463 = 4.060 A → 4.060 / 20 × 16384 = 3326
     assert(std::abs(static_cast<int>(slot_of(frames.wheels, 0U)) - 3326) <= 1);
@@ -309,7 +308,7 @@ void test_slot_mapping()
     rig.command(1U, modes, targets);
     rig.cycle();
 
-    const SentFrames frames = take_sent();
+    const SentFrames frames = take_sent(rig.can_wheels, rig.can_steers);
     assert(frames.has_wheels && frames.has_steers);
     assert(std::abs(static_cast<int>(slot_of(frames.wheels, 3U))) > 0);
     assert(slot_of(frames.wheels, 0U) == 0 && slot_of(frames.wheels, 1U) == 0 && slot_of(frames.wheels, 2U) == 0);
@@ -386,7 +385,7 @@ void test_limit()
     assert(near(rig.chassis.report().axes[0].output_newton_meter, 3.69F, 1.0e-5F));
     assert(near(rig.chassis.report().axes[4].output_newton_meter, 2.0F, 1.0e-5F));
 
-    const SentFrames frames = take_sent();
+    const SentFrames frames = take_sent(rig.can_wheels, rig.can_steers);
     assert(frames.has_wheels && frames.has_steers);
     assert(slot_of(frames.wheels, 0U) > 0 && slot_of(frames.wheels, 0U) < 16384);
     assert(slot_of(frames.steers, 0U) > 0 && slot_of(frames.steers, 0U) < 16384);
@@ -484,7 +483,7 @@ void test_torque_limit()
     assert(near(rig.chassis.report().axes[4].output_newton_meter, 0.5F));
     assert(near(rig.chassis.report().torque_limit_newton_meter, 0.5F));
 
-    const SentFrames frames = take_sent();
+    const SentFrames frames = take_sent(rig.can_wheels, rig.can_steers);
     assert(frames.has_wheels && frames.has_steers);
     // 0.5 N·m 轮：0.5 / 0.2463 = 2.03 A → 2.03 / 20 × 16384 = 1663
     assert(std::abs(static_cast<int>(slot_of(frames.wheels, 0U)) - 1663) <= 1);

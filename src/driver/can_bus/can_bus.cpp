@@ -103,7 +103,7 @@ bool CanBus::init() noexcept
     {
         return true;
     }
-    if (!hal::can::is_ready(bus_) || !hal::can::claim_receiver(bus_))
+    if (!bus_.is_ready() || !bus_.claim_receiver())
     {
         return false;
     }
@@ -118,7 +118,7 @@ void CanBus::receive() noexcept
         return;
     }
     hal::can::Frame frame{};
-    while (hal::can::receive(bus_, frame) == hal::can::ReceiveResult::RECEIVED)
+    while (bus_.receive(frame) == hal::can::ReceiveResult::RECEIVED)
     {
         ++received_count_;
         bool routed = false;
@@ -165,7 +165,7 @@ CanBus::Statistics CanBus::statistics() const noexcept
     Statistics result{};
     result.received_count = received_count_;
     result.unclaimed_count = unclaimed_count_;
-    result.port = hal::can::statistics(bus_);
+    result.port = bus_.statistics();
     return result;
 }
 

@@ -19,7 +19,7 @@ namespace device
  *   区间与别人已登记的重叠时 attach() 失败（装配错误，boot 应失败）。
  * - 没有登记项认领的帧交给兜底（attach_fallback()，可选），否则计数后丢掉。
  * - receive() 取空接收队列并分发；transmit(now) 按登记顺序调用每个驱动的每周期回调（老化、状态机、发送）。
- *   驱动直接用 bus() 发送：hal::can::send() 允许多方调用。
+ *   驱动直接用 bus() 发送：hal::can::Bus::send() 允许多方调用。
  * - 一条总线只归一个任务（D3）：receive()、transmit() 与读写这条总线上关节的能力在同一个任务里调用，不做跨任务同步。
  *
  * 开销：每帧查一遍登记表（最多 MAXIMUM_FILTERS 项）加一次间接调用。1 Mbps 下一条总线最多约 9000 帧/秒，可以忽略。
@@ -57,7 +57,7 @@ class CanBus final
         hal::can::Statistics port{};       // port 的计数
     };
 
-    constexpr explicit CanBus(hal::can::Bus bus) noexcept : bus_{bus} {}
+    constexpr explicit CanBus(hal::can::Bus &bus) noexcept : bus_{bus} {}
     CanBus(const CanBus &) = delete;
     CanBus &operator=(const CanBus &) = delete;
     CanBus(CanBus &&) = delete;
@@ -90,7 +90,7 @@ class CanBus final
     void transmit(hal::os::Microseconds now) noexcept;
 
     /** @brief 驱动用它发送。 */
-    [[nodiscard]] constexpr hal::can::Bus bus() const noexcept
+    [[nodiscard]] hal::can::Bus &bus() const noexcept
     {
         return bus_;
     }
@@ -106,7 +106,7 @@ class CanBus final
 
     [[nodiscard]] bool add_client(const Client &client, std::uint8_t &index) noexcept;
 
-    hal::can::Bus bus_;
+    hal::can::Bus &bus_;
     std::array<Client, MAXIMUM_CLIENTS> clients_{};
     std::size_t client_count_{0U};
     std::array<Route, MAXIMUM_FILTERS> routes_{};

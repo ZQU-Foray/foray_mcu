@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <mutex>
 
 // 宿主测试控制 hal 外设替身的接口。
@@ -23,41 +24,69 @@
 namespace mock::can
 {
 
-inline constexpr std::uint8_t BUS_COUNT{8U};
-/** 每条总线的接收队列与发送记录最多保存的帧数，超出时与真实 port 一样丢弃并计数。 */
+/** 接收队列与发送记录最多保存的帧数，超出时与真实 port 一样丢弃并计数。 */
 inline constexpr std::size_t QUEUE_CAPACITY{64U};
 
 /**
- * 全部总线恢复为：已启动、不在 Bus-Off、接收方未占用、队列与发送记录为空、统计为 0、send() 返回 QUEUED。
+ * hal::can::Bus 的替身对象。新建时：已启动、不在 Bus-Off、接收方未占用、队列与发送记录为空、统计为 0、
+ * send() 返回 QUEUED。参数检查、结果优先级与 DM-MC02 的 port 一致。全部函数线程安全。
  */
-void reset() noexcept;
+class Bus final : public hal::can::Bus
+{
+  public:
+    Bus() = default; // std::deque 的默认构造可能分配内存
 
-/** 设置总线是否已启动；未启动时 is_ready() 为 false，send()、空队列的 receive() 返回 NOT_READY。 */
-void set_ready(std::uint8_t bus, bool ready) noexcept;
+    [[nodiscard]] bool is_ready() const noexcept override;
+    [[nodiscard]] bool claim_receiver() noexcept override;
+    [[nodiscard]] hal::can::SendResult send(const hal::can::Frame &frame) noexcept override;
+    [[nodiscard]] hal::can::ReceiveResult receive(hal::can::Frame &frame) noexcept override;
+    [[nodiscard]] bool set_receive_notification(hal::Callback callback, void *context) noexcept override;
+    [[nodiscard]] hal::can::Statistics statistics() const noexcept override;
 
-/** 模拟 Bus-Off：is_ready() 为 false，send() 与空队列的 receive() 返回 BUS_OFF。 */
-void set_bus_off(std::uint8_t bus, bool bus_off) noexcept;
+    /** 设置总线是否已启动；未启动时 is_ready() 为 false，send()、空队列的 receive() 返回 NOT_READY。 */
+    void set_ready(bool ready) noexcept;
 
-/** 强制 send() 返回 result（如 QUEUE_FULL）。只有 QUEUED 会把帧记进发送记录。 */
-void set_send_result(std::uint8_t bus, hal::can::SendResult result) noexcept;
+    /** 模拟 Bus-Off：is_ready() 为 false，send() 与空队列的 receive() 返回 BUS_OFF。 */
+    void set_bus_off(bool bus_off) noexcept;
 
-/** 模拟收到一帧：received_us 写为当时的模拟时刻，放进接收队列并调用登记的接收通知。队列满时丢弃、计入 rx_dropped_count，返回 false。 */
-bool inject(std::uint8_t bus, const hal::can::Frame &frame) noexcept;
+    /** 强制 send() 返回 result（如 QUEUE_FULL）。只有 QUEUED 会把帧记进发送记录。 */
+    void set_send_result(hal::can::SendResult result) noexcept;
 
-/** 便利写法：注入一帧 8 字节的标准帧。 */
-bool inject(std::uint8_t bus, std::uint32_t identifier, const std::array<std::uint8_t, 8> &data) noexcept;
+    /**
+     * 模拟收到一帧：received_us 写为当时的模拟时刻，放进接收队列，再在调用线程里调用登记的接收通知（不持锁）。
+     * 队列满时丢弃、计入 rx_dropped_count，返回 false。
+     */
+    bool inject(const hal::can::Frame &frame) noexcept;
 
-/** 发送记录里的帧数（send() 返回 QUEUED 的帧，按发送顺序）。 */
-[[nodiscard]] std::size_t sent_count(std::uint8_t bus) noexcept;
+    /** 便利写法：注入一帧 8 字节的标准帧。 */
+    bool inject(std::uint32_t identifier, const std::array<std::uint8_t, 8> &data) noexcept;
 
-/** 取出最早的一条发送记录；没有时返回 false。 */
-bool pop_sent(std::uint8_t bus, hal::can::Frame &frame) noexcept;
+    /** 发送记录里的帧数（send() 返回 QUEUED 的帧，按发送顺序）。 */
+    [[nodiscard]] std::size_t sent_count() const noexcept;
 
-/** 最后一次 QUEUED 的帧（不从记录里取出）；从没发过时返回 false。 */
-bool last_sent(std::uint8_t bus, hal::can::Frame &frame) noexcept;
+    /** 取出最早的一条发送记录；没有时返回 false。 */
+    bool pop_sent(hal::can::Frame &frame) noexcept;
 
-/** 设置 statistics() 返回的计数（rx_dropped_count 在 inject() 丢帧时还会再加）。 */
-void set_statistics(std::uint8_t bus, const hal::can::Statistics &statistics) noexcept;
+    /** 最后一次 QUEUED 的帧（不从记录里取出）；从没发过时返回 false。 */
+    bool last_sent(hal::can::Frame &frame) const noexcept;
+
+    /** 设置 statistics() 返回的计数（rx_dropped_count 在 inject() 丢帧时还会再加）。 */
+    void set_statistics(const hal::can::Statistics &statistics) noexcept;
+
+  private:
+    mutable std::mutex mutex_;
+    bool ready_{true};
+    bool bus_off_{false};
+    bool receiver_claimed_{false};
+    hal::can::SendResult send_result_{hal::can::SendResult::QUEUED};
+    std::deque<hal::can::Frame> received_{};
+    std::deque<hal::can::Frame> sent_{};
+    bool has_last_sent_{false};
+    hal::can::Frame last_sent_{};
+    hal::can::Statistics statistics_{};
+    hal::Callback notification_{nullptr};
+    void *context_{nullptr};
+};
 
 } // namespace mock::can
 

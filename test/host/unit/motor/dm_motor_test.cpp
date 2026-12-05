@@ -28,7 +28,6 @@ using dm_test::is_register_request;
 using dm_test::is_system_command;
 using Phase = DmMotor::Phase;
 
-constexpr std::uint8_t BUS{0U};
 constexpr std::size_t VERIFY_ROUNDS{7U}; // 读模式、失能、三个量程、写超时，第 7 轮收到回显
 // 多数测试只下一次指令再看好几轮，把关节的指令超时放宽到 1 s；默认 3 ms 的超时单独测
 constexpr JointMechanics LONG_TIMEOUT{1, 1.0F, 0.0F, 1000000U};
@@ -37,7 +36,9 @@ constexpr float PMAX{device::dm::DM_J4310.limits.position_rad};
 static_assert(PMAX == 3.14159F);
 
 // 构造函数是 constexpr：作全局对象时常量初始化，不依赖全局构造顺序
-device::CanBus g_constant_bus{hal::can::Bus{BUS}};
+// 替身总线本身不是常量初始化（std::deque），但绑定它的引用是常量表达式
+mock::can::Bus g_constant_can;
+device::CanBus g_constant_bus{g_constant_can};
 Joint g_constant_joint;
 constexpr DmMotor::Config constant_config()
 {
@@ -55,7 +56,6 @@ static_assert(device::can_load_percent(DmMotor::frames_per_second(3U, 1000U)) ==
 void reset()
 {
     mock::reset();
-    mock::can::reset();
     mock::set_now_us(1000U);
 }
 
@@ -110,8 +110,9 @@ struct Rig final
         return config;
     }
 
-    Bench bench{BUS};
-    device::CanBus bus{hal::can::Bus{BUS}};
+    mock::can::Bus can; // 每个 Rig 一条替身总线
+    Bench bench{can};
+    device::CanBus bus{can};
     std::array<Joint, DmMotor::MAXIMUM_MOTORS> joints{};
     DmMotor driver;
     dm_test::BusLoop loop{bus};
@@ -152,13 +153,13 @@ void enable_and_confirm(Rig &rig, std::size_t index = 0U)
 void test_verification_sequence()
 {
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     Rig rig{one_motor()};
     rig.bench.add(motor);
     Joint &joint = rig.joints[0];
     assert(rig.snapshot().phase == Phase::STOPPED);
     rig.loop.process(); // 没有 init() 不发送
-    assert(mock::can::sent_count(BUS) == 0U);
+    assert(rig.can.sent_count() == 0U);
     assert(rig.start());
     assert(rig.snapshot().phase == Phase::VERIFYING);
     // 关节已接上：支持力矩与阻抗，绝对位置，有温度；最大力矩 10 N·m；核对完成前不能使能
@@ -220,7 +221,7 @@ void test_verification_sequence()
 void test_retry_and_late_power()
 {
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     motor.powered = false;
     Rig rig{one_motor()};
     rig.bench.add(motor);
@@ -236,11 +237,11 @@ void test_retry_and_late_power()
     assert(sent == 3U && rig.statistics().request_timeout_count == 2U);
 
     // 发送队列满：不算发出，下一轮就重试，不等 20 ms
-    mock::can::set_send_result(BUS, hal::can::SendResult::QUEUE_FULL);
+    rig.can.set_send_result(hal::can::SendResult::QUEUE_FULL);
     mock::advance_us(DmMotor::REQUEST_TIMEOUT_US);
     rig.cycle(3U);
     assert(rig.statistics().tx_result_counts[static_cast<std::size_t>(hal::can::SendResult::QUEUE_FULL)] == 3U);
-    mock::can::set_send_result(BUS, hal::can::SendResult::QUEUED);
+    rig.can.set_send_result(hal::can::SendResult::QUEUED);
 
     // 电机上电后接上
     motor.powered = true;
@@ -250,8 +251,8 @@ void test_retry_and_late_power()
 
     // 重发造成的重复应答：丢弃，不当成反馈
     const DmMotor::Snapshot before = rig.snapshot();
-    dm_test::inject(BUS, 0x11U, 8U, Bytes{0x01U, 0x00U, 0x55U, 0x09U, 0xE8U, 0x03U, 0x00U, 0x00U});
-    dm_test::inject(BUS, 0x11U, 8U, Bytes{0x01U, 0x00U, 0x33U, 0x0AU, 0x01U, 0x00U, 0x00U, 0x00U});
+    dm_test::inject(rig.can, 0x11U, 8U, Bytes{0x01U, 0x00U, 0x55U, 0x09U, 0xE8U, 0x03U, 0x00U, 0x00U});
+    dm_test::inject(rig.can, 0x11U, 8U, Bytes{0x01U, 0x00U, 0x33U, 0x0AU, 0x01U, 0x00U, 0x00U, 0x00U});
     rig.cycle();
     const DmMotor::Snapshot after = rig.snapshot();
     assert(rig.statistics().stale_reply_count == 2U);
@@ -272,7 +273,7 @@ DmMotor::Snapshot verify_with(FakeMotor &motor, std::size_t rounds = VERIFY_ROUN
         Joint &joint = rig.joints[0];
         assert(!joint.available() && !joint.enable() && !joint.set_torque(1.0F) && joint.state().fault);
         rig.cycle(5U); // 核对不符：不再发任何帧
-        assert(rig.bench.sent_count() == 0U && mock::can::sent_count(BUS) == 0U);
+        assert(rig.bench.sent_count() == 0U && rig.can.sent_count() == 0U);
     }
     return snapshot;
 }
@@ -281,7 +282,7 @@ void test_mismatch()
 {
     {
         reset();
-        FakeMotor motor{BUS, 1U, 0x11U};
+        FakeMotor motor{1U, 0x11U};
         motor.control_mode = static_cast<std::uint32_t>(Dm::ControlMode::VELOCITY);
         motor.state = Dm::State::ENABLED; // 单片机复位前电机还在使能
         const DmMotor::Snapshot snapshot = verify_with(motor);
@@ -294,7 +295,7 @@ void test_mismatch()
     {
         // 没改过 PMAX 的出厂电机（12.5）：判为不符
         reset();
-        FakeMotor motor{BUS, 1U, 0x11U};
+        FakeMotor motor{1U, 0x11U};
         motor.position_max = 12.5F;
         const DmMotor::Snapshot snapshot = verify_with(motor);
         assert(snapshot.phase == Phase::MISMATCH && snapshot.mismatch_register == 0x15U);
@@ -302,33 +303,33 @@ void test_mismatch()
     }
     {
         reset();
-        FakeMotor motor{BUS, 1U, 0x11U};
+        FakeMotor motor{1U, 0x11U};
         motor.velocity_max = 45.0F;
         assert(verify_with(motor).mismatch_register == 0x16U);
     }
     {
         reset();
-        FakeMotor motor{BUS, 1U, 0x11U};
+        FakeMotor motor{1U, 0x11U};
         motor.torque_max = 9.99F;
         assert(verify_with(motor).mismatch_register == 0x17U);
     }
     {
         reset();
-        FakeMotor motor{BUS, 1U, 0x11U};
+        FakeMotor motor{1U, 0x11U};
         motor.echo_wrong_timeout = true;
         const DmMotor::Snapshot snapshot = verify_with(motor);
         assert(snapshot.mismatch_register == 0x09U && snapshot.timeout_ticks == 1001U);
     }
     {
         reset();
-        FakeMotor motor{BUS, 1U, 0x11U};
+        FakeMotor motor{1U, 0x11U};
         motor.position_max = 3.1415925F; // 相对误差约 8e-7：调试助手写入的十进制换算误差，算一致
         assert(verify_with(motor).phase == Phase::READY);
     }
     {
         // 不认识的模式：不知道失能该用哪个帧 ID，读完模式就判为不符
         reset();
-        FakeMotor motor{BUS, 1U, 0x11U};
+        FakeMotor motor{1U, 0x11U};
         motor.control_mode = 0U;
         const DmMotor::Snapshot snapshot = verify_with(motor, 2U);
         assert(snapshot.phase == Phase::MISMATCH && snapshot.mismatch_register == 0x0AU);
@@ -344,9 +345,8 @@ void test_config_validation()
         Rig rig{config};
         assert(rig.bus.init() && !rig.driver.init());
         rig.loop.process();
-        assert(mock::can::sent_count(BUS) == 0U);
+        assert(rig.can.sent_count() == 0U);
         assert(!rig.joints[0].supports(device::JointMode::TORQUE)); // 失败时关节没被接上
-        mock::can::reset();
     };
     DmMotor::Config config = one_motor();
     config.count = 0U;
@@ -389,7 +389,8 @@ void test_config_validation()
     config.motors[1].joint = &shared;
     rejects(config);
     {
-        device::CanBus other_bus{hal::can::Bus{1U}};
+        mock::can::Bus other_can;
+        device::CanBus other_bus{other_can};
         DmMotor::Config other = one_motor();
         other.motors[0].joint = &shared;
         DmMotor owner{other_bus, other};
@@ -420,7 +421,7 @@ void test_config_validation()
 void test_enable_flow()
 {
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     Rig rig{one_motor()};
     rig.bench.add(motor);
     Joint &joint = rig.joints[0];
@@ -473,7 +474,7 @@ void test_command_timeout()
 {
     // 关节默认的 3 ms 指令超时：能力停止刷新指令，驱动按 0 力矩发，电机仍使能
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     DmMotor::Config config = one_motor();
     config.motors[0].mechanics = JointMechanics{};
     Rig rig{config};
@@ -495,7 +496,7 @@ void test_stamps_after_round_start()
     // 上板时一轮开始（now）之后，帧才收到、指令才下，时间戳都比 now 晚一点（2026-11-02 上板发现）：
     // 不能被当成离线，也不能被当成指令超时
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     DmMotor::Config config = one_motor();
     config.motors[0].mechanics = JointMechanics{}; // 默认 3 ms 指令超时
     Rig rig{config};
@@ -531,7 +532,7 @@ void test_stamps_after_round_start()
 void test_enable_confirm_guard()
 {
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     Rig rig{one_motor()};
     rig.bench.add(motor);
     assert(rig.start());
@@ -553,7 +554,7 @@ void test_enable_confirm_guard()
 void test_enable_failure()
 {
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     Rig rig{one_motor()};
     rig.bench.add(motor);
     Joint &joint = rig.joints[0];
@@ -593,7 +594,7 @@ void test_enable_failure()
 void test_fault_and_reset_while_enabled()
 {
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     Rig rig{one_motor()};
     rig.bench.add(motor);
     Joint &joint = rig.joints[0];
@@ -628,7 +629,7 @@ void test_fault_and_reset_while_enabled()
 void test_link_timeout()
 {
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     Rig rig{one_motor()};
     rig.bench.add(motor);
     assert(rig.start());
@@ -653,7 +654,7 @@ void test_link_timeout()
 void test_position_wrap_and_mechanics()
 {
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     DmMotor::Config config = one_motor();
     config.motors[0].mechanics = JointMechanics{-1, 2.0F, 0.5F, 1000000U}; // 反向、外接 2:1、零点 0.5 rad
     Rig rig{config};
@@ -691,8 +692,8 @@ void test_shared_master_id()
 {
     // 两台电机都用出厂的 MST_ID 0：按 D0–D1（应答）与 D0 低 4 位（反馈）分开
     reset();
-    FakeMotor first{BUS, 1U, 0x000U};
-    FakeMotor second{BUS, 2U, 0x000U};
+    FakeMotor first{1U, 0x000U};
+    FakeMotor second{2U, 0x000U};
     first.position = 40000U;
     second.position = 20000U;
     DmMotor::Config config{};
@@ -724,18 +725,18 @@ void test_shared_master_id()
 void test_unknown_frames_and_reinit()
 {
     reset();
-    FakeMotor motor{BUS, 1U, 0x11U};
+    FakeMotor motor{1U, 0x11U};
     Rig rig{one_motor()};
     rig.bench.add(motor);
     assert(rig.start());
     verify(rig);
-    dm_test::inject(BUS, 0x205U, 8U, Bytes{});                                                       // 别的设备
-    dm_test::inject(BUS, 0x011U, 8U, Bytes{0x12U, 0x80U, 0x00U, 0x7FU, 0xF8U, 0x00U, 0x1AU, 0x1CU}); // 别的 ESC_ID
+    dm_test::inject(rig.can, 0x205U, 8U, Bytes{});                                                       // 别的设备
+    dm_test::inject(rig.can, 0x011U, 8U, Bytes{0x12U, 0x80U, 0x00U, 0x7FU, 0xF8U, 0x00U, 0x1AU, 0x1CU}); // 别的 ESC_ID
     hal::can::Frame extended{};
     extended.identifier = 0x11U;
     extended.identifier_type = hal::can::IdentifierType::EXTENDED;
     extended.length = 8U;
-    assert(mock::can::inject(BUS, extended));
+    assert(rig.can.inject(extended));
     rig.cycle();
     // 不是本组 MST_ID 的帧由 CanBus 计数；MST_ID 对、内容不对的由驱动计数
     assert(rig.statistics().unknown_frame_count == 1U && rig.bus.statistics().unclaimed_count == 2U);

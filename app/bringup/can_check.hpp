@@ -27,7 +27,7 @@ class CanCheck final
         bool bus_ready;                      // 总线启动且不在 Bus-Off
     };
 
-    constexpr explicit CanCheck(hal::can::Bus bus) noexcept : bus_{bus} {}
+    constexpr explicit CanCheck(hal::can::Bus &bus) noexcept : bus_{bus} {}
 
     /** 占住总线的接收；被占用时返回 false。 */
     [[nodiscard]] bool init() noexcept;
@@ -40,7 +40,7 @@ class CanCheck final
     }
 
   private:
-    hal::can::Bus bus_;
+    hal::can::Bus &bus_;
     Report report_{};
 };
 

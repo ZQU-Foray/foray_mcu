@@ -8,13 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 
-// 硬件契约：Classic CAN 总线。句柄由各板的 board.hpp 给出，实现由 port 提供，
-// 宿主测试由 platform/mock 提供。
-
-namespace hal
-{
-class HandleAccess; // 只有 platform 能读句柄的编号（hal/handle_access.hpp）
-} // namespace hal
+// 硬件契约：Classic CAN 总线。接口由 port 实现，宿主测试由 platform/mock 实现；对象由各板的 board.hpp 给出。
 
 namespace hal::can
 {
@@ -33,7 +27,7 @@ enum class SendResult : std::uint8_t
     QUEUE_FULL = 1U,       // 硬件发送队列已满，这一帧没有发
     NOT_READY = 2U,        // 总线没有启动（hal::init() 失败或还没调用）
     BUS_OFF = 3U,          // 正处于 Bus-Off，等待自动恢复
-    INVALID_ARGUMENT = 4U, // 编号无效、标识符超出范围或长度超过 MAX_DATA_LENGTH
+    INVALID_ARGUMENT = 4U, // 标识符超出范围或长度超过 MAX_DATA_LENGTH
     ERROR = 5U
 };
 inline constexpr std::size_t SEND_RESULT_COUNT{6U};
@@ -67,7 +61,7 @@ struct Statistics final
 };
 
 /**
- * @brief 一条 CAN 总线的句柄（Classic CAN，最多 8 字节数据）。
+ * @brief 一条 CAN 总线（抽象接口；Classic CAN，最多 8 字节数据）。
  *
  * - 发送：send() 把一帧放进硬件发送队列就返回，不等总线应答；
  * - 接收：port 在中断里把收到的帧放进软件接收队列，接收方用 receive() 取。软件队列只有一个消费者，
@@ -76,57 +70,58 @@ struct Statistics final
  * - 收到的帧带接收时刻 received_us：port 在中断里把帧放进软件队列时写入；
  * - 进入 Bus-Off 后 port 自动发起恢复（按 ISO 11898 等待 128 × 11 个隐性位后重新加入总线），每次计入 bus_off_count。
  *
- * 全部函数都是必选能力。句柄只含一个编号，可以拷贝，按值存进驱动的配置。
+ * 全部函数都是必选能力。不能拷贝：驱动在构造时拿引用，Config 里存指针。
  */
-class Bus final
+class Bus
 {
   public:
-    constexpr explicit Bus(std::uint8_t index) noexcept : index_{index} {}
+    Bus(const Bus &) = delete;
+    Bus &operator=(const Bus &) = delete;
 
-  private:
-    std::uint8_t index_; // 由 port 或 mock 解释
-    friend class hal::HandleAccess;
+    /**
+     * @brief 总线已启动且不在 Bus-Off。
+     * @note 任务与框架中断里都能调用，不阻塞。
+     */
+    [[nodiscard]] virtual bool is_ready() const noexcept = 0;
+
+    /**
+     * @brief 占住这条总线的接收：每条总线只有第一次调用成功。
+     * @return 已被占用时返回 false。
+     * @note 在初始化阶段由接收方调用一次（任务里），成功后才能 receive()。只发不收的一方不用调用。
+     */
+    [[nodiscard]] virtual bool claim_receiver() noexcept = 0;
+
+    /**
+     * @brief 把一帧放进硬件发送队列，不阻塞。
+     * @note 在任务里调用；多个任务可以向同一条总线发送（port 用临界区保护硬件队列）。
+     */
+    [[nodiscard]] virtual SendResult send(const Frame &frame) noexcept = 0;
+
+    /**
+     * @brief 从软件接收队列取一帧，不阻塞。
+     * @note 只有 claim_receiver() 成功的一方在任务里调用。
+     */
+    [[nodiscard]] virtual ReceiveResult receive(Frame &frame) noexcept = 0;
+
+    /**
+     * @brief 登记接收通知：有帧放进软件接收队列后，在框架中断里调用 callback(context)。
+     *        帧仍要用 receive() 取；通知只用来叫醒接收任务（如 Signal::notify()）。
+     * @param callback 传 nullptr 取消登记。
+     * @return 登记成功返回 true。
+     * @note 在任务里调用，一般在初始化阶段。
+     */
+    [[nodiscard]] virtual bool set_receive_notification(Callback callback, void *context) noexcept = 0;
+
+    /**
+     * @brief 读统计计数的一致快照。
+     * @note 在任务里调用，不阻塞。
+     */
+    [[nodiscard]] virtual Statistics statistics() const noexcept = 0;
+
+  protected:
+    constexpr Bus() noexcept = default;
+    ~Bus() = default; // 非虚析构：对象不经基类删除；虚析构会把 operator delete 与 malloc 链接进固件
 };
-
-/**
- * @brief 总线已启动且不在 Bus-Off。
- * @note 任务与框架中断里都能调用，不阻塞。
- */
-[[nodiscard]] bool is_ready(Bus bus) noexcept;
-
-/**
- * @brief 占住这条总线的接收：每条总线只有第一次调用成功。
- * @return 编号无效或已被占用时返回 false。
- * @note 在初始化阶段由接收方调用一次（任务里），成功后才能 receive()。只发不收的一方不用调用。
- */
-[[nodiscard]] bool claim_receiver(Bus bus) noexcept;
-
-/**
- * @brief 把一帧放进硬件发送队列，不阻塞。
- * @note 在任务里调用；多个任务可以向同一条总线发送（port 用临界区保护硬件队列）。
- */
-[[nodiscard]] SendResult send(Bus bus, const Frame &frame) noexcept;
-
-/**
- * @brief 从软件接收队列取一帧，不阻塞。
- * @note 只有 claim_receiver() 成功的一方在任务里调用。
- */
-[[nodiscard]] ReceiveResult receive(Bus bus, Frame &frame) noexcept;
-
-/**
- * @brief 登记接收通知：有帧放进软件接收队列后，在框架中断里调用 callback(context)。
- *        帧仍要用 receive() 取；通知只用来叫醒接收任务（如 Signal::notify()）。
- * @param callback 传 nullptr 取消登记。
- * @return 编号无效时返回 false。
- * @note 在任务里调用，一般在初始化阶段。
- */
-[[nodiscard]] bool set_receive_notification(Bus bus, Callback callback, void *context) noexcept;
-
-/**
- * @brief 读统计计数的一致快照。编号无效时返回全 0。
- * @note 在任务里调用，不阻塞。
- */
-[[nodiscard]] Statistics statistics(Bus bus) noexcept;
 
 } // namespace hal::can
 

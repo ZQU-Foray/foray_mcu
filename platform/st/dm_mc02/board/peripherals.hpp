@@ -2,6 +2,7 @@
 #define PLATFORM_ST_DM_MC02_BOARD_PERIPHERALS_HPP
 
 #include "hal/callback.hpp"
+#include "hal/can.hpp"
 #include "hal/gpio.hpp"
 #include "hal/nvs.hpp"
 #include "hal/pwm.hpp"
@@ -12,6 +13,28 @@
 // DM-MC02 port 的 hal 实现类。这里只有声明，不含厂商类型；成员函数在 port/<外设>.cpp 里实现。
 // 对象在 board.hpp 里定义。可见范围与 board.hpp 相同：只给组合根与本板的 port（规则 1）。
 // 每个对象只存 port 外设表的下标，收发状态在 port 的表里；port 用 static_assert 核对表长与 board.hpp 的个数。
+
+namespace port::can
+{
+
+/** port/can.cpp：总线表 HANDLES 的下标。 */
+class Bus final : public hal::can::Bus
+{
+  public:
+    constexpr explicit Bus(std::uint8_t index) noexcept : index_{index} {}
+
+    [[nodiscard]] bool is_ready() const noexcept override;
+    [[nodiscard]] bool claim_receiver() noexcept override;
+    [[nodiscard]] hal::can::SendResult send(const hal::can::Frame &frame) noexcept override;
+    [[nodiscard]] hal::can::ReceiveResult receive(hal::can::Frame &frame) noexcept override;
+    [[nodiscard]] bool set_receive_notification(hal::Callback callback, void *context) noexcept override;
+    [[nodiscard]] hal::can::Statistics statistics() const noexcept override;
+
+  private:
+    std::uint8_t index_;
+};
+
+} // namespace port::can
 
 namespace port::gpio
 {

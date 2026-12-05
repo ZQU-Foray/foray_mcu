@@ -22,14 +22,12 @@ using device::Joint;
 using device::JointMechanics;
 using Bytes = std::array<std::uint8_t, 8>;
 
-constexpr std::uint8_t BUS{0U};
 constexpr float PI{3.14159265F};
 constexpr JointMechanics LONG_TIMEOUT{1, 1.0F, 0.0F, 1000000U}; // 只下一次指令再看几轮
 
 void reset()
 {
     mock::reset();
-    mock::can::reset();
     mock::set_now_us(1000U);
 }
 
@@ -72,7 +70,8 @@ struct Rig final
         return config;
     }
 
-    device::CanBus bus{hal::can::Bus{BUS}};
+    mock::can::Bus can; // 每个 Rig 一条替身总线
+    device::CanBus bus{can};
     std::array<Joint, DjiMotor::MAXIMUM_MOTORS> joints{};
     DjiMotor driver;
 };
@@ -88,12 +87,12 @@ std::int16_t slot_of(const hal::can::Frame &frame, std::size_t slot)
 }
 
 /** 本轮发出的帧里，帧 ID 为 identifier 的那一帧。 */
-hal::can::Frame sent_frame(std::uint32_t identifier)
+hal::can::Frame sent_frame(mock::can::Bus &can, std::uint32_t identifier)
 {
     hal::can::Frame frame{};
     hal::can::Frame found{};
     bool seen = false;
-    while (mock::can::pop_sent(BUS, frame))
+    while (can.pop_sent(frame))
     {
         if (frame.identifier == identifier)
         {
@@ -126,7 +125,7 @@ void test_keep_alive_and_feedback()
     Rig rig{config};
     Joint &joint = rig.joints[0];
     rig.bus.transmit(0U); // 没有 init() 不发送
-    assert(mock::can::sent_count(BUS) == 0U);
+    assert(rig.can.sent_count() == 0U);
     assert(rig.start());
     // 接上即可使能（DJI 没有使能命令）；只支持力矩；最大力矩 0.3 × 20 = 6 N·m；位置从第一帧起算；有温度
     assert(joint.available() && joint.supports(device::JointMode::TORQUE) &&
@@ -136,12 +135,12 @@ void test_keep_alive_and_feedback()
 
     // 保活：没有请求出力也每周期发 0x200（C620 要先收到控制帧才回反馈）
     rig.cycle();
-    hal::can::Frame frame = sent_frame(0x200U);
+    hal::can::Frame frame = sent_frame(rig.can, 0x200U);
     assert(frame.length == 8U && frame.data == Bytes{});
 
     // 反馈 0x201：转子 4096、100 rpm、电流 50 计数、30 ℃
     mock::set_now_us(100000U);
-    assert(mock::can::inject(BUS, 0x201U, feedback(0x1000U, 100, 50, 30U)));
+    assert(rig.can.inject(0x201U, feedback(0x1000U, 100, 50, 30U)));
     rig.cycle();
     DjiMotor::Snapshot snapshot = rig.snapshot();
     assert(snapshot.ever_received && snapshot.online && snapshot.feedback_count == 1U);
@@ -155,9 +154,9 @@ void test_keep_alive_and_feedback()
     assert(state.temperature_celsius == 30.0F && !state.enabled && !state.fault);
 
     // 多圈：+4095 后跨零前进 +16，净 +4111 计数，输出轴 = 4111 / 8192 圈 / 19.2
-    assert(mock::can::inject(BUS, 0x201U, feedback(0x1FFFU, 0, 0, 30U)));
+    assert(rig.can.inject(0x201U, feedback(0x1FFFU, 0, 0, 30U)));
     rig.cycle();
-    assert(mock::can::inject(BUS, 0x201U, feedback(0x000FU, 0, 0, 30U)));
+    assert(rig.can.inject(0x201U, feedback(0x000FU, 0, 0, 30U)));
     rig.cycle();
     assert(rig.snapshot().total_angle_counts == 4111);
     assert(near(state.position_rad, 4111.0F / 8192.0F * 2.0F * PI / 19.2F, 1e-5F));
@@ -191,7 +190,7 @@ void test_torque_commands()
     hal::can::Frame high{};
     hal::can::Frame frame{};
     std::size_t frames = 0U;
-    while (mock::can::pop_sent(BUS, frame))
+    while (rig.can.pop_sent(frame))
     {
         ++frames;
         (frame.identifier == 0x200U ? low : high) = frame;
@@ -204,16 +203,16 @@ void test_torque_commands()
     // 超出能力：饱和到 ±16384；非有限值：清掉指令
     assert(first.set_torque(999.0F));
     rig.cycle();
-    assert(slot_of(sent_frame(0x200U), 0U) == 16384);
+    assert(slot_of(sent_frame(rig.can, 0x200U), 0U) == 16384);
     assert(!first.set_torque(std::numeric_limits<float>::quiet_NaN()));
     rig.cycle();
-    assert(slot_of(sent_frame(0x200U), 0U) == 0);
+    assert(slot_of(sent_frame(rig.can, 0x200U), 0U) == 0);
 
     // disable()：这一格归零，保活照发
     assert(second.set_torque(1.0F));
     second.disable();
     rig.cycle();
-    assert(slot_of(sent_frame(0x1FFU), 1U) == 0 && !second.state().enabled);
+    assert(slot_of(sent_frame(rig.can, 0x1FFU), 1U) == 0 && !second.state().enabled);
 }
 
 void test_mixed_bus()
@@ -242,7 +241,7 @@ void test_mixed_bus()
     rig.cycle();
     hal::can::Frame frame{};
     std::size_t frames = 0U;
-    while (mock::can::pop_sent(BUS, frame))
+    while (rig.can.pop_sent(frame))
     {
         ++frames;
         if (frame.identifier == 0x200U)
@@ -257,7 +256,7 @@ void test_mixed_bus()
     assert(frames == 2U);
 
     // GM6020 位置上电即绝对：第一帧的转子角就是位置（4096 计数 = π）
-    assert(mock::can::inject(BUS, 0x206U, feedback(4096U, 0, 0, 40U)));
+    assert(rig.can.inject(0x206U, feedback(4096U, 0, 0, 40U)));
     rig.cycle();
     assert(rig.joints[3].state().position_absolute && near(rig.joints[3].state().position_rad, PI, 1e-5F));
     assert(!rig.joints[2].state().has_temperature); // C610 没有温度反馈
@@ -281,7 +280,6 @@ void test_conflicts_and_validation()
         Rig rig{config};
         assert(rig.bus.init() && !rig.driver.init());
         assert(!rig.joints[0].supports(device::JointMode::TORQUE)); // 失败时关节没被接上
-        mock::can::reset();
     };
     DjiMotor::Config config{};
     config.count = 2U;
@@ -334,7 +332,7 @@ void test_conflicts_and_validation()
     DjiMotor neighbor{rig.bus, launcher};
     assert(!neighbor.init());
     // 总线上有别的主机也在发 0x200：计数
-    assert(mock::can::inject(BUS, 0x200U, Bytes{}));
+    assert(rig.can.inject(0x200U, Bytes{}));
     rig.cycle();
     DjiMotor::Statistics statistics{};
     assert(rig.driver.get_statistics(statistics) && statistics.foreign_control_frame_count == 1U);

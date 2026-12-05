@@ -14,13 +14,13 @@ constexpr std::uint32_t DJI_FEEDBACK_LAST{0x20BU};
 bool CanCheck::init() noexcept
 {
     report_ = Report{};
-    return hal::can::claim_receiver(bus_);
+    return bus_.claim_receiver();
 }
 
 void CanCheck::step(hal::os::Microseconds now) noexcept
 {
     hal::can::Frame frame{};
-    while (hal::can::receive(bus_, frame) == hal::can::ReceiveResult::RECEIVED)
+    while (bus_.receive(frame) == hal::can::ReceiveResult::RECEIVED)
     {
         ++report_.frames;
         report_.last_identifier = frame.identifier;
@@ -32,8 +32,8 @@ void CanCheck::step(hal::os::Microseconds now) noexcept
                 static_cast<std::uint16_t>(report_.dji_feedback_seen | (1U << (frame.identifier - DJI_FEEDBACK_FIRST)));
         }
     }
-    report_.statistics = hal::can::statistics(bus_);
-    report_.bus_ready = hal::can::is_ready(bus_);
+    report_.statistics = bus_.statistics();
+    report_.bus_ready = bus_.is_ready();
 }
 
 } // namespace bringup

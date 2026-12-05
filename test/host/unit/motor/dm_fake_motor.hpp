@@ -33,13 +33,13 @@ inline std::uint32_t float_bits(float value)
     return bits;
 }
 
-inline void inject(std::uint8_t bus, std::uint32_t identifier, std::uint8_t length, const Bytes &data)
+inline void inject(mock::can::Bus &bus, std::uint32_t identifier, std::uint8_t length, const Bytes &data)
 {
     hal::can::Frame frame{};
     frame.identifier = identifier;
     frame.length = length;
     frame.data = data;
-    assert(mock::can::inject(bus, frame));
+    assert(bus.inject(frame));
 }
 
 inline bool is_system_command(const hal::can::Frame &frame, Dm::SystemCommand command)
@@ -71,9 +71,12 @@ inline bool is_register_request(const hal::can::Frame &frame,
 class FakeMotor final
 {
   public:
-    FakeMotor(std::uint8_t bus, std::uint16_t esc_id, std::uint16_t master_id) noexcept
-        : bus_{bus}, esc_id_{esc_id}, master_id_{master_id}
+    FakeMotor(std::uint16_t esc_id, std::uint16_t master_id) noexcept : esc_id_{esc_id}, master_id_{master_id} {}
+
+    /** 接到一条替身总线上（Bench::add() 调用）：应答经它注入。 */
+    void attach(mock::can::Bus &bus) noexcept
     {
+        bus_ = &bus;
     }
 
     // 电机里的寄存器：按本队的 J4310 设置（PMAX 3.14159，出厂是 12.5；VMAX、TMAX 与出厂相同）
@@ -146,10 +149,16 @@ class FakeMotor final
         data[5] = static_cast<std::uint8_t>(torque & 0xFFU);
         data[6] = mos_temperature;
         data[7] = rotor_temperature;
-        inject(bus_, master_id_, 8U, data);
+        inject(attached_bus(), master_id_, 8U, data);
     }
 
   private:
+    mock::can::Bus &attached_bus() const noexcept
+    {
+        assert(bus_ != nullptr); // 先 Bench::add()
+        return *bus_;
+    }
+
     bool handle_register(const hal::can::Frame &frame)
     {
         if (frame.length < 4U || frame.data[0] != (esc_id_ & 0xFFU) || frame.data[1] != (esc_id_ >> 8U))
@@ -173,7 +182,7 @@ class FakeMotor final
         reply[5] = static_cast<std::uint8_t>((value >> 8U) & 0xFFU);
         reply[6] = static_cast<std::uint8_t>((value >> 16U) & 0xFFU);
         reply[7] = static_cast<std::uint8_t>((value >> 24U) & 0xFFU);
-        inject(bus_, master_id_, 8U, reply);
+        inject(attached_bus(), master_id_, 8U, reply);
         return true;
     }
 
@@ -263,7 +272,7 @@ class FakeMotor final
         torque = Dm::to_unsigned(applied, -torque_max, torque_max, 12U);
     }
 
-    std::uint8_t bus_;
+    mock::can::Bus *bus_{nullptr};
     std::uint16_t esc_id_;
     std::uint16_t master_id_;
     hal::os::Microseconds last_control_us_{0U};
@@ -278,11 +287,12 @@ class Bench final
   public:
     static constexpr std::size_t MAXIMUM_FRAMES{32U};
 
-    explicit Bench(std::uint8_t bus) noexcept : bus_{bus} {}
+    explicit Bench(mock::can::Bus &bus) noexcept : bus_{bus} {}
 
     void add(FakeMotor &motor)
     {
         assert(count_ < motors_.size());
+        motor.attach(bus_);
         motors_[count_++] = &motor;
     }
 
@@ -295,7 +305,7 @@ class Bench final
             motors_[index]->update(hal::os::now_us());
         }
         hal::can::Frame frame{};
-        while (mock::can::pop_sent(bus_, frame))
+        while (bus_.pop_sent(frame))
         {
             assert(sent_count_ < sent_.size());
             sent_[sent_count_++] = frame;
@@ -317,7 +327,7 @@ class Bench final
     }
 
   private:
-    std::uint8_t bus_;
+    mock::can::Bus &bus_;
     std::array<FakeMotor *, 4> motors_{};
     std::size_t count_{0U};
     std::array<hal::can::Frame, MAXIMUM_FRAMES> sent_{};
