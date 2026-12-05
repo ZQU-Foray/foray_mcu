@@ -3,7 +3,7 @@
 #
 # - app_topics：本产品的全部 topic（规则 17），能力之间只经它通信（规则 18）；
 # - app_<能力>：一个能力一个 target，只提供 init/step，零 RTOS，不得依赖其他能力、任务运行器与 platform；
-# - app_common：任务运行器（FreeRTOS 原生 API），只有它与组合根能看到 RTOS 头（规则 10），只在固件构建中定义。
+# - app_common：任务运行器，只经 hal/os 的契约碰 OS（规则 10），只在固件构建中定义。
 # 固件构建与宿主构建都加入本文件；宿主测试直接链接能力 target。
 
 # app_library(<名称> <源文件与头文件>...)：能力的 STATIC 库，带严格告警与 -Wdouble-promotion。
@@ -207,10 +207,10 @@ target_link_libraries(app_gimbal PUBLIC
     lib_control)
 
 if(CMAKE_CROSSCOMPILING)
-    # app_common：任务运行器（task_runner.hpp，只有头文件）。头文件用到 FreeRTOS 类型，
-    # RTOS 头随之给组合根（规则 10：只有 app_common 与 assembly 可见）。
+    # app_common：任务运行器（task_runner.hpp，只有头文件）。它只经 hal/os 的契约碰 OS，
+    # 具体实现在 platform/os，由组合根按 profile 的 OS 链接（规则 10：src/、app/ 都不看 RTOS 头）。
     add_library(app_common INTERFACE
         common/task_runner.hpp)
     target_include_directories(app_common INTERFACE "${PROJECT_SOURCE_DIR}/app")
-    target_link_libraries(app_common INTERFACE hal_os middleware_topic os_freertos_${BOARD_ID})
+    target_link_libraries(app_common INTERFACE hal_os middleware_topic)
 endif()
