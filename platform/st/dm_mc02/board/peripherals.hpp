@@ -3,6 +3,7 @@
 
 #include "hal/callback.hpp"
 #include "hal/gpio.hpp"
+#include "hal/pwm.hpp"
 
 #include <cstdint>
 
@@ -29,5 +30,24 @@ class Pin final : public hal::gpio::Pin
 };
 
 } // namespace port::gpio
+
+namespace port::pwm
+{
+
+/** port/pwm.cpp：通道表 CHANNELS 的下标。 */
+class Channel final : public hal::pwm::Channel
+{
+  public:
+    constexpr explicit Channel(std::uint8_t index) noexcept : index_{index} {}
+
+    [[nodiscard]] bool is_ready() const noexcept override;
+    [[nodiscard]] hal::pwm::Result set(std::uint32_t frequency_hz, std::uint16_t duty_permille) noexcept override;
+    [[nodiscard]] hal::pwm::Result off() noexcept override;
+
+  private:
+    std::uint8_t index_;
+};
+
+} // namespace port::pwm
 
 #endif // PLATFORM_ST_DM_MC02_BOARD_PERIPHERALS_HPP

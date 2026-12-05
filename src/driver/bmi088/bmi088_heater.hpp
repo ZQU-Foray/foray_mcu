@@ -49,7 +49,7 @@ class Bmi088Heater final
         FAULT
     };
 
-    constexpr Bmi088Heater(hal::pwm::Channel pwm, const Config &config) noexcept : pwm_{pwm}, config_{config} {}
+    constexpr Bmi088Heater(hal::pwm::Channel &pwm, const Config &config) noexcept : pwm_{pwm}, config_{config} {}
 
     /**
    * @brief 初始化控制器并确保加热输出为零。
@@ -108,7 +108,7 @@ class Bmi088Heater final
     void disable_output(State next_state) noexcept;
     [[nodiscard]] bool set_duty(std::uint16_t duty_permille) noexcept;
 
-    hal::pwm::Channel pwm_;
+    hal::pwm::Channel &pwm_;
     Config config_;
     control::HeaterControl control_{};
     State state_{State::DISABLED};

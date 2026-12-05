@@ -20,9 +20,6 @@ void count(void *context) noexcept
     ++static_cast<Counter *>(context)->calls;
 }
 
-// pwm 句柄是一个字节、可以常量初始化，驱动按值保存
-static_assert(sizeof(hal::pwm::Channel) == 1U);
-
 void test_gpio()
 {
     mock::gpio::Pin output_pin;
@@ -66,31 +63,26 @@ void test_gpio()
 
 void test_pwm()
 {
-    mock::pwm::reset();
-    const hal::pwm::Channel channel{3U};
-    assert(hal::pwm::is_ready(channel));
-    assert(hal::pwm::set(channel, 1000U, 250U) == hal::pwm::Result::COMPLETED);
-    mock::pwm::Output output = mock::pwm::output(3U);
+    mock::pwm::Channel channel_mock;
+    hal::pwm::Channel &channel = channel_mock;
+    assert(channel.is_ready());
+    assert(channel.set(1000U, 250U) == hal::pwm::Result::COMPLETED);
+    mock::pwm::Output output = channel_mock.output();
     assert(output.frequency_hz == 1000U && output.duty_permille == 250U && output.set_count == 1U);
 
     // off()：占空比归零，频率不变
-    assert(hal::pwm::off(channel) == hal::pwm::Result::COMPLETED);
-    output = mock::pwm::output(3U);
+    assert(channel.off() == hal::pwm::Result::COMPLETED);
+    output = channel_mock.output();
     assert(output.frequency_hz == 1000U && output.duty_permille == 0U && output.set_count == 2U);
 
     // 参数检查先于就绪检查
-    assert(hal::pwm::set(channel, 0U, 100U) == hal::pwm::Result::INVALID_ARGUMENT);
-    assert(hal::pwm::set(channel, 1000U, hal::pwm::MAX_DUTY_PERMILLE + 1U) == hal::pwm::Result::INVALID_ARGUMENT);
-    assert(hal::pwm::set(channel, 1000U, hal::pwm::MAX_DUTY_PERMILLE) == hal::pwm::Result::COMPLETED);
-    mock::pwm::set_ready(3U, false);
-    assert(!hal::pwm::is_ready(channel));
-    assert(hal::pwm::set(channel, 1000U, 100U) == hal::pwm::Result::NOT_READY);
-    assert(hal::pwm::off(channel) == hal::pwm::Result::NOT_READY);
-
-    const hal::pwm::Channel invalid{mock::pwm::CHANNEL_COUNT};
-    assert(!hal::pwm::is_ready(invalid));
-    assert(hal::pwm::set(invalid, 1000U, 100U) == hal::pwm::Result::INVALID_ARGUMENT);
-    assert(hal::pwm::off(invalid) == hal::pwm::Result::INVALID_ARGUMENT);
+    assert(channel.set(0U, 100U) == hal::pwm::Result::INVALID_ARGUMENT);
+    assert(channel.set(1000U, hal::pwm::MAX_DUTY_PERMILLE + 1U) == hal::pwm::Result::INVALID_ARGUMENT);
+    assert(channel.set(1000U, hal::pwm::MAX_DUTY_PERMILLE) == hal::pwm::Result::COMPLETED);
+    channel_mock.set_ready(false);
+    assert(!channel.is_ready());
+    assert(channel.set(1000U, 100U) == hal::pwm::Result::NOT_READY);
+    assert(channel.off() == hal::pwm::Result::NOT_READY);
 }
 
 } // namespace

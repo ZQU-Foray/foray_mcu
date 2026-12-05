@@ -1,7 +1,6 @@
-// hal::pwm 在 DM-MC02 上的实现。通道表的下标就是 board.hpp 里句柄的编号。
+// hal::pwm 在 DM-MC02 上的实现（port::pwm::Channel）。通道表的下标就是 board.hpp 里对象的编号。
 // 两个定时器都在 APB1 上，CubeMX 把预分频配成 1 MHz 计数；init_pwm() 按实际时钟核对，不对就拒绝启动。
 #include "hal/pwm.hpp"
-#include "hal/handle_access.hpp"
 
 #include "board.hpp"
 #include "port.hpp"
@@ -87,19 +86,20 @@ bool port::init_pwm() noexcept
     return true;
 }
 
-namespace hal::pwm
+namespace port::pwm
 {
 
-bool is_ready(Channel channel) noexcept
+using hal::pwm::MAX_DUTY_PERMILLE;
+using hal::pwm::Result;
+
+bool Channel::is_ready() const noexcept
 {
-    const std::uint8_t index = HandleAccess::index(channel);
-    return g_ready && index < CHANNELS.size();
+    return g_ready && index_ < CHANNELS.size();
 }
 
-Result set(Channel channel, std::uint32_t frequency_hz, std::uint16_t duty_permille) noexcept
+Result Channel::set(std::uint32_t frequency_hz, std::uint16_t duty_permille) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(channel);
-    if (index >= CHANNELS.size() || frequency_hz == 0U || duty_permille > MAX_DUTY_PERMILLE)
+    if (index_ >= CHANNELS.size() || frequency_hz == 0U || duty_permille > MAX_DUTY_PERMILLE)
     {
         return Result::INVALID_ARGUMENT;
     }
@@ -118,7 +118,7 @@ Result set(Channel channel, std::uint32_t frequency_hz, std::uint16_t duty_permi
         (period_counts * duty_permille + MAX_DUTY_PERMILLE / 2U) / static_cast<std::uint32_t>(MAX_DUTY_PERMILLE);
 
     // 先把比较值清零再改周期，避免新旧周期交替时出现一个过长的脉冲
-    const ChannelEntry &entry = CHANNELS[index];
+    const ChannelEntry &entry = CHANNELS[index_];
     __HAL_TIM_SET_COMPARE(entry.timer, entry.timer_channel, 0U);
     __HAL_TIM_SET_AUTORELOAD(entry.timer, period_counts - 1U);
     __HAL_TIM_SET_COUNTER(entry.timer, 0U);
@@ -126,10 +126,9 @@ Result set(Channel channel, std::uint32_t frequency_hz, std::uint16_t duty_permi
     return Result::COMPLETED;
 }
 
-Result off(Channel channel) noexcept
+Result Channel::off() noexcept
 {
-    const std::uint8_t index = HandleAccess::index(channel);
-    if (index >= CHANNELS.size())
+    if (index_ >= CHANNELS.size())
     {
         return Result::INVALID_ARGUMENT;
     }
@@ -137,8 +136,8 @@ Result off(Channel channel) noexcept
     {
         return Result::NOT_READY;
     }
-    __HAL_TIM_SET_COMPARE(CHANNELS[index].timer, CHANNELS[index].timer_channel, 0U);
+    __HAL_TIM_SET_COMPARE(CHANNELS[index_].timer, CHANNELS[index_].timer_channel, 0U);
     return Result::COMPLETED;
 }
 
-} // namespace hal::pwm
+} // namespace port::pwm

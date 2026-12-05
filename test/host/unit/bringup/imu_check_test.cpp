@@ -18,7 +18,6 @@ namespace
 constexpr std::uint8_t ACCEL{0U};
 constexpr std::uint8_t GYRO{1U};
 constexpr std::uint8_t BUS{0U};
-constexpr std::uint8_t HEATER{1U};
 
 std::uint8_t g_registers[2][128]{};
 
@@ -62,7 +61,7 @@ int main()
     mock::spi::reset();
     mock::gpio::Pin accel_pin;
     mock::gpio::Pin gyro_pin;
-    mock::pwm::reset();
+    mock::pwm::Channel heater_pwm;
     mock::spi::set_bus(GYRO, BUS);
     mock::spi::set_responder(ACCEL, respond, nullptr);
     mock::spi::set_responder(GYRO, respond, nullptr);
@@ -78,7 +77,7 @@ int main()
     put16(ACCEL, 0x16, 10923);
 
     device::Bmi088 imu{hal::spi::Device{ACCEL}, hal::spi::Device{GYRO}};
-    device::Bmi088Heater heater{hal::pwm::Channel{HEATER},
+    device::Bmi088Heater heater{heater_pwm,
                                 device::Bmi088Heater::Config{control::HeaterControl::Model{0.967F, 15.5F, 0.95F}}};
     bringup::ImuCheck check;
     const bringup::ImuCheck::Parameters parameters{
@@ -130,9 +129,9 @@ int main()
     assert(sample.quaternion[0] < 1.0F);
 
     // 加热器已启动：PWM 有输出设置（读数 50 ℃ 已到目标，直接恒温）
-    assert(mock::pwm::output(HEATER).set_count > 0U);
-    assert(mock::pwm::output(HEATER).frequency_hz == device::Bmi088Heater::PWM_FREQUENCY_HZ ||
-           mock::pwm::output(HEATER).frequency_hz == 0U);
+    assert(heater_pwm.output().set_count > 0U);
+    assert(heater_pwm.output().frequency_hz == device::Bmi088Heater::PWM_FREQUENCY_HZ ||
+           heater_pwm.output().frequency_hz == 0U);
 
     // 延迟超限计数
     mock::advance_us(250U);

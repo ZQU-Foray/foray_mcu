@@ -26,7 +26,6 @@ namespace
 constexpr std::uint8_t ACCEL{0U};
 constexpr std::uint8_t GYRO{1U};
 constexpr std::uint8_t BUS{0U};
-constexpr std::uint8_t HEATER{1U};
 constexpr std::uint8_t NVS_REGION{0U}; // mock 的零偏记录区
 constexpr float DEG{3.14159265F / 180.0F};
 constexpr float GYRO_LSB_RAD{2000.0F / 32768.0F * DEG}; // 量程 ±2000 °/s
@@ -35,6 +34,7 @@ std::uint8_t g_registers[2][128]{};
 // 数据就绪中断的引脚。每个场景是单独的进程，替身对象放在文件作用域。
 mock::gpio::Pin g_accel_pin;
 mock::gpio::Pin g_gyro_pin;
+mock::pwm::Channel g_heater_pwm;
 
 void respond(void *, std::uint8_t device, const std::uint8_t *transmit, std::uint8_t *receive, std::size_t length)
 {
@@ -83,7 +83,6 @@ void setup_sensor()
     mock::reset();
     mock::nvs::reset();
     mock::spi::reset();
-    mock::pwm::reset();
     mock::spi::set_bus(GYRO, BUS);
     mock::spi::set_responder(ACCEL, respond, nullptr);
     mock::spi::set_responder(GYRO, respond, nullptr);
@@ -151,7 +150,7 @@ imu::Imu::Parameters fast_parameters(const estimate::AxisMapping &mounting)
 }
 
 device::Bmi088 g_sensor{hal::spi::Device{ACCEL}, hal::spi::Device{GYRO}};
-device::Bmi088Heater g_heater{hal::pwm::Channel{HEATER},
+device::Bmi088Heater g_heater{g_heater_pwm,
                               device::Bmi088Heater::Config{control::HeaterControl::Model{0.967F, 15.5F, 0.95F}}};
 
 // 驱动初始化：按时间推进（任务的 1 ms 超时）

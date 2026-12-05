@@ -26,7 +26,7 @@ class Buzzer final
 
     using Result = hal::pwm::Result;
 
-    constexpr explicit Buzzer(hal::pwm::Channel pwm) noexcept : pwm_{pwm} {}
+    constexpr explicit Buzzer(hal::pwm::Channel &pwm) noexcept : pwm_{pwm} {}
 
     /**
    * @brief 查询蜂鸣器底层 PWM 是否已经初始化。
@@ -89,7 +89,7 @@ class Buzzer final
 
     [[nodiscard]] static std::uint16_t volume_to_duty_permille(std::uint8_t volume) noexcept;
 
-    hal::pwm::Channel pwm_;
+    hal::pwm::Channel &pwm_;
     State state_{State::STOPPED};
     std::uint32_t frequency_hz_{0U};
     std::uint8_t volume_{0U};

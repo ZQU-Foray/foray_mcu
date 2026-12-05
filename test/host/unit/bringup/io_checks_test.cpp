@@ -161,10 +161,10 @@ void test_usb_report(HeartbeatPublisher &heartbeat, ImuPublisher &imu)
 
 void test_indicator(HeartbeatPublisher &heartbeat, ImuPublisher &imu)
 {
-    mock::pwm::reset();
     mock::spi::reset();
     mock::spi::set_capabilities(2U, true, true, false);
-    device::Buzzer buzzer{hal::pwm::Channel{0U}};
+    mock::pwm::Channel pwm;
+    device::Buzzer buzzer{pwm};
     device::Ws2812 led{hal::spi::Device{2U}};
     bringup::Indicator indicator;
     // 100 ms 没有新数据算停。test_usb_report 先发布过心跳与 IMU：订阅者第一次 step() 会把它们当作新数据
@@ -172,11 +172,11 @@ void test_indicator(HeartbeatPublisher &heartbeat, ImuPublisher &imu)
 
     // 上电两声：2000 Hz、2600 Hz，各 80 ms，然后停
     indicator.step(0U);
-    assert(mock::pwm::output(0U).frequency_hz == 2000U && mock::pwm::output(0U).duty_permille > 0U);
+    assert(pwm.output().frequency_hz == 2000U && pwm.output().duty_permille > 0U);
     indicator.step(90000U);
-    assert(mock::pwm::output(0U).frequency_hz == 2600U);
+    assert(pwm.output().frequency_hz == 2600U);
     indicator.step(170000U);
-    assert(mock::pwm::output(0U).duty_permille == 0U);
+    assert(pwm.output().duty_permille == 0U);
     assert(indicator.status() == bringup::Indicator::Status::STOPPED); // 170 ms 没有新数据
 
     // 状态：IMU 数据 → 绿；只有心跳 → 黄；都停 → 红。灯每轮刷新，亮半秒、灭半秒

@@ -39,8 +39,8 @@ inline constexpr std::uint8_t GPIO_COUNT{6U};
 
 // ---- PWM（port/pwm.cpp）----
 // 计数频率 1 MHz，周期 2–65536 个计数：可设频率约 16 Hz–500 kHz。
-inline constexpr hal::pwm::Channel PWM_BUZZER{0U};     // 板载蜂鸣器（TIM12 CH2）
-inline constexpr hal::pwm::Channel PWM_IMU_HEATER{1U}; // BMI088 加热电阻（TIM3 CH4）
+inline port::pwm::Channel PWM_BUZZER{0U};     // 板载蜂鸣器（TIM12 CH2）
+inline port::pwm::Channel PWM_IMU_HEATER{1U}; // BMI088 加热电阻（TIM3 CH4）
 inline constexpr std::uint8_t PWM_COUNT{2U};
 inline constexpr std::uint32_t PWM_MIN_FREQUENCY_HZ{16U};
 inline constexpr std::uint32_t PWM_MAX_FREQUENCY_HZ{500000U};

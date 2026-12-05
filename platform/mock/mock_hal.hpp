@@ -139,8 +139,6 @@ void poke(std::uint8_t region, std::size_t offset, std::uint8_t value) noexcept;
 namespace mock::pwm
 {
 
-inline constexpr std::uint8_t CHANNEL_COUNT{8U};
-
 struct Output
 {
     std::uint32_t frequency_hz;  // 最后一次 set() 的频率，从没 set() 过为 0
@@ -148,13 +146,29 @@ struct Output
     std::uint32_t set_count;     // set() 与 off() 成功的次数
 };
 
-/** 全部通道恢复为：已启动（is_ready() 为 true）、频率与占空比为 0。 */
-void reset() noexcept;
+/**
+ * hal::pwm::Channel 的替身对象。新建时：已启动（is_ready() 为 true）、频率与占空比为 0。
+ * 参数检查与 DM-MC02 的 port 一致，频率上限不检查。全部函数线程安全。
+ */
+class Channel final : public hal::pwm::Channel
+{
+  public:
+    Channel() noexcept = default;
 
-/** 设置通道是否已启动；未启动时 set()、off() 返回 NOT_READY。 */
-void set_ready(std::uint8_t channel, bool ready) noexcept;
+    [[nodiscard]] bool is_ready() const noexcept override;
+    [[nodiscard]] hal::pwm::Result set(std::uint32_t frequency_hz, std::uint16_t duty_permille) noexcept override;
+    [[nodiscard]] hal::pwm::Result off() noexcept override;
 
-[[nodiscard]] Output output(std::uint8_t channel) noexcept;
+    /** 设置通道是否已启动；未启动时 set()、off() 返回 NOT_READY。 */
+    void set_ready(bool ready) noexcept;
+
+    [[nodiscard]] Output output() const noexcept;
+
+  private:
+    mutable std::mutex mutex_;
+    bool ready_{true};
+    Output output_{0U, 0U, 0U};
+};
 
 } // namespace mock::pwm
 
