@@ -4096,7 +4096,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
   - 取代架构 §3.2 的"线程、队列、事件组不进框架"；
   - 取代 Decision-20261031-12 第 2 条的位置与 FreeRTOS 类型（`app/common`、`UBaseType_t`、`configMINIMAL_STACK_SIZE`），任务表与运行器的写法不变；
   - 规则 10 收紧（`app/common` 删除后，`src/`、`app/`、`config/` 都不再能看到 RTOS 头）；新增规则 20。
-  - 2026-12-05 写实施指引时补充（第 1、3、4、6 点）：新增契约函数 `hal::os::begin_main_loop()` 与板级钩子 `port::os::unmask_framework_interrupts()`。原因：FreeRTOS 的 Cortex-M 移植在内核启动前进出临界区后不会恢复 BASEPRI（`uxCriticalNesting` 初值 `0xaaaaaaaa`，到 `xPortStartScheduler()` 才清零）。`MX_FREERTOS_Init()` 建默认任务之后，框架中断一直被屏蔽，到 `osKernelStart()` 才打开；裸机运行器在 `boot_init_rtos()` 里不返回，不清掉就收不到任何框架中断。
+  - 2026-12-05 写实施指引时补充（第 1、3、4、6 点）：新增契约函数 `hal::os::begin_main_loop()` 与板级钩子 `port::os::unmask_framework_interrupts()`。原因：FreeRTOS 的 Cortex-M 移植在内核启动前进出临界区后不会恢复 BASEPRI（`uxCriticalNesting` 初值 `0xaaaaaaaa`，到 `xPortStartScheduler()` 才清零）。`MX_FREERTOS_Init()` 建默认任务之后，框架中断一直被屏蔽，到 `osKernelStart()` 才打开；裸机运行器在 `boot_init_rtos()` 里不返回，不清掉就收不到任何框架中断。同一原因，第 1 点里"`init()` 在 `boot_init()` 里调用"改为在 `boot_init_rtos()` 或任务里调用。
 - **影响范围**：
   - 契约：`src/hal/os` 新增 `thread.hpp`、`mutex.hpp`、`queue.hpp`、`timer.hpp`；`clock`、`critical_section`、`signal` 不变；
   - 实现：新增 `platform/os/freertos`、`platform/os/baremetal`；DM-MC02 的 `port/os/signal.cpp` 移到 `platform/os/freertos`；`platform/mock` 实现新头；
@@ -4127,7 +4127,9 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 1. **OS 契约新增四个头**（`src/hal/os`，命名空间 `hal::os`）。写法照 `Signal`：
    - 具体类，`constexpr` 构造、零初值：可以常量初始化，全局对象放在 `.bss`；不可拷贝、不可移动；
    - 实现私有的存储是定长字节数组（`alignas(8)`），大小是契约常量。各实现用 `static_assert` 核对自己的结构放得下（FreeRTOS：`StaticTask_t` 等）；
-   - 要调用 RTOS 才能建好的对象有 `init()`，在初始化阶段调用：`boot_init()`，内核启动之前。互斥、队列、定时器都是这样；线程的 `start()` 就是它的 `init()`；
+   - 要调用 RTOS 才能建好的对象有 `init()`。互斥、队列、定时器都是这样；线程的 `start()` 就是它的 `init()`。
+     - 在 `boot_init_rtos()` 里（内核初始化之后、启动之前）或任务里调用，**不在 `boot_init()` 里调用**；
+     - 原因：FreeRTOS 在内核启动前进出临界区之后，不会恢复 BASEPRI。`boot_init()` 后面的代码会一直收不到框架中断，包括 HAL 时基 TIM1（优先级 15）与 DMA 完成中断；
    - 超时用 `Microseconds`，`NO_WAIT`、`WAIT_FOREVER` 与 `Signal` 相同，按实现的调度粒度向上取整。
 
    | 头 | 内容 | 预留存储（FreeRTOS 实测） |
