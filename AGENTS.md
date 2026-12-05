@@ -39,9 +39,9 @@
 - 禁止 `file(GLOB)` 收集业务源码；禁止全局 `include_directories()`；禁止把仓库根加入 include 路径。
 - CMake 文件按层组织：一层的全部 target 写在该层的一个 `CMakeLists.txt` 里（根、`src/`、`app/`、`config/`、每块板、`platform/mock`、`test/host`），不在子目录里各放一个；需要拆分时先在 [decision.md](decision.md) 登记（Decision-20261026-07）。
 - 禁止在 `app/` 与 `src/` 代码中用 `#if` 兵种/能力宏做裁剪（能力用 target/装配表达；`#if` 只允许出现在生成头与 platform 适配层）。
-- 框架（`src/`、`platform/`、`cmake/`）不得引用产品（`app/`、`config/`）的路径或 target；`src/` 零 RTOS，需要临界区或时间时只经 `src/hal/os` 最小契约。
+- 框架（`src/`、`platform/`、`cmake/`）不得引用产品（`app/`、`config/`）的路径或 target；`src/`、`app/`、`config/` 零 RTOS（RTOS 头只在 `platform/` 与生成区，规则 10），需要临界区、时间或等待时只经 `src/hal/os` 契约。
 - 框架代码不直接使用 `std::atomic` 的 `fetch_*` / `exchange` / `compare_exchange_*`（Cortex-M0+ 不支持无锁实现），改用 `src/utils` 并发原语。
-- 能力之间只经 topic 通信：topic 只在 `app/topics` 定义，每个 topic 一个发布者，消息可平凡拷贝（架构 v2 §3.4）；能力零 RTOS，只提供 `init`/`step`，不自己建线程，线程由任务表决定（阶段 G3 起任务运行器与 OS 抽象在框架里，能力仍不用线程、互斥、队列；Decision-20261204-02 第 2 条）。
+- 能力之间只经 topic 通信：topic 只在 `app/topics` 定义，每个 topic 一个发布者，消息可平凡拷贝（架构 v2 §3.4）；能力零 RTOS，只提供 `init`/`step`，不自己建线程，线程由组合根的任务表决定：任务运行器在 `src/middleware/scheduler`，线程、互斥、队列、定时器契约在 `src/hal/os`、实现在 `platform/os`，只给调度器、platform 与测试用（规则 20，Decision-20261205-01）。
 - 框架代码开启 `-Wdouble-promotion`；只有 IMU 姿态解算中有意使用 double 的文件可豁免，新增豁免需在 [decision.md](decision.md) 登记（Decision-20261025-03）。
 - port 与 board 用 OBJECT 库，不用 STATIC（HAL 弱符号回调可能被链接器静默丢弃）。
 - 破坏性接口变更、换 HAL/RTOS 版本、生成区变更，必须先在 [decision.md](decision.md) 登记，再改代码。
@@ -78,5 +78,5 @@
 
 - 本仓 `layer: MCU`，**不在 L1–L5 分层内**，位于 L2 下行 HAL 之下；`depends_on_layers: [X2]`，仅 vendor 消费 `foray_interfaces` 生成头文件。
 - 组织合规件：`.foray-layer`、`CODEOWNERS`（`@ZQU-Foray/电控组`）、`.github/workflows/ci.yml` 已落地（CI 设计见 Decision-20261026-01）；`docs/ai/architecture.md` v2（Decision-20261027-01）。
-- CI 的 `firmware` 作业用根工程构建固件（bringup、`infantry_gimbal_dm_mc02`、`infantry_chassis_dm_mc02` 三个 profile，Decision-20261103-01、Decision-20261126-04），检查依赖图与 HAL 回调符号（规则 16），并在作业摘要里给出段大小报告；与 P1 存档的符号对照已在 F2 第 1 步退役（行为开始改变，Decision-20261031-08），纯移动、纯改名的提交仍在本地用 `tool/ci/symbols.py compare` 自证。`lint-arch`、`host-tests` 与 `framework` 用 `tool/ci/arch_check.py` 检查依赖规则（新增一类 target 或迁移期例外，先登记再改脚本）；`framework` 在只含框架文件的副本里做框架独立构建，并为 Cortex-M0+ 构建框架、检查没有原子读改写的库调用（Decision-20261031-06）。`lint-c` 用 `tool/ci/format.py --check` 全量检查手写 C/C++（生成区与厂商代码除外），提交前本地执行 `python tool/ci/format.py --fix`（clang-format 18.1.8）；`lint-naming` 用 `tool/ci/naming.py --check` 全量检查 C++ 命名（clang-tidy 18.1.8，编译数据库为根工程 arm-debug、arm-release、host-tests、framework 四个 preset 与 `infantry_gimbal_dm_mc02`、`infantry_chassis_dm_mc02` 的 arm-debug；Windows 上 MSYS2 的 libstdc++ 16 与 clang 18 不兼容，本地检查用 Linux/WSL）。
+- CI 的 `firmware` 作业用根工程构建固件（bringup、`infantry_gimbal_dm_mc02`、`infantry_chassis_dm_mc02` 与裸机 bringup `bringup_baremetal_dm_mc02` 四个 profile，Decision-20261103-01、Decision-20261126-04、Decision-20261205-01），检查依赖图与 HAL 回调符号（规则 16），并在作业摘要里给出段大小报告；与 P1 存档的符号对照已在 F2 第 1 步退役（行为开始改变，Decision-20261031-08），纯移动、纯改名的提交仍在本地用 `tool/ci/symbols.py compare` 自证。`lint-arch`、`host-tests` 与 `framework` 用 `tool/ci/arch_check.py` 检查依赖规则（新增一类 target 或迁移期例外，先登记再改脚本）；`framework` 在只含框架文件的副本里做框架独立构建，并为 Cortex-M0+ 构建框架、检查没有原子读改写的库调用（Decision-20261031-06）。`lint-c` 用 `tool/ci/format.py --check` 全量检查手写 C/C++（生成区与厂商代码除外），提交前本地执行 `python tool/ci/format.py --fix`（clang-format 18.1.8）；`lint-naming` 用 `tool/ci/naming.py --check` 全量检查 C++ 命名（clang-tidy 18.1.8，编译数据库为根工程 arm-debug、arm-release、host-tests、framework 四个 preset 与 `infantry_gimbal_dm_mc02`、`infantry_chassis_dm_mc02` 的 arm-debug；Windows 上 MSYS2 的 libstdc++ 16 与 clang 18 不兼容，本地检查用 Linux/WSL）。
 - 规则与组织仓库规范冲突时，以组织 `foray_docs/repository_structure.md` 为准，并在 [decision.md](decision.md) 登记。

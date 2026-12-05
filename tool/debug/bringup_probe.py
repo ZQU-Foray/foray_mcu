@@ -8,6 +8,9 @@
 用法（DM-MC02 + CMSIS-DAP，先烧录同一个 ELF）：
     bringup_probe.py --elf build/arm-debug/firmware_bringup_dm_mc02.elf
     bringup_probe.py --elf ... --interval 2 --log probe.log     # 隔 2 s，原始输出另存
+    bringup_probe.py --elf build/arm-debug-baremetal/firmware_bringup_baremetal_dm_mc02.elf   # 裸机版
+裸机版（ELF 里链接的是 platform/os/baremetal）自动识别：没有线程，不判栈水位；没有 USB；
+IMU 唤醒延迟只记录不判定（协作式调度，上限是最长一轮 step）。
 需要 arm-none-eabi-gdb（--gdb）与 openocd（--openocd）在 PATH 上或显式给出。
 """
 
@@ -156,6 +159,12 @@ def gdb_query(gdb: str, elf: Path, expressions: list[str]) -> list[str]:
 Region = tuple[str, int, list[Field], int]
 
 
+def is_baremetal(gdb: str, elf: Path) -> bool:
+    """ELF 里有没有 OS 契约的裸机实现（platform/os/baremetal 的编译单元）。"""
+    (output,) = gdb_query(gdb, elf, ["info sources platform/os/baremetal/"])
+    return "platform/os/baremetal/" in output
+
+
 def resolve(
     gdb: str, elf: Path, items: list[tuple[str, str]] | None = None
 ) -> tuple[list[Region], dict[str, int]]:
@@ -287,6 +296,7 @@ def main() -> int:
     args = parser.parse_args()
 
     regions, handlers = resolve(args.gdb, args.elf)
+    baremetal = is_baremetal(args.gdb, args.elf)
     if args.dry_run:
         for name, address, fields, size in regions:
             print(f"{name} @ {address:#010x}（{size} 字节）")
@@ -333,7 +343,8 @@ def main() -> int:
         )
         print(f"{key:<44}{first!s:>16}{second!s:>16}{delta!s:>12}")
 
-    checks = judge(decoded, pcs, handlers)
+    print(f"\nOS 实现：{'裸机（platform/os/baremetal）' if baremetal else 'RTOS'}")
+    checks = judge(decoded, pcs, handlers, baremetal)
     print()
     failed = 0
     for passed, text in checks:
@@ -343,7 +354,7 @@ def main() -> int:
     return 0 if failed == 0 else 1
 
 
-def judge(decoded, pcs, handlers) -> list[tuple[bool, str]]:
+def judge(decoded, pcs, handlers, baremetal: bool) -> list[tuple[bool, str]]:
     first, second = decoded
 
     def delta(key: str) -> int:
@@ -413,12 +424,17 @@ def judge(decoded, pcs, handlers) -> list[tuple[bool, str]]:
     checks.append(
         (
             delta("imu.events") > 0
-            and delta("imu.late") == 0
+            and (baremetal or delta("imu.late") == 0)
             and delta("runner[0].timeout_count") == 0,
             (
                 f"IMU 任务被中断发布的 topic 叫醒：每秒 {per_second('imu.events'):.0f} 轮，"
                 f"等待超时 {delta('runner[0].timeout_count')} 次，"
                 f"超过 200 µs 的 {delta('imu.late')} 次，最大延迟 {second['imu.max_latency_us']} µs"
+                + (
+                    "（裸机协作式调度：延迟上限是最长一轮 step，只记录不判定）"
+                    if baremetal
+                    else ""
+                )
             ),
         )
     )
@@ -429,9 +445,20 @@ def judge(decoded, pcs, handlers) -> list[tuple[bool, str]]:
             f"BMI088 温度 {temperature:.1f} ℃（加热目标 50 ℃，冷启动约 25 s 到）",
         )
     )
-    for task_index, task in enumerate(TASKS):
-        free = second[f"runner[{task_index}].stack_free_words"]
-        checks.append((free > 32, f"{task} 任务剩余栈 {free} 字"))
+    if baremetal:
+        free = [
+            second[f"runner[{index}].stack_free_words"] for index in range(len(TASKS))
+        ]
+        checks.append(
+            (
+                all(value == 0 for value in free),
+                f"裸机没有线程，不采样栈水位（各任务剩余栈应都为 0：{free}）",
+            )
+        )
+    else:
+        for task_index, task in enumerate(TASKS):
+            free = second[f"runner[{task_index}].stack_free_words"]
+            checks.append((free > 32, f"{task} 任务剩余栈 {free} 字"))
     checks.extend(judge_dm(second, delta, per_second))
     for bus in ("can_2", "can_3"):
         checks.append(
@@ -464,7 +491,14 @@ def judge(decoded, pcs, handlers) -> list[tuple[bool, str]]:
         )
     else:
         checks.append(
-            (True, "USB 没有连上主机：插上 USB 线并打开串口后重跑，可检查状态行")
+            (
+                True,
+                (
+                    "裸机下没有 USB（USB 在 RTOS 的默认任务里初始化）"
+                    if baremetal
+                    else "USB 没有连上主机：插上 USB 线并打开串口后重跑，可检查状态行"
+                ),
+            )
         )
     bad = [
         pc

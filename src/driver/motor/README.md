@@ -71,7 +71,7 @@ static_assert(device::can_load_percent(device::DmMotor::frames_per_second(1U, 10
 // 任务表：收 → 控制 → 发，在同一个任务里
 void gimbal_receive(hal::os::Microseconds) { g_can_1.receive(); }
 void gimbal_transmit(hal::os::Microseconds now) { g_can_1.transmit(now); }
-// {"gimbal", 1024U, 27U, common::on_topic(topics::imu::attitude, 2U), {gimbal_receive, gimbal_step, gimbal_transmit}}
+// {"gimbal", 1024U, 27U, scheduler::on_topic(topics::imu::attitude, 2U), {gimbal_receive, gimbal_step, gimbal_transmit}}
 
 // boot_init()：g_can_1.init() && g_can_1_dm.init() && …
 ```

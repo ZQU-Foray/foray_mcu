@@ -4,7 +4,7 @@
 #   usb_<板>           ST USB Device 库（CDC）                                  OBJECT
 #   port_<板>          hal 与 hal/os 契约的 C++ 实现、HAL 回调、USB 生成区接缝   OBJECT
 #   board_<板>         board.hpp（外设对象与能力常量）与链接脚本                   OBJECT
-#   os_freertos_<板>   RTOS 头文件，只给 app_tasks、app_common 与 assembly       INTERFACE
+#   os_freertos_<板>   RTOS 头文件，只给 port 与 os_freertos_impl_<板>           INTERFACE
 #
 # port 与 board 必须是 OBJECT 库（覆盖 HAL 弱符号的回调在静态库里会被静默丢弃）。
 # 生成区（cubemx/）冻结，只能重新生成；cubemx/cmake/stm32cubemx/CMakeLists.txt 是 CubeMX 生成的，根工程不用，

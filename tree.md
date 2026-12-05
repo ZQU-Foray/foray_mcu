@@ -22,14 +22,14 @@ foray_mcu/
 ├── src/                      框架（include 根：#include "hal/can.hpp"）
 │   ├── CMakeLists.txt        框架的全部 target：hal、hal_os、boot、utils_*、middleware_*、lib_*、driver_*（框架库带 -Wdouble-promotion）
 │   ├── README.md             迁移源 Libraries/README.md（正文为旧路径，F1 更新）
-│   ├── hal/                  硬件契约（每类外设一个抽象接口类：can、gpio、nvs、pwm、spi、uart、usb_cdc；callback.hpp、init.hpp）；os/ 为最小 OS 契约（clock、critical_section、signal）。nvs 是块设备契约（Decision-20261125-03）
+│   ├── hal/                  硬件契约（每类外设一个抽象接口类：can、gpio、nvs、pwm、spi、uart、usb_cdc；callback.hpp、init.hpp）；os/ 为 OS 契约（clock、critical_section、signal；thread、mutex、queue、timer 只给调度器，规则 20，G3）。nvs 是块设备契约（Decision-20261125-03）
 │   ├── boot/                 boot.h：生成区唯一调用的启动入口（F2）
 │   ├── utils/                math、crc（F1 第 1 步由 lib 移入）、concurrency（spsc_queue、latest_value，F1 第 2 步）
-│   ├── middleware/           fsm（F1 第 1 步由 lib 移入）、topic（topic.hpp，F1 第 4 步）、robolink（上位机链路协议，阶段 A）
+│   ├── middleware/           fsm（F1 第 1 步由 lib 移入）、topic（topic.hpp，F1 第 4 步）、robolink（上位机链路协议，阶段 A）、scheduler（任务运行器 task_runner.hpp，G3 由 app/common 移入）
 │   ├── lib/                  control（pid、slope、heater_control、state_feedback）、estimate（vqf、四元数 EKF、零偏标定、bias_store、eso）、filter、kinematics（omni/mecanum 的 Kinematics、四舵轮的 Swerve）、component（目录名即命名空间名）
 │   └── driver/               can_bus（CAN 总线分发）、motor（joint.hpp 关节；dji/、dm/ 品牌驱动与型号常量，Decision-20261102-03）、bmi088、buzzer、ws2812、protocol/{dji,dm,sbus}（构造时拿 hal 接口的引用，G2b）、protocol/referee（裁判系统帧层、命令表与接收解码，Decision-20261126-01）、protocol/power_meter（电流计分电板帧层与解码，Decision-20261128-04）、protocol/board_link（板间链路帧层：定界与组帧，Decision-20261202-02）
 ├── app/                      产品（include 根：#include "topics/bringup.hpp"）；固件与宿主构建都加入
-│   ├── CMakeLists.txt        产品的全部 target：app_topics、app_actuator、app_imu、app_pc_link、app_referee、app_gimbal、app_remote、app_command、app_bringup、app_chassis、app_power_meter、app_board_link、app_common（只在固件构建中）
+│   ├── CMakeLists.txt        产品的全部 target：app_topics、app_actuator、app_imu、app_pc_link、app_referee、app_gimbal、app_remote、app_command、app_bringup、app_chassis、app_power_meter、app_board_link
 │   ├── topics/               topic 清单：bringup.hpp（heartbeat、imu_event、imu、sbus）、safety.hpp（stop）、imu.hpp（event、attitude）、pc_link.hpp（control）、operator_input.hpp（共用的操作输入类型）、remote.hpp（input）、command.hpp（gimbal、chassis）、gimbal.hpp（state）、chassis.hpp（state）、referee.hpp（match、self、power、ammo、team、field、events、link、map_command）、power.hpp（measurement）、all.hpp（topics::ALL）；约定见 README.md
 │   ├── imu/                  IMU 能力 Imu：云台姿态 imu.attitude、上电快速零偏（0.5 s）与后台精确标定、Flash 零偏-温度记录、yaw 归零（Decision-20261103-01、20261125-02、20261125-03）
 │   ├── pc_link/              上位机链路能力 PcLink：RoboLink v0.2 经 USB，姿态上传、控制快照发布到 pc_link.control（Decision-20261103-01）；快照的角加速度前馈见 Decision-20261126-02
@@ -42,18 +42,18 @@ foray_mcu/
 │   ├── remote/               遥控能力 Remote：SBUS → 统一的操作输入 remote.input（Decision-20261105-03）
 │   ├── command/              仲裁 Arbiter：操作输入 → 功能（RUN/AUTO_AIM/FIRE/SPIN/FREE）与安全；发布 safety.stop、command.gimbal 与 command.chassis（Decision-20261105-03、Decision-20261203-03）
 │   ├── host_sim/             宿主下位机的组合点（host-sim preset）：main.cpp 组装 app/pc_link 与 platform/host_sim，可执行目标 firmware_sim 在根 CMakeLists（Decision-20261113-01）
-│   ├── bringup/              框架验证用的能力：Heartbeat、Monitor（F2）；ImuCheck、CanCheck、SbusCheck、UsbReport、Indicator（外设检查，Decision-20261101-03）；DmCheck（CAN1 上的达妙电机，Decision-20261102-02）；LinkCheck（板间 RS485 一问一答的自检，Decision-20261202-02 L1）
-│   └── common/               task_runner.hpp：任务运行器（F2）
+│   └── bringup/              框架验证用的能力：Heartbeat、Monitor（F2）；ImuCheck、CanCheck、SbusCheck、UsbReport、Indicator（外设检查，Decision-20261101-03）；DmCheck（CAN1 上的达妙电机，Decision-20261102-02）；LinkCheck（板间 RS485 一问一答的自检，Decision-20261202-02 L1）
 ├── config/
-│   ├── CMakeLists.txt        profile_<名称>、assembly_<名称>：组合根 assembly/<profile>.cpp，链接 CAPABILITIES 与 DRIVERS（组合根直接构造、能力不链接的驱动）
+│   ├── CMakeLists.txt        profile_<名称>、assembly_<名称>：组合根 assembly/<profile>.cpp，链接 CAPABILITIES 与 DRIVERS（组合根直接构造、能力不链接的驱动）；按 profile 的 OS 链接一份 OS 实现；有 BASE 时组合根与 params.hpp 用被继承的 profile 的（G3）
 │   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；infantry_gimbal_dm_mc02.cpp（云台节点：IMU + 链路 + 遥控 + 仲裁 + 云台，Decision-20261105-01）；infantry_chassis_dm_mc02.cpp（底盘节点：CAN1 的 4 台 M3508 + CAN2 的 4 台 GM6020 + 底盘能力与录制 + IMU + 裁判系统 + 电流计 + 板间链路与安全门，Decision-20261126-04、20261128-01、20261128-04、20261203-04、20261204-01）
-│   └── profiles/             bringup_dm_mc02/（profile.cmake、params.hpp，preset 默认）；infantry_gimbal_dm_mc02/（云台节点，-DPROFILE=infantry_gimbal_dm_mc02）；infantry_chassis_dm_mc02/（底盘节点：4 轮 + 4 舵电机组 + 裁判 + 电流计，-DPROFILE=infantry_chassis_dm_mc02）；profile.hpp.in 生成 profile.hpp
+│   └── profiles/             bringup_dm_mc02/（profile.cmake、params.hpp，preset 默认）；infantry_gimbal_dm_mc02/（云台节点，-DPROFILE=infantry_gimbal_dm_mc02）；infantry_chassis_dm_mc02/（底盘节点：4 轮 + 4 舵电机组 + 裁判 + 电流计，-DPROFILE=infantry_chassis_dm_mc02）；bringup_baremetal_dm_mc02/（只有 profile.cmake：BASE bringup_dm_mc02、OS baremetal，G3）；profile.hpp.in 生成 profile.hpp
 ├── platform/                 厂商 / 板两级（Decision-20261101-04）
-│   ├── st/dm_mc02/           DM-MC02：board.cmake（板标识 dm_mc02）+ CMakeLists.txt（mx_generated、rtos、usb、port、board、os_freertos）
+│   ├── st/dm_mc02/           DM-MC02：board.cmake（板标识 dm_mc02、支持的 OS）+ CMakeLists.txt（mx_generated、rtos、usb、port、board、os_freertos；经 add_os_freertos 生成 os_freertos_impl）
 │   │   ├── cubemx/           CubeMX 生成物：Core、Drivers、Middlewares、USB_DEVICE、.ioc、启动文件、链接脚本（冻结）
-│   │   ├── port/             hal 接口与 hal/os 契约的 C++ 实现（每个外设一个 .cpp，实现 peripherals.hpp 声明的类）、port.hpp（外设初始化、中断通知）；nvs.cpp 用最后一个 Flash 扇区（Decision-20261125-03）；os/ 是 hal/os 的实现（TIM2、BASEPRI、任务通知槽）；UsbCdc.h 被 USB 生成桩按名字 include（Q8 方案①：生成桩归板级实现）
+│   │   ├── port/             hal 接口与 hal/os 契约的 C++ 实现（每个外设一个 .cpp，实现 peripherals.hpp 声明的类）、port.hpp（外设初始化、中断通知）；nvs.cpp 用最后一个 Flash 扇区（Decision-20261125-03）；os/ 是 hal/os 与芯片相关的部分（TIM2 时基、BASEPRI 临界区、OS 实现的两个板级钩子）；UsbCdc.h 被 USB 生成桩按名字 include（Q8 方案①：生成桩归板级实现）
 │   │   └── board/            board.hpp：物理资源对象、外设个数、能力常量；peripherals.hpp：hal 接口实现类的声明（两个头只给组合根与 port）；overlay.ld：自定义段 .axi_bss 与"镜像不进 NVS 扇区"的链接期断言（Decision-20261106-02、20261125-03）
-│   ├── mock/                 platform_mock：hal 与 hal_os 的宿主替身（mock_hal.hpp 是各外设的替身类，测试建对象注入被测代码、注入输入、检查输出；mock_os.hpp 由测试推进时间；mock::nvs::Region 是 2 × 4 KB 的假 Flash 区）
+│   ├── os/                   OS 契约按 OS 的实现，与芯片无关（G3）：CMakeLists.txt（os_baremetal；add_os_freertos(<板>) 生成 os_freertos_impl_<板>）、os_port.hpp（板级钩子的声明）、freertos/（静态创建，Signal 由 port 移来）、baremetal/（单线程协作式）
+│   ├── mock/                 platform_mock：hal 与 hal_os 的宿主替身（mock_hal.hpp 是各外设的替身类，测试建对象注入被测代码、注入输入、检查输出；mock_os.hpp 由测试推进时间；mock::nvs::Region 是 2 × 4 KB 的假 Flash 区；线程、互斥、队列、定时器的替身在 mock_os_objects.cpp）
 │   └── host_sim/             hal 与 hal_os 的宿主真实实现（host-sim preset）：时基、递归锁临界区、条件变量信号；host_usb_cdc.hpp 的 host_sim::usb_cdc::Port 落在 PTY 上（Decision-20261113-01）
 ├── legacy/                   迁移源的 README 与既有架构图（源码已在 P2、P2.5 全部搬出）
 │   ├── .docs/images/         既有架构图
@@ -96,10 +96,10 @@ foray_mcu/
 ```
 
 **事实**：
-- CMake 文件按层组织：手写的 `CMakeLists.txt` 共 9 个（根、`src/`、`app/`、`config/`、每块板一个、`platform/mock`、`platform/host_sim`、`test/host`、`test/host_sim`），一层的全部 target 定义在该层的文件里（Decision-20261026-07）；
+- CMake 文件按层组织：手写的 `CMakeLists.txt` 共 10 个（根、`src/`、`app/`、`config/`、每块板一个、`platform/os`、`platform/mock`、`platform/host_sim`、`test/host`、`test/host_sim`），一层的全部 target 定义在该层的文件里（Decision-20261026-07）；
 - 根工程按目标结构组织 target；P1–P2.5 期间固件 `firmware_baseline` 的符号集合与迁移源一致。旧能力代码与 `baseline` 已在 F2 归档到 tag `archive/pre-rebuild`（Decision-20261031-13），现在的固件是 `firmware_bringup_dm_mc02`；
 - 源码已全部搬出 `legacy/`（P2、P2.5），`legacy/` 只剩迁移源 README 与架构图；迁移期过渡件（`hal_detail`、PortKit、`legacy_build_options`、DWT 时基）已在 F2 第 5 步删除；
-- `src/utils`、`src/hal/os`、`src/middleware/topic` 已在 F1 建立；`platform/st/dm_mc02`（厂商 / 板两级，Decision-20261101-04）、`src/boot/boot.h`、`src/hal/init.hpp`、任务运行器、第一个 topic 与 bringup profile 在 F2 建立；hal 契约 v1、`board.hpp`、C++ port 与全部外设的替身在 F2 第 5 步建立。
+- `src/utils`、`src/hal/os`、`src/middleware/topic` 已在 F1 建立；`platform/st/dm_mc02`（厂商 / 板两级，Decision-20261101-04）、`src/boot/boot.h`、`src/hal/init.hpp`、任务运行器、第一个 topic 与 bringup profile 在 F2 建立；hal 契约 v1、`board.hpp`、C++ port 与全部外设的替身在 F2 第 5 步建立；OS 契约的线程、互斥、队列、定时器，`platform/os` 的两套实现与 `src/middleware/scheduler` 在 G3 建立（`app/common` 删除）。
 
 ## 目标结构（架构 v2，Decision-20261027-01）
 
@@ -114,10 +114,11 @@ foray_mcu/
 │   └── targets.cmake             严格告警、OBJECT 库目标文件传递、固件产物、烧录目标
 ├── src/                          框架：与产品、板都无关；零 RTOS
 │   ├── hal/                      硬件契约（C++ 抽象接口类，阶段 G2b）：can、spi、uart、gpio、pwm、usb_cdc、nvs
-│   │   └── os/                   OS 契约：临界区、单调时基、信号；阶段 G3 加线程、互斥、队列、定时器（FreeRTOS 与裸机两套实现，能力不用）
+│   │   └── os/                   OS 契约：临界区、单调时基、信号；线程、互斥、队列、定时器（G3；实现在 platform/os，能力不用）
 │   ├── boot/                     启动入口 boot.h：boot_init / boot_init_rtos / boot_run（F2）
 │   ├── utils/                    无领域含义的基础件：math、crc、concurrency（spsc_queue、latest_value）
-│   ├── middleware/               给能力用的运行期机制与服务：topic、fsm、robolink；任务运行器（阶段 G3）、参数与录制服务（阶段 G4）
+│   ├── middleware/               给能力用的运行期机制与服务：topic、fsm、robolink、scheduler；参数与录制服务（阶段 G4）
+│   │   ├── scheduler/            任务运行器：按组合根的任务表运行任务，有线程的实现建线程、裸机上轮询（G3）
 │   │   ├── topic/                topic 机制：最新值、单发布者、中断发布、阻塞等待
 │   │   ├── robolink/             上位机链路协议 RoboLink v0.2：wire（组帧、解析）、messages（8 条消息）、session（连接会话）
 │   │   └── fsm/                  通用状态机
@@ -130,17 +131,17 @@ foray_mcu/
 │   │   │   ├── cubemx/           生成物（冻结；USER CODE 区只调 boot_*）
 │   │   │   ├── port/             hal 接口与 hal/os 的 C++ 实现、HAL 回调（OBJECT）
 │   │   │   ├── board/            board.hpp（物理资源对象、能力常量）、peripherals.hpp（实现类）、overlay.ld（OBJECT）
-│   │   │   ├── board.cmake       板标识、CPU、烧录配置
+│   │   │   ├── board.cmake       板标识、CPU、支持的 OS、烧录配置
 │   │   │   └── CMakeLists.txt    本板全部 target
 │   │   ├── <通用 STM32 外设实现>  阶段 G5：同厂商的板共用，每块板只给映射表
 │   │   └── <F407 C 板>/          阶段 B
+│   ├── os/                       OS 契约按 OS 的实现：freertos/（每块板用自己的 FreeRTOS 头编一份）、baremetal/（G3）
 │   └── mock/                     hal 替身类与 hal/os 的宿主替身（测试控制时间、注入输入、检查输出）
 ├── app/                          产品：RM 能力（按能力，不按兵种）
 │   ├── topics/                   全部 topic 的清单（消息类型 + 实例），集中一处；以后由描述文件生成
-│   ├── common/                   任务运行器（阶段 G3 移入框架）
 │   └── imu/、chassis/、gimbal/、remote/、launch/、pc_link/……   能力：init/step，零 RTOS（阶段 A）
 ├── config/
-│   ├── profiles/<兵种>_<角色>_<板>/   profile.cmake（板、角色、能力）+ params.hpp（constexpr 参数，具名字段写法）；框架验证用 bringup_dm_mc02
+│   ├── profiles/<兵种>_<角色>_<板>/   profile.cmake（板、角色、能力、OS）+ params.hpp（constexpr 参数，具名字段写法）；框架验证用 bringup_dm_mc02
 │   └── assembly/<profile>.cpp    组合根：构造对象、注入参数、任务表、实现 boot_*
 ├── test/
 │   ├── host/                     宿主单元测试（链接 platform/mock，ctest）
@@ -172,11 +173,12 @@ foray_mcu/
 | 决策 | `decision.md`；证据与上板记录在 `docs/ai/decisions/` |
 | 怎样新增外设、驱动、topic、能力、profile、板 | `docs/ai/guide/框架使用指南.md` |
 | 硬件契约 / OS 契约 / 启动入口 | `src/hal/`、`src/hal/os/`、`src/boot/` |
-| 基础件 / topic 机制 / 状态机 / 上位机链路协议 | `src/utils/`、`src/middleware/{topic,fsm,robolink}/` |
+| 基础件 / topic 机制 / 状态机 / 上位机链路协议 / 任务运行器 | `src/utils/`、`src/middleware/{topic,fsm,robolink,scheduler}/` |
 | 领域算法 / 设备驱动与协议 | `src/lib/`、`src/driver/` |
 | 板级（生成区、port、board） | `platform/<厂商>/<板>/{cubemx,port,board}`（生成区冻结） |
+| OS 契约的实现（FreeRTOS、裸机） | `platform/os/{freertos,baremetal}/` |
 | 宿主替身 | `platform/mock/`（测试）、`platform/host_sim/`（与仿真联调） |
-| 能力 / topic 清单 / 任务运行器 | `app/<能力>/`、`app/topics/`、`app/common/` |
+| 能力 / topic 清单 | `app/<能力>/`、`app/topics/` |
 | profile 与组合根 | `config/profiles/<兵种>_<角色>_<板>/`、`config/assembly/<profile>.cpp` |
 | 链路协议的标准帧与生成器 | `test/data/{robolink,referee,board_link}/`、`tool/{robolink,referee,board_link}/` |
 | 迁移基线证据 | `docs/ai/decisions/2026-10-25-迁移基线与对照.md`、`docs/ai/decisions/baseline-a2cfd16/` |
@@ -189,7 +191,7 @@ foray_mcu/
 | ControllerCode 现状 | 架构 v2 中的去向 |
 |---|---|
 | `Application/Entry.*` | `config/assembly/<profile>.cpp` 实现 `boot_*`（F2） |
-| `Application/Task/TaskManager.*` | 任务表 → `config/assembly`；创建机制 → `app/common` 任务运行器（F2） |
+| `Application/Task/TaskManager.*` | 任务表 → `config/assembly`；创建机制 → 任务运行器（F2 在 `app/common`，G3 移入 `src/middleware/scheduler`） |
 | `Application/Task/*`、`Application/Imu/*`、`Application/Module/*` | 阶段 A 按能力重建（`app/<capability>`，init/step + topic） |
 | `Libraries/Algorithm/*`、`Component/*` | `src/lib/`；math、crc → `src/utils/`，fsm → `src/middleware/`，slope → `src/lib/control`（F1 第 1 步） |
 | `Libraries/Device/*`、`Protocol/*` | `src/driver/`，F3 适配 hal v1 |

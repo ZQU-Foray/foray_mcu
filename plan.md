@@ -11,7 +11,7 @@
   - 框架定位为通用电控中间件；
   - **先做阶段 G（框架优化）**；车到后上车优先，阶段 G 让路。
 - 分支：每步一个功能分支，验证后快进合入 `dev` 并推送，分支随即删除（Decision-20261103-05）。
-- 状态：G1、G2、G2b 完成；G3 进行中（Decision-20261205-01；负责人写代码，AI 收尾文档与验收）。
+- 状态：G1、G2、G2b 完成；G3 进行中（Decision-20261205-01；负责人写代码，AI 收尾文档与验收）：六步都已提交，静态验收与固件对照做完，有 3 处要改，台架回归待做。
 
 ## 阶段 G：框架优化（2026-12-04 起，Decision-20261204-02）
 
@@ -51,16 +51,20 @@
     - [x] 台架冒烟（见进度记录）
 - [ ] **G3 OS 抽象与调度器进框架**
   - 登记 Decision-20261205-01：OS 契约补齐、FreeRTOS 与裸机实现、运行器进 `src/middleware/scheduler`、profile 选 OS
-  - [ ] 1. OS 契约四个头（thread、mutex、queue、timer），mock 实现，契约的宿主测试
-  - [ ] 2. `platform/os/baremetal`，接入框架构建与 M0+ 构建
-  - [ ] 3. `platform/os/freertos`（`Signal` 从 port 搬来，加新对象）
-  - [ ] 4. 运行器进框架，删除 `app/common`；规则 10 收紧、新增规则 20（能力不得使用线程、互斥、队列、定时器契约）
-  - [ ] 5. profile 加 `OS` 项，新增 `bringup_baremetal_dm_mc02`，CI
-  - [ ] 6. 文档收尾（AI）
+  - [x] 1. OS 契约四个头（thread、mutex、queue、timer），mock 实现，契约的宿主测试
+  - [x] 2. `platform/os/baremetal`，接入框架构建与 M0+ 构建
+  - [x] 3. `platform/os/freertos`（`Signal` 从 port 搬来，加新对象）
+  - [x] 4. 运行器进框架，删除 `app/common`；规则 10 收紧、新增规则 20（能力不得使用线程、互斥、队列、定时器契约）。分两个提交：先原地改写，后搬家
+  - [x] 5. profile 加 `OS` 项，新增 `bringup_baremetal_dm_mc02`，CI
+  - [x] 6. 文档收尾（AI）：architecture.md v2.19，框架使用指南、AGENTS.md、README.md、tree.md、`test/host/README.md`；`bringup_probe.py` 认出裸机固件
   - 验收：
     - 两个节点固件台架回归，任务周期、topic 延迟、链路帧率不劣于改前；
     - bringup profile 用裸机实现在 DM-MC02 上按任务表运行；
     - Cortex-M0+ 裸机构建通过。
+    - [x] 宿主测试、构建、静态检查、故意改坏（见进度记录）
+    - [x] 固件对照（见进度记录）
+    - [ ] 验收发现的 3 处要改（见进度记录）
+    - [ ] 台架：两个节点固件回归；bringup 的 FreeRTOS 版与裸机版上板
 - [ ] **G4 参数与录制服务**（中间件）
   - 参数：按名字登记；默认值来自 `params.hpp`；建在 `hal::nvs` 上存 Flash；经一条通信口读写。通信口开始前定：RoboLink 或调试串口。
   - 录制：统一的录制缓冲与导出。云台、底盘的 `Tuning`/`Capture` 改用它。
@@ -138,3 +142,8 @@
 | 2026-12-05 | G2b | 固件大小对照（基准 `614466e`，Release；bringup / gimbal / chassis） | `.init_array` 不变，没有 `operator delete`、`__cxa_pure_virtual`。`.text` +664 / +2360 / +2216 B，`.rodata` +184 / +232 / +184 B（6 张虚表 176 B），`.data` +584 / +464 / +472 B，`.bss` −436 / −340 / −340 B；RAM +148 / +124 / +132 B，Flash +1432 / +3056 / +2872 B。两项超出预期：① 虚表引用了接口的全部成员函数，没调用的也不能被 gc-sections 丢掉，`.text` 增量里 534 / 约 2220 / 约 2110 B 是这类函数（gimbal、chassis 不用阻塞 SPI，也带上了 `HAL_SPI_TransmitReceive`、`HAL_SPI_Transmit` 与 port 的 `blocking()`，共 1614 B），调用点本身只变了约 +120～+132 B；② 原来存 0 号句柄的驱动对象（bringup 的 `g_can_1` 340 B、`g_sbus` 96 B）现在存非零地址，从 `.bss` 移到 `.data`，RAM 不变、初值占 Flash。Debug `.text` +1152 / +4256 / +4096 B |
 | 2026-12-05 | G2b | 负责人确认固件对照 | 接受两项超出预期的差异（虚表保留未调用的接口函数、存外设地址的驱动对象移到 `.data`）：H723 上不到 Flash 的 0.3%；以后小 Flash 的芯片复用框架时再考虑拆接口 |
 | 2026-12-05 | G2b | 两块板台架冒烟（`ed7b2a5` 的 arm-debug：bringup `.bin` sha256 前 16 位 `9902aae7c8f7ba04`、云台 `a1b6cd7dc53c355f`、底盘 `ccf297eb3b7508b9`；两板不接 24 V 与电机） | 烧录校验通过。bringup（云台板）21/27：BMI088 SPI 异步与 GPIO 中断唤醒（最大延迟 73 µs）、陀螺 1995/s、加速度计 1607/s、CAN2/3、SBUS、各任务栈正常，没停在故障处理函数；未过 6 项是达妙电机与 CAN1 发送，电机未上电，与 G1、G2 相同。节点固件：第一次判定 10/11，云台发 445 帧/s（门限 450）；逐秒看 469–477，复位底盘板换了任务相位后 498–501，复测 11/11（499.7 帧/s，往返最长 3697 µs，错误 0），是两板任务相位所致（G1 记录过逐秒 422–501）。注入逐字段一致、安全门放开；停住云台 1.5 s，底盘安全门在 48.6–51.9 ms 锁住、链路 46.2–49.6 ms 判离线，恢复后安全门仍锁住、链路重新在线 |
+| 2026-12-05 | G3 | 负责人照实施指引写代码，6 个提交：`abb5963` 契约与 mock、`df4ac79` 裸机实现、`42ba6ee` FreeRTOS 实现、`c7cc317` 运行器原地改用 OS 契约、`faaf8d7` 运行器移入框架、`1f72f7c` profile 选 OS | 每个提交单独构建（`git archive` 出的副本）：宿主测试 164 / 165 / 165 / 165 / 167 / 167 全过，三个 Debug 固件 0 告警，arch_check scan 通过。`abb5963`、`df4ac79` 的三个 `.bin` 与 `bbff97e` 逐字节一致；`faaf8d7` 与 `c7cc317` 的符号名（`common::` 换成 `scheduler::`）与大小完全一致，只差断言里的函数名字符串 16 B；`1f72f7c` 的三个 `.bin` 与 `faaf8d7` 逐字节一致 |
+| 2026-12-05 | G3 | AI 验收：干净构建与检查（`1f72f7c`） | 8 个固件（4 个 profile × Debug/Release）、host-tests、host-sim、framework、framework-m0plus（照 CI 只取框架文件）0 告警；宿主测试 167/167；format、naming（含裸机 bringup 的编译数据库）、arch_check scan、6 张依赖图（宿主、框架、4 个固件）、M0+ 原子检查（含 `libcheck_os_baremetal.a`）、8 个固件的 callbacks 与 interfaces 全过。故意改坏 20 处都被拦下：文本扫描 6 处（能力、驱动头、算法库、topic、`params.hpp` include OS 对象或运行器报规则 20，组合根 include `FreeRTOS.h` 报规则 10）；测试 9 处（运行器按表序不按优先级、周期点按 now 重算、取走通知不跑；裸机 `begin_main_loop` 不调钩子、定时器周期点按 now 重算、`PeriodicSleep` 错过也睡、队列不回绕；mock `PeriodicSleep` 错过也睡、互斥不查持有者）；编译 3 处（任务表优先级 32、栈 64 字报 `static_assert`；`Thread` 成员初值不是常量表达式时宿主测试的 constexpr 实例编不过）；固件对照 2 处（`Thread` 成员初值为对象地址时 `g_runner` 进 `.data`，Flash +14 KB；初值是 `reinterpret_cast` 时固件照样编过、多一个全局构造，只有宿主测试拦得住） |
+| 2026-12-05 | G3 | 固件大小对照（基准 `bbff97e`，Release；bringup / gimbal / chassis） | `.data`、`.init_array` 不变，`g_runner` 仍在 `.bss`。`.text` +768 / +792 / +808 B，`.rodata` +24 / +16 / +16 B（裸机路径按优先级排好的下标表），`.bss` +316 / +256 / +260 B。代码的变化：`boot_init_rtos` 内联了运行器的两条路径（+352 / +380 / +380 B）；新链进来 `Thread::start`、`PeriodicSleep`、`threads_supported` 等，以及 `vTaskDelete` 与 `vListInsertEnd`（线程入口返回后删除任务，+202 B）。`g_runner` 每个任务多 48～52 B（线程存储 128 B 对 `StaticTask_t` 96 B，裸机路径的两个时刻）。裸机 bringup 比 FreeRTOS 版 `.text` 少 1504 B |
+| 2026-12-05 | G3 | 验收发现的问题 | **要改 3 处**：① `platform/os/freertos/mutex.cpp` 的 `Mutex::unlock()` 把 `xSemaphoreGive` 写在 `configASSERT(...)` 里，`configASSERT` 定义为空的板（FreeRTOS 不定义时的默认）上锁永远放不掉；② `arch_check.py` 的 `ALLOWED["assembly"]` 还放行 `os` 层，依赖图拦不住组合根再链接 `os_freertos_<板>`（去掉后 4 个固件的依赖图仍通过）；③ 根 `CMakeLists.txt` 没查 `BASE` 指向同一块板的 profile（决策第 5 点）。**可选的小处**：`timer.hpp` 关于链表的说明改成"对象要是静态存储"；`config/CMakeLists.txt` 的"两个可执行文件里不能同时有"改成"一个固件里只能有一份"；裸机 `queue.cpp` 的 `send()` 注释说的是中断、查的是临界区；FreeRTOS 实现 4 个 .cpp 里没用到的 `#include <new>`；mock 一次推进里周期定时器多次到期时先收齐再回调，回调里 `stop()` 拦不住已收的几次；运行器没有 constexpr 实例守住常量初始化；`abb5963` 提交信息写宿主测试 165，实际 164 |
+| 2026-12-05 | — | CI 的 `lint-python` 自 G1 起在 `dev` 上一直失败（与 G3 无关） | ruff EXE001：5 个带 shebang 的脚本没有可执行位（`tool/referee/{replay,make_golden}.py`、`tool/debug/{link_check,board_link}_probe.py`、`tool/board_link/make_golden.py`）；本地 black 26.10 另有 5 个文件要重排（含 `tool/ci/arch_check.py`）。其余作业（lint-c、lint-naming、lint-arch、host-tests、framework、firmware）在 `dev` 上全绿。另开一步修 |

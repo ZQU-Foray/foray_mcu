@@ -1,6 +1,6 @@
 # 架构判据与依赖规则（foray_mcu）
 
-> **版本**：v2.18（2026-12-04）。修订记录见文末附录。
+> **版本**：v2.19（2026-12-05）。修订记录见文末附录。
 > **权威来源**：[decision.md](../../decision.md) 中的 Accepted 条目，v2 起以 Decision-20261027-01 为准。[评审报告 v1.0](reviews/2026-10-25-foray_mcu-架构评审报告.md) 是历史记录，与本文件冲突的部分以本文件为准。
 > **修改流程**：新增或修改规则、例外、白名单，先在 decision.md 登记，再改本文件和对应的 CI 检查（§10）。
 
@@ -8,7 +8,7 @@
 
 - **写新代码前**：按 §2 判定位置，按 §3 的机制写，按 §5 核对依赖。
 - **评审 PR**：对照 §5 的规则表和 §7 的例外登记。违反规则又不在例外表里的改动，不合并。
-- **已定、未实施的方向**（Decision-20261204-02，按 [plan.md](../../plan.md) 阶段 G 实施）：§3.2 的 OS 契约扩成完整的 OS 抽象（线程、互斥、队列、定时器，FreeRTOS 与裸机两套实现），§3.5 的任务运行器移入框架，能力仍只有 `init`/`step`、不用线程（G3）；参数与录制服务进 `src/middleware`（G4）；§3.7 的板级按厂商共用、`board.hpp` 从 `.ioc` 生成（G5）。这些步骤落地之前，本文件描述的是现状：新代码按现状写，由对应步骤统一改。进度只记在 plan.md。
+- **已定、未实施的方向**（Decision-20261204-02，按 [plan.md](../../plan.md) 阶段 G 实施）：参数与录制服务进 `src/middleware`（G4）；§3.7 的板级按厂商共用、`board.hpp` 从 `.ioc` 生成（G5）。这些步骤落地之前，本文件描述的是现状：新代码按现状写，由对应步骤统一改。进度只记在 plan.md。
 
 ## 1. 原则与术语
 
@@ -43,10 +43,11 @@
 foray_mcu/
 ├── src/                      框架：与产品、板都无关；零 RTOS；只靠 platform/mock 就能在宿主机构建
 │   ├── hal/                  硬件契约（每类外设一个抽象接口类）：can、gpio、nvs、pwm、spi、uart、usb_cdc，callback、init
-│   │   └── os/               OS 契约：临界区、单调时基、信号（等待/唤醒）
+│   │   └── os/               OS 契约：单调时基、临界区、信号（等待/唤醒）；线程、互斥、队列、定时器（只给调度器，规则 20）
 │   ├── boot/                 启动入口 boot.h（extern "C"）：生成区只调它
 │   ├── utils/                无领域含义的基础件：math、crc、concurrency（SPSC 队列、最新值邮箱）
 │   ├── middleware/           给能力用的运行期机制与服务：建立在契约与基础件之上
+│   │   ├── scheduler/        任务运行器：按组合根的任务表运行任务；有线程的实现建线程，裸机上在主循环里轮询
 │   │   ├── topic/            topic 机制：最新值、单发布者、可在中断里发布、可阻塞等待
 │   │   ├── robolink/         上位机链路协议 RoboLink v0.2：组帧、解析、消息编解码、连接会话
 │   │   └── fsm/              通用状态机
@@ -57,16 +58,16 @@ foray_mcu/
 │   ├── st/                   厂商：ST
 │   │   └── dm_mc02/          DM-MC02（STM32H723）：board.cmake + CMakeLists.txt
 │   │       ├── cubemx/       CubeMX 生成物（冻结）
-│   │       ├── port/         hal 与 hal/os 的 C++ 实现、HAL 回调
+│   │       ├── port/         hal 与 hal/os 中和芯片相关部分的 C++ 实现（时基、临界区、OS 实现的板级钩子）、HAL 回调
 │   │       └── board/        board.hpp：物理资源对象、外设个数、能力常量；peripherals.hpp：实现类的声明；overlay.ld：自定义段
+│   ├── os/                   OS 契约按 OS 的实现，与芯片无关：freertos/（每块板用自己的 FreeRTOS 头编一份）、baremetal/；板级钩子的声明 os_port.hpp
 │   └── mock/                 hal 与 hal/os 的宿主替身：测试控制时间、注入外设输入、检查输出（mock_hal.hpp）
 ├── app/                      产品：RM 能力
 │   ├── topics/               本产品全部 topic 的清单（消息类型 + topic 实例），集中一处
-│   ├── common/               任务运行器（FreeRTOS 原生 API）
 │   ├── actuator/             安全门：按 safety.stop 集中禁止关节出力（§3.8）
 │   └── <capability>/         imu、chassis、gimbal、remote、launch、pc_link……（框架验收后重建）
 ├── config/
-│   ├── profiles/<兵种>_<角色>_<板>/   profile.cmake（选板、选角色、选能力）+ params.hpp（constexpr 参数）
+│   ├── profiles/<兵种>_<角色>_<板>/   profile.cmake（选板、选角色、选能力、选 OS）+ params.hpp（constexpr 参数）
 │   └── assembly/             组合根：每个 profile 一个源文件
 ├── test/host/、test/data/    宿主测试、录制数据
 ├── tool/                     烧录、调试、CI 检查；将来的 topic 清单生成器
@@ -78,14 +79,14 @@ foray_mcu/
 按顺序问，第一个回答"是"的问题决定位置：
 
 1. **是 CubeMX 或厂商产生的吗？** → `platform/<厂商>/<board>/cubemx/`，只能重新生成；厂商库同理，不手改。
-2. **直接调用厂商 HAL、寄存器或 RTOS 实现吗？** → 实现契约的放 `platform/<厂商>/<board>/port/`；板的物理资源、能力常量、引脚放 `platform/<board>/board/`。
+2. **直接调用厂商 HAL、寄存器或 RTOS 实现吗？** → 实现契约的放 `platform/<厂商>/<board>/port/`；OS 契约中与芯片无关、只调 RTOS 的实现放 `platform/os/<OS>/`；板的物理资源、能力常量、引脚放 `platform/<board>/board/`。
 3. **描述某个兵种 × 板吗**（用哪些能力、什么参数）？→ 数据放 `config/profiles/`；对象构造、参数注入、任务表、启动入口的实现放 `config/assembly/`。
-4. **是 RM 专用的吗？** → 行为放 `app/<capability>/`；产品的 topic 定义放 `app/topics/`；线程与调度机制放 `app/common/`。
+4. **是 RM 专用的吗？** → 行为放 `app/<capability>/`；产品的 topic 定义放 `app/topics/`。
 5. **与产品和板都无关吗？**
    - 没有领域含义、哪一层都可能用（数学、容器、并发原语、校验）→ `src/utils/`；
    - 领域算法（控制、估计、滤波、运动学、执行器骨架）→ `src/lib/`；
    - 设备驱动与设备协议 → `src/driver/`；
-   - 给能力用的运行期机制与服务（发布/订阅、状态机；将来的调试遥测、参数存储、链路传输）→ `src/middleware/<名>/`。topic 只有机制，不含任何具体 topic。
+   - 给能力用的运行期机制与服务（发布/订阅、状态机、任务调度；将来的调试遥测、参数存储、链路传输）→ `src/middleware/<名>/`。topic 只有机制，不含任何具体 topic。
 
    只有一个产品用的，留在 `app/`，不为尚未出现的项目预先抽象。
 6. **只为测试而存在？** → `test/`。**构建之外的工具**（烧录、调试、生成、检查）→ `tool/`。
@@ -95,10 +96,10 @@ foray_mcu/
 | 子层 | 内容 | 可以依赖 | 不得依赖 |
 |---|---|---|---|
 | `hal/` | 硬件资源契约（§3.1） | 标准库、`hal/os` | 厂商头、RTOS、其他层 |
-| `hal/os/` | 临界区、单调时基、信号（§3.2） | 标准库 | 同上 |
+| `hal/os/` | 单调时基、临界区、信号；线程、互斥、队列、定时器（§3.2，后四个只给调度器，规则 20） | 标准库 | 同上 |
 | `boot/` | 启动入口声明（§3.3） | 标准库 | 同上 |
 | `utils/` | 数学（向量、四元数、矩阵）、CRC、并发原语（`concurrency`：SPSC 队列、最新值邮箱 seqlock）。每个子目录一个 target `utils_<名>` | 标准库 | 其他所有层（包括迁移期的构建开关 `legacy_build_options`） |
-| `middleware/` | 给能力用的运行期机制与服务：`topic`（§3.4）、`fsm`（通用状态机）、`robolink`（上位机链路协议，§3.9）；将来按需加调试遥测、参数存储，新增先登记 | `utils`、`hal/os`、中间件内部（无环）；传输类服务另可依赖 `hal` | `driver`、`lib`、`app`、RTOS |
+| `middleware/` | 给能力用的运行期机制与服务：`topic`（§3.4）、`fsm`（通用状态机）、`robolink`（上位机链路协议，§3.9）、`scheduler`（任务运行器，§3.5）；将来按需加调试遥测、参数存储，新增先登记 | `utils`、`hal/os`、中间件内部（无环）；传输类服务另可依赖 `hal` | `driver`、`lib`、`app`、RTOS |
 | `lib/` | 领域算法；层内无环（`component` → `control`）；数学基础在 `utils/math` | 标准库、`utils`、`lib` 内部 | `hal`、`driver`、`middleware` |
 | `driver/` | 设备驱动与设备协议 | `hal`、`hal/os`、`lib`、`utils`、驱动内部 | `middleware`、`app`、RTOS |
 | `third_party/` | vendor 的外部生成头，固定版本 + sha256 | 标准库 | 手工修改 |
@@ -114,9 +115,8 @@ foray_mcu/
 |---|---|---|---|
 | `app/topics/` | 全部 topic 的消息类型与实例（§3.4） | `middleware/topic`、标准库 | 能力实现、RTOS、`lib` 类型（消息只用标准标量与定长数组） |
 | `app/<capability>/` | 能力实现（§3.5） | `hal`、`hal/os`、`utils`、`middleware`、`lib`、`driver`、`app/topics` | RTOS、`platform`（含 `board.hpp`）、`config`、其他能力 |
-| `app/common/` | 任务运行器 | FreeRTOS 原生 API（`os_freertos_<board>`）、`hal/os` | 能力实现、`platform` 实现 |
 | `config/profiles/` | `profile.cmake` 与 `params.hpp`（§3.6） | 能力的配置类型头、标准库 | 任何逻辑代码 |
-| `config/assembly/` | 组合根（§3.6） | 全部能力、`app/common`、profile、`board.hpp`、`boot`、`os_freertos_<board>` | 被固件以外的任何 target 依赖 |
+| `config/assembly/` | 组合根（§3.6） | 全部能力、`middleware/scheduler`、profile、`board.hpp`、`boot`；OS 实现（按 profile 的 `OS` 链接，只在链接期） | RTOS 头；被固件以外的任何 target 依赖 |
 
 ## 3. 关键机制
 
@@ -207,7 +207,7 @@ foray_mcu/
 
 ### 3.2 OS 契约 `src/hal/os`
 
-契约 v1 于 F1 第 3 步定稿（Decision-20261031-01～03）。
+契约 v1 于 F1 第 3 步定稿（Decision-20261031-01～03）；G3 补上线程、互斥、队列、定时器，实现移到 `platform/os`（Decision-20261205-01）。
 
 - **时基**（`clock.hpp`）：
   - `now_us()` 返回 `Microseconds`（`std::uint32_t`），单位固定 1 µs，按 2^32 回绕（约 71.6 分钟）；任务、中断里都能调用；
@@ -222,20 +222,42 @@ foray_mcu/
   - 通知不丢：`notify()` 早于 `wait()` 时，下一次 `wait()` 立即返回 true；多次 `notify()` 合并成一次；
   - 一次一个等待者：每次 `wait()` 时登记、返回时注销。不同任务可以先后等同一个 `Signal`，一个任务可以先后等多个；
   - true 只说明"上次取走之后有过 `notify()`"，调用方醒来后重新检查条件；
-  - `notify()` 在任务与框架中断里都能调用，`wait()` 只在任务里；超时常量 `NO_WAIT`、`WAIT_FOREVER`；
+  - `notify()` 在任务与框架中断里都能调用，`wait()` 只在任务里；超时常量 `NO_WAIT`、`WAIT_FOREVER`（在 `clock.hpp`，所有会阻塞的调用共用）；
   - `constexpr` 构造，可以常量初始化。
-- **实现**：`platform/<厂商>/<board>/port/os`：时基用板上的 32 位定时器分频到 1 MHz（DM-MC02 为 TIM2，调试暂停时冻结）；`Signal` 用 FreeRTOS 的 1 号任务通知槽（槽数由板级 CMake 的编译宏设为 2，Decision-20261031-10），裸机板用标志位加 WFI。DM-MC02 的实现在 F2 第 3 步完成。`platform/mock`：时间由测试推进，临界区是一把进程内的锁，`Signal` 用条件变量并检查误用。
-- 线程、队列、事件组不进框架。
+- **线程与周期睡眠**（`thread.hpp`）：
+  - `Thread::start(name, entry, argument, priority, stack, stack_words)`：栈由调用方给（静态存储）；`stack_free_words()` 读栈的历史最少剩余；
+  - `Priority` 为 1–31，数字越大越高，与 RTOS 优先级一一对应；栈不小于 `MIN_STACK_WORDS`（128 字）；
+  - `threads_supported()`：有内核的实现为 true，裸机为 false；
+  - `PeriodicSleep`：`start(period)` 以现在为起点，`sleep()` 睡到下一个周期点。周期点按周期累加，错过的不睡、返回 false（与 `xTaskDelayUntil` 同语义）；`sleep_for(duration)`；
+  - `begin_main_loop()`、`idle()` 只给运行器的裸机路径：进入主循环前、没有就绪任务时各调用；裸机实现在这里打开框架中断、推进软件定时器，其他实现是空函数。
+- **互斥**（`mutex.hpp`）：`Mutex`（`init()`、`lock(timeout)`、`unlock()`），带优先级继承、不能递归，只在任务里用；RAII 的 `MutexLock`。
+- **队列**（`queue.hpp`）：`Queue<T, N>`（T 可平凡拷贝，按字节拷贝）：`init()`、`send(item, timeout)`、`receive(item, timeout)`、`size()`，多对多、可阻塞；框架中断里只能 `send(item, NO_WAIT)`。
+- **定时器**（`timer.hpp`）：`Timer`（`init(callback, context)`、`start(period, periodic)`、`stop()`）。回调在定时器上下文里执行（RTOS 是定时器任务，DM-MC02 上优先级 2，低于全部框架任务；裸机是运行器主循环空闲时），不得阻塞。
+- **OS 对象的共同写法**（Decision-20261205-01 第 1 点）：
+  - 具体类，函数体在链接期由实现提供，不用虚接口（Decision-20261204-04 第 6 点）；
+  - `constexpr` 构造、全部成员零初值，全局对象在 `.bss`；不可拷贝、不可移动。`init()`、`start()` 之后实现一直引用对象，所以对象要是静态存储（全局或 `static`）；
+  - 实现私有的状态放在契约里的定长字节数组（线程 128 B、互斥与队列 96 B、定时器 64 B），各实现用 `static_assert` 核对放得下；
+  - 互斥、队列、定时器的 `init()` 与 `Thread::start()` 在 `boot_init_rtos()` 里或任务里调用，**不在 `boot_init()` 里**：FreeRTOS 在内核启动前进出临界区后不恢复 BASEPRI，后面的代码会收不到框架中断（§3.3）；
+  - 超时都用 `Microseconds`，实际等待不少于给的时长，按实现的调度粒度向上取整；误用（临界区内阻塞、中断里取互斥等）在实现里断言。
+- **谁能用**：时基、临界区、`Signal` 谁都能用；线程、互斥、队列、定时器只给 `src/middleware/scheduler`、`platform/`、`test/` 与登记过的模块（规则 20）。能力只有 `init`/`step`，线程由任务表决定。
+- **实现**：
+  - **和芯片相关的在板级 port**（`platform/<厂商>/<board>/port/os`）：时基用板上的 32 位定时器分频到 1 MHz（DM-MC02 为 TIM2，调试暂停时冻结）；临界区；两个只给 OS 实现用的板级钩子 `port::os::critical_section_active()`、`port::os::unmask_framework_interrupts()`，声明在 `platform/os/os_port.hpp`（DM-MC02 上是"BASEPRI 不为 0"与"BASEPRI 清零"）。
+  - **和芯片无关的按 OS 放在 `platform/os/`**：
+    - `freertos/`：`Signal` 用 1 号任务通知槽（槽数由板级 CMake 的编译宏设为 2，Decision-20261031-10），判断中断用 `xPortIsInsideInterrupt()`；线程、互斥、队列、定时器都用静态创建。板级 CMake 调用 `add_os_freertos(<板>)`，用这块板的 FreeRTOS 头与配置编一份 `os_freertos_impl_<板>`；
+    - `baremetal/`：单线程、协作式。不能建线程；`Signal` 与队列是临界区保护的标志与环形缓冲，带超时的等待忙等（会卡住主循环，运行器只用 `NO_WAIT`）；互斥只查误用；定时器挂在链表上由 `idle()` 推进；不做低功耗。只用标准库与 `hal::os` 的时基、临界区和两个板级钩子，框架构建与 M0+ 构建都编译它。
+  - profile 的 `OS` 决定固件链接哪一份（§3.6）。
+  - `platform/mock`：时间由测试推进，临界区是一把进程内的锁，`Signal`、互斥、队列用条件变量并检查误用；线程是 `std::thread`；定时器在推进时间的线程里回调；`threads_supported()` 可以切成 false，测试运行器的裸机路径。
 
 ### 3.3 启动入口 `src/boot`
 
 ```c
 bool boot_init(void);       // main.c：外设初始化后、内核初始化前
-bool boot_init_rtos(void);  // freertos.c：创建任务
+bool boot_init_rtos(void);  // freertos.c：创建任务（裸机实现上在这里进入主循环，不返回）
 void boot_run(void);        // 默认任务：留给 assembly 的周期工作（可为空）
 ```
 
 - `src/boot/boot.h` 用 `extern "C"` 声明，实现在 `config/assembly`。
+- `boot_init()` 在内核初始化之前，只做不调 RTOS 的初始化（`hal::init()`、各能力的 `init()`、运行器的 `init()`）；OS 对象的 `init()` 放在 `boot_init_rtos()`（§3.2）。裸机实现上 `boot_init_rtos()` 就是主循环，`boot_run()` 不会被调用。
 - CubeMX 生成的 `main.c`、`freertos.c` 只在 USER CODE 区调用这三个函数。CubeMX 再生成时会保留 USER CODE 区；这是生成区唯一允许的手工内容（§6）。
 
 ### 3.4 topic（`src/middleware/topic`）
@@ -291,26 +313,27 @@ void boot_run(void);        // 默认任务：留给 assembly 的周期工作（
 - 输入输出只经 topic 与注入的驱动对象。能力零 RTOS，宿主测试直接调用 `step()`。
 - 能力之间不 include 彼此的头，共享的只有 `app/topics`。
 
-**任务**（Decision-20261031-12）：
-- 任务表在 assembly：`constexpr std::array<common::TaskSpec, N> TASKS`。每行包含：
+**任务**（Decision-20261031-12；G3 移入框架，Decision-20261205-01）：
+- 任务表在 assembly：`constexpr std::array<scheduler::TaskSpec, N> TASKS`。每行包含：
   - 名称；
-  - 栈（字）；
-  - FreeRTOS 优先级；
-  - 触发方式：`common::every_ms(周期)`；`common::on_topic(topic)`（topic 每次发布后运行一轮）；`common::on_topic(topic, 超时 ms)`（另外在超过这么久没有发布时也运行一轮，Decision-20261101-03）；
+  - 栈（字，不小于 `hal::os::MIN_STACK_WORDS`）；
+  - 优先级（`hal::os::Priority`，1–31，数字越大越高）；
+  - 触发方式：`scheduler::every_ms(周期)`；`scheduler::on_topic(topic)`（topic 每次发布后运行一轮）；`scheduler::on_topic(topic, 超时 ms)`（另外在超过这么久没有发布时也运行一轮，Decision-20261101-03）；
   - 按顺序调用的 step 列表，最多 8 个。每个 step 是 `void (*)(hal::os::Microseconds now)`，组合根用普通函数调能力的 `step(now)`；同一轮的各 step 拿到同一个 `now`。
 
   ```cpp
-  constexpr std::array<common::TaskSpec, 2> TASKS{{
-      {"heartbeat", 256U, 25U, common::every_ms(1U), {heartbeat_step}},
-      {"monitor", 256U, 26U, common::on_topic(topics::bringup::heartbeat), {monitor_step}},
+  constexpr std::array<scheduler::TaskSpec, 2> TASKS{{
+      {"heartbeat", 256U, 25U, scheduler::every_ms(1U), {heartbeat_step}},
+      {"monitor", 256U, 26U, scheduler::on_topic(topics::bringup::heartbeat), {monitor_step}},
   }};
-  common::TaskRunner<TASKS> g_runner;
+  scheduler::TaskRunner<TASKS> g_runner;
   ```
-- `app/common` 的任务运行器 `common::TaskRunner<TASKS>`：
-  - 用 FreeRTOS 原生 API，任务表在编译期检查；
-  - 栈与任务控制块静态分配，在 `.bss`；
-  - `init()`、`start()`、`sample_stack_health()` 分别在 `boot_init`、`boot_init_rtos`、`boot_run` 里调用；
-  - 记录每个任务的运行轮数、单轮最长耗时、错过周期次数、剩余栈。
+- 任务运行器 `scheduler::TaskRunner<TASKS>`（`src/middleware/scheduler`，只经 `hal/os` 碰 OS）：
+  - 任务表在编译期检查；栈、线程控制块与等待用的 `Signal` 都是成员，静态分配，在 `.bss`；
+  - `init()`、`start()`、`sample_stack_health()` 分别在 `boot_init`、`boot_init_rtos`、`boot_run` 里调用。组合根不用为 OS 改代码；
+  - **有线程的实现**（FreeRTOS、mock）：每个任务一个 `hal::os::Thread`；周期任务用 `PeriodicSleep`，topic 任务用 `Signal`。周期不是实现调度粒度的整数倍时 `start()` 返回 false，一个线程都不建；
+  - **裸机实现**：`start()` 不返回，在这里按任务表轮询。协作式、不抢占：每一圈从高优先级往低找第一个就绪的任务（同优先级按表的顺序，顺序在编译期排好），跑它一轮 step；周期点按周期累加，错过的照 FreeRTOS 的规则补跑；topic 任务用 `Signal::wait(NO_WAIT)` 判断，加上超时；进入轮询前调 `begin_main_loop()`，没有就绪任务时调 `idle()`。任务延迟的上限是最长一轮 step 的耗时；
+  - 记录每个任务的运行轮数、单轮最长耗时、错过周期次数、因超时运行的轮数、剩余栈（裸机不采样，留 0）。
 - 中断里只做"取数据 + 发布 topic"，计算放在任务里。示范见 `app/bringup/imu_check.cpp`：两个数据就绪中断与 SPI 完成中断在临界区内更新计数、取快照，在临界区外发布 `bringup.imu_event`；IMU 任务按它触发（Decision-20261101-03）。
 - **能力的 `Config` 分两部分**：组合根注入的依赖（驱动对象、引脚等 hal 接口的指针）与 profile 给的 `Parameters`（只含数据，写在 `params.hpp`）。`params.hpp` 看不到 `board.hpp` 与驱动对象（规则 1、4），由组合根组装：
 
@@ -323,10 +346,10 @@ void boot_run(void);        // 默认任务：留给 assembly 的周期工作（
 ### 3.6 profile 与组合根
 
 - **profile = 兵种 × 角色 × 板**，目录 `config/profiles/<兵种>_<角色>_<板>/`。一个兵种一台车，但一台车可以有云台/底盘两个节点；特性不单独建 profile，只改对应节点的 profile。`bringup_dm_mc02` 只做框架检查。
-  - `profile.cmake`：`PROFILE_ID`、`BOARD`、`CAPABILITIES`（链接哪些能力 target）。
+  - `profile.cmake`：`PROFILE_ID`、`BOARD`、`CAPABILITIES`（链接哪些能力 target）；`OS`（`freertos`，不写时的默认；或 `baremetal`，板卡在 `board.cmake` 的 `BOARD_OS` 里声明支持哪几种）；`BASE`（继承一层：组合根与 `params.hpp` 用被继承的 profile 的。写法是 `include` 它的 `profile.cmake`，再改 `PROFILE_ID` 与 `OS`，如 `bringup_baremetal_dm_mc02`；被继承的 profile 自己不能再有 `BASE`，Decision-20261205-01）。
   - `params.hpp`：`constexpr` 参数（PID、电机型号与 ID、机械尺寸、IMU 安装方向等）。可以 include 能力的配置类型头，只含数据。
 - 唯一的构建开关是 `-DPROFILE=<名称>`。
-- **assembly**：每个 profile 一个源文件 `config/assembly/<profile>.cpp`（出现第二个 profile 后再抽公共部分）。它负责：
+- **assembly**：每个 profile 一个源文件 `config/assembly/<profile>.cpp`（出现第二个 profile 后再抽公共部分；有 `BASE` 的 profile 用被继承的那一份）。它负责：
   - 构造驱动与能力对象；
   - 把 board 的外设对象与 params 注入驱动与 `Config`；
   - 定义任务表；
@@ -336,8 +359,8 @@ void boot_run(void);        // 默认任务：留给 assembly 的周期工作（
 
 ### 3.7 板级 `platform/<厂商>/<board>/`
 
-- "厂商 / 板"两级（Decision-20261101-04）：`platform/st/dm_mc02`。板目录名即板标识（`BOARD_ID`，target 名的后缀）；profile 的 `BOARD` 写 `platform/` 下的路径（`st/dm_mc02`）。`board.cmake` 声明 CPU 与烧录配置。
-- `cubemx/` 放生成物；`port/` 放 C++ 实现的 hal 与 hal/os（每个外设一个 `.cpp`）、HAL 回调、port 私有的 `port.hpp`（外设初始化、中断通知 `Notifier`）；`board/` 放 `board.hpp`、链接脚本 overlay。
+- "厂商 / 板"两级（Decision-20261101-04）：`platform/st/dm_mc02`。板目录名即板标识（`BOARD_ID`，target 名的后缀）；profile 的 `BOARD` 写 `platform/` 下的路径（`st/dm_mc02`）。`board.cmake` 声明 CPU、支持的 OS（`BOARD_OS`）与烧录配置。
+- `cubemx/` 放生成物；`port/` 放 C++ 实现的 hal 与 hal/os 中和芯片相关的部分（每个外设一个 `.cpp`；`port/os` 是时基、临界区与 OS 实现的两个板级钩子）、HAL 回调、port 私有的 `port.hpp`（外设初始化、中断通知 `Notifier`）；`board/` 放 `board.hpp`、链接脚本 overlay。
 - `board.hpp`（命名空间 `board`）只 include `hal/*.hpp` 与 `peripherals.hpp`：物理资源对象、每类外设的个数、能力常量。`peripherals.hpp` 声明 port 的实现类（`port::can::Bus` 等，不含厂商类型）。两个头只有组合根与本板的 port 能看到（`board_<板>` 的 include 路径只开到 `board/`，规则 1）。port 的外设表按初始化列表推导长度，`static_assert` 与 `board.hpp` 的个数核对。
 - port 里与中断共享的状态用 `hal::os::CriticalSection` 保护（DM-MC02 的外设中断都在优先级 5，即框架线上）；接收队列用 `concurrency::SpscQueue`。
 - port 与 board 用 OBJECT 库：port 里有覆盖 HAL 弱符号的回调，放进静态库会被链接器静默丢弃。
@@ -379,7 +402,7 @@ EXECUTABLE  firmware_<profile>
  ├─ STATIC    assembly_<profile>        config/assembly/<profile>.cpp
  │   ├─ INTERFACE profile_<profile>     config/profiles/<profile>（params.hpp）
  │   ├─ INTERFACE boot                  src/boot
- │   ├─ STATIC    app_common            app/common → os_freertos_<board>、hal_os
+ │   ├─ INTERFACE middleware_scheduler  src/middleware/scheduler（任务运行器）→ hal_os、middleware_topic
  │   ├─ STATIC    app_<capability>      app/<capability>
  │   │   ├─ INTERFACE app_topics        app/topics → middleware_topic
  │   │   ├─ 库       middleware_topic   src/middleware/topic → utils、hal_os
@@ -387,13 +410,15 @@ EXECUTABLE  firmware_<profile>
  │   │   ├─ STATIC  lib_<pkg>           src/lib → utils
  │   │   ├─ STATIC  utils_<名>          src/utils（只依赖标准库；只有头文件的是 INTERFACE，如 utils_concurrency）
  │   │   └─ INTERFACE hal、hal_os        src/hal（实现在 port）
- │   ├─ INTERFACE os_freertos_<board>   FreeRTOS 头（只对 app_common、assembly 可见）
+ │   ├─ OBJECT    os_freertos_impl_<board> 或 os_baremetal   platform/os：按 profile 的 OS 链接一份 → hal_os（FreeRTOS 的另依赖 os_freertos_<board>）
  │   └─ OBJECT    board_<board>         platform/<厂商>/<board>/board（board.hpp、链接脚本）→ hal
  └─ OBJECT    port_<board>              platform/<厂商>/<board>/port → board、hal、hal_os、utils、mx_generated、rtos、usb（OBJECT）
+   FreeRTOS 头 os_freertos_<board>（INTERFACE）只给 platform 的 target（port、os_freertos_impl_<board>）
 
-宿主测试：test_<name> → 被测 target + platform_mock
+宿主测试：test_<name> → 被测 target + platform_mock（裸机实现的测试链接 os_baremetal 与假的板级钩子，不链接 platform_mock）
 框架独立构建（preset framework、framework-m0plus，-DFRAMEWORK_ONLY=ON）：
-  只配置 src/（宿主上另加 platform/mock）与 check_templates（test/framework，实例化只有头文件的模板），
+  只配置 src/、platform/os（os_baremetal，另包成静态库 check_os_baremetal 给原子检查；宿主上另加 platform/mock）
+  与 check_templates（test/framework，实例化只有头文件的模板，含 Queue 与 TaskRunner），
   不含 app/、config/、test/host 与板卡，不提供 RTOS 头
 ```
 
@@ -425,7 +450,7 @@ EXECUTABLE  firmware_<profile>
 | 7 | 生成区只在 USER CODE 区调用 `boot_*`（及 USB 生成桩调用的板级接口 `UsbCdcPort_*`，Q8 方案①）；不得 include `app`、`config` 的头 | 文本扫描（include 只能指向生成区自己的头、厂商 HAL 头、`boot/boot.h` 与本板 port 的 `UsbCdc.h`）；USER CODE 的改动行登记在 decision.md | 已执行（F2 第 4 步，Decision-20261031-11） |
 | 8 | 禁止 `file(GLOB)` 收集源码；禁止全局 `include_directories()`；每个 target 显式声明 PRIVATE/PUBLIC/INTERFACE | 文本扫描 | 已执行 |
 | 9 | `app/`、`src/` 中不用 `#if` 做裁剪（头文件保护与 `__cplusplus` 除外） | 文本扫描 | 已执行（X-14 在 F2 第 5 步关闭，没有放行） |
-| 10 | RTOS 头只对 `app/common` 与 `config/assembly` 可见，用 FreeRTOS 原生 API；能力与 `src` 零 RTOS，只经 `hal/os` | 依赖图（能力不得依赖 `app_common`）+ 文本扫描（`src/`、`app/` 只有 `app/common` 可以 include RTOS 头） | 已执行（F2 第 4 步，Decision-20261031-13） |
+| 10 | RTOS 头只在 `platform/` 与生成区；`src/`、`app/`、`config/` 一律只经 `hal/os` | 依赖图（`os_freertos_<board>` 只给 platform 的 target）+ 文本扫描（`src/`、`app/`、`config/` 不得 include RTOS 头） | 已执行（F2 第 4 步，Decision-20261031-13；G3 收紧到组合根，Decision-20261205-01） |
 | 11 | 上位机链路协议 RoboLink 的组帧、链路 CRC 与消息编解码只在 `src/middleware/robolink` 一处，由独立生成的标准帧逐字节核对；其他代码不得自己组帧（Decision-20261103-01，取代"只用 vendor 的 `lower_link.hpp`"） | 文本扫描（`utils/crc/crc32.hpp` 只能由 `src/middleware/robolink` 与测试 include）+ 宿主测试对照标准帧 | 已执行（阶段 A，2026-11-03） |
 | 12 | `app`、`src`、`platform`、`config` 的一级目录有白名单（§5.4），新增先登记 | 文本扫描 | 已执行 |
 | 13 | 不用 `std::atomic` 的读改写（`fetch_*`、`exchange`、`compare_exchange_*`）；并发只用 `utils` 原语与 topic | 文本扫描 + Cortex-M0+ 库调用检查（整个框架） | 已执行（F1；X-08、X-17 在 F2、F3 关闭，没有放行） |
@@ -435,24 +460,25 @@ EXECUTABLE  firmware_<profile>
 | 17 | topic 只在 `app/topics` 定义；每个 topic 一个发布者（一个固件之内，跨节点的见 `NODE_PUBLISHERS`）；消息可平凡拷贝，只用标准标量与定长数组 | `static_assert` + 初始化检查 + 文本扫描（定义位置、发布句柄只在一处取得、清单头的 include） | 已执行（F1） |
 | 18 | 能力之间只经 topic 通信：`app_<capability>` 不得依赖其他 `app_<capability>` | 依赖图（能力层只能依赖 `app_topics`，不能依赖能力层自己） | 已执行（F2 第 4 步，旧 app 归档后不再有放行） |
 | 19 | 硬件契约的接口类只有 `protected` 的非虚析构，派生它的类只在 `platform/`（port、mock、host_sim）；别处包装外设先登记例外 | 文本扫描（`src/hal` 里没有 `virtual ~`；`platform/` 以外没有派生 `hal::<外设>::` 接口的类）+ `nm` 检查（固件里没有 `operator delete` 与 `__cxa_pure_virtual`） | 已执行（G2b，Decision-20261204-04；取代 G2 的"只有 platform 能读句柄编号"） |
+| 20 | 线程、互斥、队列、定时器契约（`hal/os` 的 `thread`、`mutex`、`queue`、`timer`）与任务运行器只给 `src/middleware/scheduler`、`platform/`、`test/` 与登记过的模块用；能力、驱动、算法库、其他中间件与 `config/profiles` 不得使用（能力只有 `init`/`step`，线程由任务表决定）。组合根可以用运行器 | 文本扫描（`src/`、`app/`、`config/profiles` 不得 include 这四个头与 `middleware/scheduler` 的头；放行 `src/hal/os` 与 `src/middleware/scheduler` 自己） | 已执行（G3，Decision-20261205-01） |
 
 ### 5.3 CI 检查
 
 | 作业 | 内容 | 变化 |
 |---|---|---|
 | `lint-python`、`lint-c`、`lint-naming` | ruff/black；clang-format 18.1.8；clang-tidy 18.1.8 命名 | F1 起命名检查加上 framework 的编译数据库 |
-| `lint-arch` | `arch_check.py scan` | F1 已加入规则 13、17；F2 加入规则 1（`board.hpp`）、4、7、10、16（C 链接位置）；G2 加入规则 19；G2b 改写规则 19，规则 1 扩到 `peripherals.hpp` |
+| `lint-arch` | `arch_check.py scan` | F1 已加入规则 13、17；F2 加入规则 1（`board.hpp`）、4、7、10、16（C 链接位置）；G2 加入规则 19；G2b 改写规则 19，规则 1 扩到 `peripherals.hpp`；G3 收紧规则 10，加入规则 20 |
 | `host-tests` | host-tests preset 的 ctest；宿主依赖图 | 不变 |
-| `framework` | 只取出框架文件（`git archive`），在副本里：framework preset 构建 + `graph --mode framework`；framework-m0plus 构建 + `atomics` | F1 新增（Decision-20261031-06）；X-17 关闭后 M0+ 编译全部框架（Decision-20261101-02） |
-| `firmware` | arm-debug、arm-release 构建；固件依赖图；HAL 回调与接口类符号检查（`arch_check.py callbacks`、`interfaces`）；段大小报告（`symbols.py report`，写入作业摘要） | F2 第 1 步：与 P1 存档的符号对照退役，加入回调检查与段大小报告（Decision-20261031-08）；G2b 加入 `interfaces`（规则 19） |
+| `framework` | 只取出框架文件（`git archive`，含 `platform/os` 与 `platform/mock`），在副本里：framework preset 构建 + `graph --mode framework`；framework-m0plus 构建 + `atomics` | F1 新增（Decision-20261031-06）；X-17 关闭后 M0+ 编译全部框架（Decision-20261101-02）；G3 起裸机实现 `os_baremetal` 一起编译与检查 |
+| `firmware` | arm-debug、arm-release 构建（bringup、云台、底盘与裸机 bringup 四个 profile）；固件依赖图；HAL 回调与接口类符号检查（`arch_check.py callbacks`、`interfaces`）；段大小报告（`symbols.py report`，写入作业摘要） | F2 第 1 步：与 P1 存档的符号对照退役，加入回调检查与段大小报告（Decision-20261031-08）；G2b 加入 `interfaces`（规则 19）；G3 加入裸机 bringup（`bringup_baremetal_dm_mc02`） |
 
 ### 5.4 一级目录白名单（规则 12）
 
 | 目录 | 白名单 |
 |---|---|
 | `src/` | `hal`（含 `os`）、`boot`、`utils`、`middleware`、`lib`、`driver`、`third_party` |
-| `app/` | `topics`、`common`、`bringup`（框架验证，Decision-20261031-12）、`actuator`（安全门，Decision-20261102-03）、`imu`、`chassis`、`gimbal`、`remote`、`launch`、`pc_link`（上位机链路；不叫 `link`：与 POSIX 的 `link()` 重名，Decision-20261103-01）、`command`（仲裁：操作输入 → 功能与安全，Decision-20261105-03）、`power_meter`（电流计分电板：UART 帧层 → `power.measurement`，Decision-20261128-04）、`referee`（裁判系统常规链路，Decision-20261126-01）、`board_link`（板间链路 RS485：协议 v1 与两端的收发，Decision-20261202-02）（新增能力先登记） |
-| `platform/` | 一级：`mock` 与厂商（`st`）；二级：每个厂商下的板标识（`st/dm_mc02`；F407 C 板在阶段 B 加入）（Decision-20261101-04） |
+| `app/` | `topics`、`bringup`（框架验证，Decision-20261031-12）、`actuator`（安全门，Decision-20261102-03）、`imu`、`chassis`、`gimbal`、`remote`、`launch`、`pc_link`（上位机链路；不叫 `link`：与 POSIX 的 `link()` 重名，Decision-20261103-01）、`command`（仲裁：操作输入 → 功能与安全，Decision-20261105-03）、`power_meter`（电流计分电板：UART 帧层 → `power.measurement`，Decision-20261128-04）、`referee`（裁判系统常规链路，Decision-20261126-01）、`board_link`（板间链路 RS485：协议 v1 与两端的收发，Decision-20261202-02）（新增能力先登记） |
+| `platform/` | 一级：`mock`、`host_sim`（宿主后端，Decision-20261113-01）、`os`（OS 契约的实现，Decision-20261205-01）与厂商（`st`）；二级：每个厂商下的板标识（`st/dm_mc02`；F407 C 板在阶段 B 加入）（Decision-20261101-04） |
 | `config/` | `profiles`、`assembly` |
 
 ## 6. 生成区与 vendor 治理
@@ -500,6 +526,7 @@ EXECUTABLE  firmware_<profile>
 
 由此得出的约束：
 - **不假设 DWT、PRIMASK 或 CMSIS**：时间、临界区、信号只经 `src/hal/os`，实现留在 port。
+- **不假设有 RTOS**：线程与调度只经 `hal/os` 与任务运行器；没有 RTOS 的板（如 MSPM0）在 profile 里选 `OS baremetal`，运行器在主循环里轮询，port 只需提供时基、临界区与两个板级钩子。
 - **不用原子读改写**：规则 13。`utils` 的并发原语与 topic 只用读写与内存屏障。
 - **double 只在豁免文件里用**：规则 14。M4F 上 double 运算会编译成软件库调用。
 - **GNU 专属选项只出现在工具链或平台 CMake 中**：代码要能同时通过 GCC 与 Clang（AM26x 可能用 TI Arm Clang，Q13）。
@@ -559,6 +586,7 @@ EXECUTABLE  firmware_<profile>
 
 ## 附录 修订记录
 
+- v2.19（2026-12-05）：G3 落地，§3.2 加入线程、互斥、队列、定时器，实现分成板级 port 与 `platform/os` 两部分；§3.5 任务运行器移入 `src/middleware/scheduler`，加裸机路径；§3.3 写明 OS 对象的初始化时机；§3.6 profile 加 `OS`、`BASE`；§2、§4 去掉 `app/common`，加 `platform/os`；§5.2 收紧规则 10、加规则 20；§5.3、§5.4、§8.2 同步（Decision-20261205-01）。
 - v2.18（2026-12-04）：G2b 落地，§3.1 改为抽象接口类 + 平台实现类 + 对象注入，§1.1 原则 5 与 §9.1 写明接口类是"热路径不用虚函数"的例外，§3.5、§3.7 改为对象注入与替身对象，§5.2 规则 1 扩到 `peripherals.hpp`、规则 3 改措辞、规则 19 改写，§5.3 加 `interfaces` 检查（Decision-20261204-04）。
 - v2.17（2026-12-04）：G2 落地，§3.1 改为命名空间 + 自由函数 + 不透明句柄，§5.2 加规则 19（Decision-20261204-03）。
 - v2.16（2026-12-04）：§0 去掉"现阶段"，改为列出已定、未实施的方向（Decision-20261204-02）；修订记录从文首移到这里。
