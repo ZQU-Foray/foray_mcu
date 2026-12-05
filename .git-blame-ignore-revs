@@ -50,3 +50,6 @@ b91eaa9b8bcb7d9e797e55bb9de8dab442ddfb3f
 
 # 裁判系统能力与 topic 补 clang-format（style: d6cacf8）
 d6cacf83672c0d5b95e4fea616cf619b188ce90f
+
+# 5 个 Python 脚本补 black 格式化（style: 371d027）
+371d027578779df731d0c8c3fdbff713c6eeb0c8
