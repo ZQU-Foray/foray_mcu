@@ -10,6 +10,7 @@
 
 #include "hal/os/clock.hpp"
 #include "hal/usb_cdc.hpp"
+#include "host_usb_cdc.hpp"
 #include "middleware/robolink/messages.hpp"
 #include "middleware/robolink/wire.hpp"
 #include "pc_link/pc_link.hpp"
@@ -174,7 +175,8 @@ int main()
     (void)::fcntl(master, F_SETFL, ::fcntl(master, F_GETFL, 0) | O_NONBLOCK); // posix_openpt 建的主端是阻塞的
     // 从端已由 host_sim 打开后才算连上：先让 PcLink 跑起来
 
-    pc_link::PcLink link{hal::usb_cdc::Port{0U}};
+    host_sim::usb_cdc::Port usb;
+    pc_link::PcLink link{usb};
     pc_link::PcLink::Parameters parameters{};
     parameters.protocol.fw_version = {0U, 1U, 0U};
     parameters.max_reads_per_step = 8U;

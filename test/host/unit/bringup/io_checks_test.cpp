@@ -123,14 +123,14 @@ using ImuPublisher = topic::Publisher<topics::bringup::Imu>;
 
 void test_usb_report(HeartbeatPublisher &heartbeat, ImuPublisher &imu)
 {
-    mock::usb_cdc::reset();
-    bringup::UsbReport report{hal::usb_cdc::Port{0U}};
+    mock::usb_cdc::Port usb;
+    bringup::UsbReport report{usb};
     assert(report.init(bringup::UsbReport::Parameters{100000U}));
 
     report.step(0U); // 没连上：什么都不做
     assert(report.report().lines == 0U && !report.report().connected);
 
-    mock::usb_cdc::set_connected(true);
+    usb.set_connected(true);
     heartbeat.publish(topics::bringup::Heartbeat{42U, 0U});
     topics::bringup::Imu sample{};
     sample.quaternion = {1.0F, 0.0F, 0.0F, 0.0F};
@@ -145,15 +145,15 @@ void test_usb_report(HeartbeatPublisher &heartbeat, ImuPublisher &imu)
                                  "a=0.00,0.00,9.81 T=50.0 sbus=2 ch=1500,1501,1502,1503 fs=1\r\n";
     assert(text(report.last_line()) == expected);
     std::array<std::uint8_t, 256> written{};
-    assert(mock::usb_cdc::take_written(written.data(), written.size()) == expected.size());
-    assert(mock::usb_cdc::complete_write());
+    assert(usb.take_written(written.data(), written.size()) == expected.size());
+    assert(usb.complete_write());
 
     // 两行之间回显收到的字节
     const std::array<std::uint8_t, 3> hello{'h', 'i', '\n'};
-    assert(mock::usb_cdc::inject(hello.data(), hello.size()) == 3U);
+    assert(usb.inject(hello.data(), hello.size()) == 3U);
     report.step(1240000U);
     assert(report.report().echoed_bytes == 3U);
-    assert(mock::usb_cdc::take_written(written.data(), written.size()) == 3U && written[0] == 'h');
+    assert(usb.take_written(written.data(), written.size()) == 3U && written[0] == 'h');
     // 上一次发送没结束：到期的状态行跳过
     report.step(1340000U);
     assert(report.report().skipped == 1U && report.report().lines == 1U);

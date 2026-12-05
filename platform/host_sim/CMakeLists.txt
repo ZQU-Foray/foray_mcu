@@ -9,7 +9,8 @@ find_package(Threads REQUIRED)
 
 add_library(platform_host_sim STATIC
     host_os.cpp
-    host_usb_cdc.cpp)
+    host_usb_cdc.cpp
+    host_usb_cdc.hpp)
 target_include_directories(platform_host_sim PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(platform_host_sim PUBLIC hal hal_os Threads::Threads)
 enable_strict_warnings(platform_host_sim)

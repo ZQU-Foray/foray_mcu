@@ -8,6 +8,7 @@
 #include "hal/pwm.hpp"
 #include "hal/spi.hpp"
 #include "hal/uart.hpp"
+#include "hal/usb_cdc.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -131,6 +132,29 @@ class Port final : public hal::uart::Port
 };
 
 } // namespace port::uart
+
+namespace port::usb_cdc
+{
+
+/** port/usb_cdc.cpp：只有一个接口，编号 0。 */
+class Port final : public hal::usb_cdc::Port
+{
+  public:
+    constexpr explicit Port(std::uint8_t index) noexcept : index_{index} {}
+
+    [[nodiscard]] bool is_ready() const noexcept override;
+    [[nodiscard]] bool is_connected() const noexcept override;
+    [[nodiscard]] std::size_t read(std::uint8_t *data, std::size_t capacity) noexcept override;
+    [[nodiscard]] hal::usb_cdc::WriteResult write(const std::uint8_t *data, std::size_t length) noexcept override;
+    [[nodiscard]] bool set_receive_notification(hal::Callback callback, void *context) noexcept override;
+    [[nodiscard]] bool set_write_notification(hal::Callback callback, void *context) noexcept override;
+    [[nodiscard]] hal::usb_cdc::Statistics statistics() const noexcept override;
+
+  private:
+    std::uint8_t index_;
+};
+
+} // namespace port::usb_cdc
 
 namespace port::nvs
 {

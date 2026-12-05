@@ -36,9 +36,11 @@ pc_frame(MessageType type, std::uint16_t sequence, const std::uint8_t *payload, 
     return std::vector<std::uint8_t>(builder.data(), builder.data() + builder.size());
 }
 
+mock::usb_cdc::Port g_usb; // 上位机那条 USB CDC 的替身
+
 void inject(const std::vector<std::uint8_t> &bytes)
 {
-    assert(mock::usb_cdc::inject(bytes.data(), bytes.size()) == bytes.size());
+    assert(g_usb.inject(bytes.data(), bytes.size()) == bytes.size());
 }
 
 void send_hello(bool attitude)
@@ -77,13 +79,13 @@ struct Sent
 bool take_frame(Sent &sent)
 {
     std::array<std::uint8_t, 512> buffer{};
-    const std::size_t length = mock::usb_cdc::take_written(buffer.data(), buffer.size());
+    const std::size_t length = g_usb.take_written(buffer.data(), buffer.size());
     if (length == 0U)
     {
         return false;
     }
-    assert(mock::usb_cdc::write_pending());
-    assert(mock::usb_cdc::complete_write());
+    assert(g_usb.write_pending());
+    assert(g_usb.complete_write());
     sent.bytes.assign(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(length));
     assert(length <= robolink::MCU_MAX_FRAME_SIZE);
     assert(robolink::check_frame(sent.bytes.data(), length) == robolink::FrameError::NONE);
@@ -111,10 +113,9 @@ pc_link::PcLink::Parameters parameters()
 int main()
 {
     mock::reset();
-    mock::usb_cdc::reset();
     mock::set_now_us(5000U);
 
-    pc_link::PcLink link{hal::usb_cdc::Port{0U}};
+    pc_link::PcLink link{g_usb};
     pc_link::PcLink::Parameters bad = parameters();
     bad.max_reads_per_step = 0U;
     assert(!link.init(bad));
@@ -129,7 +130,7 @@ int main()
     assert(link.report().state == robolink::LinkState::DISCONNECTED && !take_frame(sent));
 
     // 打开串口：等 HELLO，不发
-    mock::usb_cdc::set_connected(true);
+    g_usb.set_connected(true);
     mock::advance_us(MS);
     link.step(hal::os::now_us());
     assert(link.report().state == robolink::LinkState::USB_CONNECTED && !take_frame(sent));
@@ -199,13 +200,13 @@ int main()
     attitude_publisher.publish(attitude);
     link.step(hal::os::now_us()); // 发出，但不结束
     std::array<std::uint8_t, 512> scratch{};
-    assert(mock::usb_cdc::take_written(scratch.data(), scratch.size()) > 0U && mock::usb_cdc::write_pending());
+    assert(g_usb.take_written(scratch.data(), scratch.size()) > 0U && g_usb.write_pending());
     mock::advance_us(5U * MS);
     attitude.timestamp_us = hal::os::now_us();
     attitude_publisher.publish(attitude);
     link.step(hal::os::now_us()); // 状态到期 + 新姿态，但 USB 忙
     assert(link.report().write_busy == 1U && link.report().session.tx_busy_drop == 1U);
-    assert(mock::usb_cdc::complete_write());
+    assert(g_usb.complete_write());
     mock::advance_us(MS);
     link.step(hal::os::now_us());
     assert(take_frame(sent) && sent.find(MessageType::SYSTEM_STATUS) != nullptr);
@@ -292,7 +293,7 @@ int main()
     }
 
     // 主机关串口：回到 DISCONNECTED
-    mock::usb_cdc::set_connected(false);
+    g_usb.set_connected(false);
     mock::advance_us(MS);
     link.step(hal::os::now_us());
     assert(link.report().state == robolink::LinkState::DISCONNECTED && !link.report().connected);

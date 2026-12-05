@@ -1,158 +1,113 @@
 // hal::usb_cdc 的宿主替身。参数检查与结果优先级与 DM-MC02 的 port 一致。
 #include "hal/usb_cdc.hpp"
-#include "hal/handle_access.hpp"
 #include "mock_hal.hpp"
 
 #include <deque>
 #include <mutex>
 
-namespace
+namespace mock::usb_cdc
 {
 
-struct State
+using hal::usb_cdc::MAX_WRITE_LENGTH;
+using hal::usb_cdc::Statistics;
+using hal::usb_cdc::WriteResult;
+
+bool Port::is_ready() const noexcept
 {
-    bool connected{false};
-    std::deque<std::uint8_t> received{};
-    std::deque<std::uint8_t> written{};
-    bool write_pending{false};
-    std::size_t pending_length{0U};
-    hal::usb_cdc::Statistics statistics{};
-    hal::Callback receive_notification{nullptr};
-    void *receive_context{nullptr};
-    hal::Callback write_notification{nullptr};
-    void *write_context{nullptr};
-};
-
-std::mutex g_mutex;
-State g_state{};
-
-} // namespace
-
-namespace hal::usb_cdc
-{
-
-bool is_ready(Port port) noexcept
-{
-    const std::uint8_t index = HandleAccess::index(port);
-    return index == 0U;
+    return true;
 }
 
-bool is_connected(Port port) noexcept
+bool Port::is_connected() const noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    return index == 0U && g_state.connected;
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return connected_;
 }
 
-std::size_t read(Port port, std::uint8_t *data, std::size_t capacity) noexcept
+std::size_t Port::read(std::uint8_t *data, std::size_t capacity) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index != 0U || data == nullptr)
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (data == nullptr)
     {
         return 0U;
     }
     std::size_t count = 0U;
-    while (count < capacity && !g_state.received.empty())
+    while (count < capacity && !received_.empty())
     {
-        data[count++] = g_state.received.front();
-        g_state.received.pop_front();
+        data[count++] = received_.front();
+        received_.pop_front();
     }
     return count;
 }
 
-WriteResult write(Port port, const std::uint8_t *data, std::size_t length) noexcept
+WriteResult Port::write(const std::uint8_t *data, std::size_t length) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index != 0U || data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
     {
         return WriteResult::INVALID_ARGUMENT;
     }
-    if (!g_state.connected)
+    if (!connected_)
     {
         return WriteResult::NOT_READY;
     }
-    if (g_state.write_pending)
+    if (write_pending_)
     {
         return WriteResult::BUSY;
     }
-    g_state.written.insert(g_state.written.end(), data, data + length);
-    g_state.write_pending = true;
-    g_state.pending_length = length;
+    written_.insert(written_.end(), data, data + length);
+    write_pending_ = true;
+    pending_length_ = length;
     return WriteResult::STARTED;
 }
 
-bool set_receive_notification(Port port, Callback callback, void *context) noexcept
+bool Port::set_receive_notification(hal::Callback callback, void *context) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index != 0U)
-    {
-        return false;
-    }
-    g_state.receive_notification = callback;
-    g_state.receive_context = context;
+    const std::lock_guard<std::mutex> lock{mutex_};
+    receive_notification_ = callback;
+    receive_context_ = context;
     return true;
 }
 
-bool set_write_notification(Port port, Callback callback, void *context) noexcept
+bool Port::set_write_notification(hal::Callback callback, void *context) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (index != 0U)
-    {
-        return false;
-    }
-    g_state.write_notification = callback;
-    g_state.write_context = context;
+    const std::lock_guard<std::mutex> lock{mutex_};
+    write_notification_ = callback;
+    write_context_ = context;
     return true;
 }
 
-Statistics statistics(Port port) noexcept
+Statistics Port::statistics() const noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    return index == 0U ? g_state.statistics : Statistics{};
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return statistics_;
 }
 
-} // namespace hal::usb_cdc
-
-namespace mock::usb_cdc
-{
-
-void reset() noexcept
-{
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    g_state = State{};
-}
-
-void set_connected(bool connected) noexcept
+void Port::set_connected(bool connected) noexcept
 {
     hal::Callback notification = nullptr;
     void *context = nullptr;
     {
-        const std::lock_guard<std::mutex> lock{g_mutex};
-        if (g_state.connected == connected)
+        const std::lock_guard<std::mutex> lock{mutex_};
+        if (connected_ == connected)
         {
             return;
         }
-        g_state.connected = connected;
-        g_state.received.clear();
+        connected_ = connected;
+        received_.clear();
         if (connected)
         {
-            ++g_state.statistics.connection_count;
+            ++statistics_.connection_count;
         }
         else
         {
-            ++g_state.statistics.disconnection_count;
-            if (g_state.write_pending)
+            ++statistics_.disconnection_count;
+            if (write_pending_)
             {
-                g_state.write_pending = false;
-                g_state.pending_length = 0U;
-                ++g_state.statistics.transmit_failure_count;
-                notification = g_state.write_notification;
-                context = g_state.write_context;
+                write_pending_ = false;
+                pending_length_ = 0U;
+                ++statistics_.transmit_failure_count;
+                notification = write_notification_;
+                context = write_context_;
             }
         }
     }
@@ -162,30 +117,30 @@ void set_connected(bool connected) noexcept
     }
 }
 
-std::size_t inject(const std::uint8_t *data, std::size_t length) noexcept
+std::size_t Port::inject(const std::uint8_t *data, std::size_t length) noexcept
 {
     hal::Callback notification = nullptr;
     void *context = nullptr;
     std::size_t accepted = 0U;
     {
-        const std::lock_guard<std::mutex> lock{g_mutex};
+        const std::lock_guard<std::mutex> lock{mutex_};
         if (data == nullptr)
         {
             return 0U;
         }
-        if (!g_state.connected)
+        if (!connected_)
         {
-            ++g_state.statistics.receive_error_count;
+            ++statistics_.receive_error_count;
             return 0U;
         }
-        while (accepted < length && g_state.received.size() < QUEUE_CAPACITY)
+        while (accepted < length && received_.size() < QUEUE_CAPACITY)
         {
-            g_state.received.push_back(data[accepted++]);
+            received_.push_back(data[accepted++]);
         }
-        g_state.statistics.received_byte_count += static_cast<std::uint32_t>(length);
-        g_state.statistics.dropped_byte_count += static_cast<std::uint32_t>(length - accepted);
-        notification = accepted > 0U ? g_state.receive_notification : nullptr;
-        context = g_state.receive_context;
+        statistics_.received_byte_count += static_cast<std::uint32_t>(length);
+        statistics_.dropped_byte_count += static_cast<std::uint32_t>(length - accepted);
+        notification = accepted > 0U ? receive_notification_ : nullptr;
+        context = receive_context_;
     }
     if (notification != nullptr)
     {
@@ -194,34 +149,34 @@ std::size_t inject(const std::uint8_t *data, std::size_t length) noexcept
     return accepted;
 }
 
-bool write_pending() noexcept
+bool Port::write_pending() const noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    return g_state.write_pending;
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return write_pending_;
 }
 
-bool complete_write(bool error) noexcept
+bool Port::complete_write(bool error) noexcept
 {
     hal::Callback notification = nullptr;
     void *context = nullptr;
     {
-        const std::lock_guard<std::mutex> lock{g_mutex};
-        if (!g_state.write_pending)
+        const std::lock_guard<std::mutex> lock{mutex_};
+        if (!write_pending_)
         {
             return false;
         }
         if (error)
         {
-            ++g_state.statistics.transmit_failure_count;
+            ++statistics_.transmit_failure_count;
         }
         else
         {
-            g_state.statistics.transmitted_byte_count += static_cast<std::uint32_t>(g_state.pending_length);
+            statistics_.transmitted_byte_count += static_cast<std::uint32_t>(pending_length_);
         }
-        g_state.write_pending = false;
-        g_state.pending_length = 0U;
-        notification = g_state.write_notification;
-        context = g_state.write_context;
+        write_pending_ = false;
+        pending_length_ = 0U;
+        notification = write_notification_;
+        context = write_context_;
     }
     if (notification != nullptr)
     {
@@ -230,18 +185,18 @@ bool complete_write(bool error) noexcept
     return true;
 }
 
-std::size_t take_written(std::uint8_t *data, std::size_t capacity) noexcept
+std::size_t Port::take_written(std::uint8_t *data, std::size_t capacity) noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
+    const std::lock_guard<std::mutex> lock{mutex_};
     if (data == nullptr)
     {
         return 0U;
     }
     std::size_t count = 0U;
-    while (count < capacity && !g_state.written.empty())
+    while (count < capacity && !written_.empty())
     {
-        data[count++] = g_state.written.front();
-        g_state.written.pop_front();
+        data[count++] = written_.front();
+        written_.pop_front();
     }
     return count;
 }

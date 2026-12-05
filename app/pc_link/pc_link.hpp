@@ -23,7 +23,7 @@ namespace pc_link
  *   4. 会话组下一帧（握手应答、状态、姿态或保活），用 USB 发出；USB 忙就下一轮按最新值重组。
  *
  * SYSTEM_STATUS 第一版：模式 IDLE、来源 NONE、安全状态"未收到快照"、accepted/applied 为 0、age 65535。
- * 帧头时刻与 IMU 采样时刻都是 hal::os::now_us() 的同一时钟。能力零 RTOS；USB 句柄由组合根在构造时注入。
+ * 帧头时刻与 IMU 采样时刻都是 hal::os::now_us() 的同一时钟。能力零 RTOS；USB CDC 接口由组合根在构造时注入。
  */
 class PcLink final
 {
@@ -50,7 +50,7 @@ class PcLink final
         robolink::Session::Statistics session;
     };
 
-    constexpr explicit PcLink(hal::usb_cdc::Port usb) noexcept : usb_{usb} {}
+    constexpr explicit PcLink(hal::usb_cdc::Port &usb) noexcept : usb_{usb} {}
 
     [[nodiscard]] bool init(const Parameters &parameters) noexcept;
 
@@ -65,7 +65,7 @@ class PcLink final
     void receive() noexcept;
     void transmit() noexcept;
 
-    hal::usb_cdc::Port usb_;
+    hal::usb_cdc::Port &usb_;
     Parameters parameters_{};
     robolink::Session session_{};
     topic::Publisher<topics::pc_link::Control> control_publisher_{};

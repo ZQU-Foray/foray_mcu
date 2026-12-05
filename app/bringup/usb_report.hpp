@@ -37,7 +37,7 @@ class UsbReport final
         bool connected;             // 主机已打开端口
     };
 
-    constexpr explicit UsbReport(hal::usb_cdc::Port usb) noexcept : usb_{usb} {}
+    constexpr explicit UsbReport(hal::usb_cdc::Port &usb) noexcept : usb_{usb} {}
 
     [[nodiscard]] bool init(const Parameters &parameters) noexcept;
 
@@ -57,7 +57,7 @@ class UsbReport final
   private:
     void format_line(hal::os::Microseconds now) noexcept;
 
-    hal::usb_cdc::Port usb_;
+    hal::usb_cdc::Port &usb_;
     Parameters parameters_{0U};
     topic::Subscriber<topics::bringup::Heartbeat> heartbeat_{topics::bringup::heartbeat};
     topic::Subscriber<topics::bringup::Imu> imu_{topics::bringup::imu};

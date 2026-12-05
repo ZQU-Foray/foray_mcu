@@ -7,7 +7,6 @@
 //     数据不在 DMA 可达的内存或没有 4 字节对齐时，先拷进每个端点的弹跳缓冲区（例外 X-02：控制端点会从
 //     DTCM 里的 USB 设备句柄发数据）。
 #include "hal/usb_cdc.hpp"
-#include "hal/handle_access.hpp"
 
 #include "UsbCdc.h"
 #include "board.hpp"
@@ -232,25 +231,27 @@ extern "C" void UsbCdcPort_HandleTransmitComplete(void)
 
 // 契约
 
-namespace hal::usb_cdc
+namespace port::usb_cdc
 {
 
-bool is_ready(Port port) noexcept
+using hal::usb_cdc::MAX_WRITE_LENGTH;
+using hal::usb_cdc::Statistics;
+using hal::usb_cdc::WriteResult;
+namespace os = hal::os;
+
+bool Port::is_ready() const noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    return index == 0U && g_state.initialized;
+    return index_ == 0U && g_state.initialized;
 }
 
-bool is_connected(Port port) noexcept
+bool Port::is_connected() const noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    return index == 0U && connected();
+    return index_ == 0U && connected();
 }
 
-std::size_t read(Port port, std::uint8_t *data, std::size_t capacity) noexcept
+std::size_t Port::read(std::uint8_t *data, std::size_t capacity) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    if (index != 0U || data == nullptr || !g_state.initialized)
+    if (index_ != 0U || data == nullptr || !g_state.initialized)
     {
         return 0U;
     }
@@ -260,10 +261,9 @@ std::size_t read(Port port, std::uint8_t *data, std::size_t capacity) noexcept
     return g_state.receive_queue.pop(data, capacity);
 }
 
-WriteResult write(Port port, const std::uint8_t *data, std::size_t length) noexcept
+WriteResult Port::write(const std::uint8_t *data, std::size_t length) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    if (index != 0U || data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
+    if (index_ != 0U || data == nullptr || length == 0U || length > MAX_WRITE_LENGTH)
     {
         return WriteResult::INVALID_ARGUMENT;
     }
@@ -305,10 +305,9 @@ WriteResult write(Port port, const std::uint8_t *data, std::size_t length) noexc
     return WriteResult::STARTED;
 }
 
-bool set_receive_notification(Port port, Callback callback, void *context) noexcept
+bool Port::set_receive_notification(hal::Callback callback, void *context) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    if (index != 0U || !g_state.initialized)
+    if (index_ != 0U || !g_state.initialized)
     {
         return false;
     }
@@ -316,10 +315,9 @@ bool set_receive_notification(Port port, Callback callback, void *context) noexc
     return true;
 }
 
-bool set_write_notification(Port port, Callback callback, void *context) noexcept
+bool Port::set_write_notification(hal::Callback callback, void *context) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    if (index != 0U || !g_state.initialized)
+    if (index_ != 0U || !g_state.initialized)
     {
         return false;
     }
@@ -327,10 +325,9 @@ bool set_write_notification(Port port, Callback callback, void *context) noexcep
     return true;
 }
 
-Statistics statistics(Port port) noexcept
+Statistics Port::statistics() const noexcept
 {
-    const std::uint8_t index = HandleAccess::index(port);
-    if (index != 0U)
+    if (index_ != 0U)
     {
         return Statistics{};
     }
@@ -338,4 +335,4 @@ Statistics statistics(Port port) noexcept
     return g_state.statistics;
 }
 
-} // namespace hal::usb_cdc
+} // namespace port::usb_cdc

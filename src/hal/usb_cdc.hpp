@@ -6,13 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 
-// 硬件契约：USB CDC（虚拟串口）字节流。句柄由各板的 board.hpp 给出，实现由 port 提供，
-// 宿主测试由 platform/mock 提供。
-
-namespace hal
-{
-class HandleAccess; // 只有 platform 能读句柄的编号（hal/handle_access.hpp）
-} // namespace hal
+// 硬件契约：USB CDC（虚拟串口）字节流。接口由 port 实现，宿主测试由 platform/mock 实现，
+// 宿主仿真由 platform/host_sim 实现；对象由各板的 board.hpp 给出。
 
 namespace hal::usb_cdc
 {
@@ -26,7 +21,7 @@ enum class WriteResult : std::uint8_t
     BUSY = 1U,             // 上一次发送还没结束
     NOT_READY = 2U,        // 没有连上主机
     UNSUPPORTED = 3U,      // 保留，与 hal::uart 同形
-    INVALID_ARGUMENT = 4U, // 编号无效、缓冲区为空、长度为 0 或超过 MAX_WRITE_LENGTH
+    INVALID_ARGUMENT = 4U, // 缓冲区为空、长度为 0 或超过 MAX_WRITE_LENGTH
     ERROR = 5U
 };
 
@@ -43,70 +38,70 @@ struct Statistics final
 };
 
 /**
- * @brief 一个 USB CDC 接口的句柄：设备端的虚拟串口。
+ * @brief 一个 USB CDC 接口（抽象接口）：设备端的虚拟串口。
  *
  * - 主机打开端口（USB 配置完成）之后才算连上（is_connected()）；断开时丢弃接收队列，进行中的发送算失败。
- * - 接收：port 在 USB 中断里把收到的字节放进软件接收队列，read() 取；队列满时丢弃并计数。
+ * - 接收：实现在 USB 中断里把收到的字节放进软件接收队列，read() 取；队列满时丢弃并计数。
  * - 发送：write() 把数据拷走后开始发送就返回，同时只有一次发送在进行；结束（成功或失败）时调用发送通知。
  *
- * 读写函数与 hal::uart 同名同参数：处理字节流的模板不写命名空间、直接调用 read(port, …)，
- * 由参数类型找到对应的实现。
- * 句柄只含一个编号，可以拷贝，按值存进驱动的配置。
+ * 读写函数与 hal::uart::Port 同名同参数：处理字节流的模板直接调用 port.read(…)。
+ * 不能拷贝：驱动在构造时拿引用，Config 里存指针。
  */
-class Port final
+class Port
 {
   public:
-    constexpr explicit Port(std::uint8_t index) noexcept : index_{index} {}
+    Port(const Port &) = delete;
+    Port &operator=(const Port &) = delete;
 
-  private:
-    std::uint8_t index_; // 由 port 或 mock 解释
-    friend class hal::HandleAccess;
+    /**
+     * @brief 接口已初始化（与有没有连上主机无关）。
+     * @note 任务与框架中断里都能调用，不阻塞。
+     */
+    [[nodiscard]] virtual bool is_ready() const noexcept = 0;
+
+    /**
+     * @brief 主机已打开端口，可以收发。
+     * @note 任务与框架中断里都能调用，不阻塞。
+     */
+    [[nodiscard]] virtual bool is_connected() const noexcept = 0;
+
+    /**
+     * @brief 从软件接收队列取最多 capacity 字节，不阻塞。
+     * @return 取到的字节数；没有数据或参数无效时为 0。
+     * @note 只有一个消费者在任务里调用。
+     */
+    [[nodiscard]] virtual std::size_t read(std::uint8_t *data, std::size_t capacity) noexcept = 0;
+
+    /**
+     * @brief 开始发送 length 字节，不阻塞。data 在返回前已经拷走。
+     * @note 在任务里调用；同一接口只应有一个发送方。没有连上主机时返回 NOT_READY。
+     */
+    [[nodiscard]] virtual WriteResult write(const std::uint8_t *data, std::size_t length) noexcept = 0;
+
+    /**
+     * @brief 登记接收通知：有字节放进软件接收队列后，在框架中断里调用 callback(context)。
+     * @param callback 传 nullptr 取消登记。
+     * @return 接口没有初始化时返回 false。
+     * @note 在任务里调用，一般在初始化阶段。
+     */
+    [[nodiscard]] virtual bool set_receive_notification(Callback callback, void *context) noexcept = 0;
+
+    /**
+     * @brief 登记发送通知：一次 write() 的发送结束（成功或失败）后，在框架中断里调用 callback(context)。
+     * @note 同 set_receive_notification()。
+     */
+    [[nodiscard]] virtual bool set_write_notification(Callback callback, void *context) noexcept = 0;
+
+    /**
+     * @brief 读统计计数的一致快照。
+     * @note 在任务里调用，不阻塞。
+     */
+    [[nodiscard]] virtual Statistics statistics() const noexcept = 0;
+
+  protected:
+    constexpr Port() noexcept = default;
+    ~Port() = default; // 非虚析构：对象不经基类删除；虚析构会把 operator delete 与 malloc 链接进固件
 };
-
-/**
- * @brief 接口已初始化（与有没有连上主机无关）。
- * @note 任务与框架中断里都能调用，不阻塞。
- */
-[[nodiscard]] bool is_ready(Port port) noexcept;
-
-/**
- * @brief 主机已打开端口，可以收发。
- * @note 任务与框架中断里都能调用，不阻塞。
- */
-[[nodiscard]] bool is_connected(Port port) noexcept;
-
-/**
- * @brief 从软件接收队列取最多 capacity 字节，不阻塞。
- * @return 取到的字节数；没有数据、编号无效或参数无效时为 0。
- * @note 只有一个消费者在任务里调用。
- */
-[[nodiscard]] std::size_t read(Port port, std::uint8_t *data, std::size_t capacity) noexcept;
-
-/**
- * @brief 开始发送 length 字节，不阻塞。data 在返回前已经拷走。
- * @note 在任务里调用；同一接口只应有一个发送方。没有连上主机时返回 NOT_READY。
- */
-[[nodiscard]] WriteResult write(Port port, const std::uint8_t *data, std::size_t length) noexcept;
-
-/**
- * @brief 登记接收通知：有字节放进软件接收队列后，在框架中断里调用 callback(context)。
- * @param callback 传 nullptr 取消登记。
- * @return 编号无效或接口没有初始化时返回 false。
- * @note 在任务里调用，一般在初始化阶段。
- */
-[[nodiscard]] bool set_receive_notification(Port port, Callback callback, void *context) noexcept;
-
-/**
- * @brief 登记发送通知：一次 write() 的发送结束（成功或失败）后，在框架中断里调用 callback(context)。
- * @note 同 set_receive_notification()。
- */
-[[nodiscard]] bool set_write_notification(Port port, Callback callback, void *context) noexcept;
-
-/**
- * @brief 读统计计数的一致快照。编号无效时返回全 0。
- * @note 在任务里调用，不阻塞。
- */
-[[nodiscard]] Statistics statistics(Port port) noexcept;
 
 } // namespace hal::usb_cdc
 

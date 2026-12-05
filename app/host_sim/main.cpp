@@ -10,6 +10,7 @@
 
 #include "hal/os/clock.hpp"
 #include "hal/usb_cdc.hpp"
+#include "host_usb_cdc.hpp"
 #include "pc_link/pc_link.hpp"
 
 #include <chrono>
@@ -56,7 +57,8 @@ int main()
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
 
-    pc_link::PcLink link{hal::usb_cdc::Port{0U}};
+    host_sim::usb_cdc::Port usb;
+    pc_link::PcLink link{usb};
     if (!link.init(PARAMETERS))
     {
         std::fprintf(stderr, "firmware_sim: pc_link.init() 失败\n");

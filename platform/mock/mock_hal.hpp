@@ -403,28 +403,57 @@ class Port final : public hal::uart::Port
 namespace mock::usb_cdc
 {
 
-/** 替身只有一个接口，编号 0（与 DM-MC02 一致）。 */
+/** 软件接收队列的容量（字节），超出时与真实 port 一样丢弃并计数。 */
 inline constexpr std::size_t QUEUE_CAPACITY{4096U};
 
-/** 恢复为：已初始化、未连接、队列与发送记录为空、没有进行中的发送、统计为 0、没有登记通知。 */
-void reset() noexcept;
-
 /**
- * 模拟主机打开或关闭端口。连上：清空接收队列、计入 connection_count；断开：清空接收队列、计入
- * disconnection_count，进行中的发送算失败并调用发送通知。
+ * hal::usb_cdc::Port 的替身对象。新建时：已初始化、未连接、队列与发送记录为空、没有进行中的发送、统计为 0、
+ * 没有登记通知。参数检查与结果优先级与 DM-MC02 的 port 一致。全部函数线程安全；通知在调用线程里调用（不持锁）。
  */
-void set_connected(bool connected) noexcept;
+class Port final : public hal::usb_cdc::Port
+{
+  public:
+    Port() = default; // std::deque 的默认构造可能分配内存
 
-/** 模拟收到字节（只在连上时收下）：放进接收队列（满了丢弃并计数），收下了就调用接收通知。返回收下的字节数。 */
-std::size_t inject(const std::uint8_t *data, std::size_t length) noexcept;
+    [[nodiscard]] bool is_ready() const noexcept override;
+    [[nodiscard]] bool is_connected() const noexcept override;
+    [[nodiscard]] std::size_t read(std::uint8_t *data, std::size_t capacity) noexcept override;
+    [[nodiscard]] hal::usb_cdc::WriteResult write(const std::uint8_t *data, std::size_t length) noexcept override;
+    [[nodiscard]] bool set_receive_notification(hal::Callback callback, void *context) noexcept override;
+    [[nodiscard]] bool set_write_notification(hal::Callback callback, void *context) noexcept override;
+    [[nodiscard]] hal::usb_cdc::Statistics statistics() const noexcept override;
 
-[[nodiscard]] bool write_pending() noexcept;
+    /**
+     * 模拟主机打开或关闭端口。连上：清空接收队列、计入 connection_count；断开：清空接收队列、计入
+     * disconnection_count，进行中的发送算失败并调用发送通知。
+     */
+    void set_connected(bool connected) noexcept;
 
-/** 结束进行中的发送并调用发送通知（同 mock::uart::complete_write）。 */
-bool complete_write(bool error = false) noexcept;
+    /** 模拟收到字节（只在连上时收下）：放进接收队列（满了丢弃并计数），收下了就调用接收通知。返回收下的字节数。 */
+    std::size_t inject(const std::uint8_t *data, std::size_t length) noexcept;
 
-/** 取出已开始发送的字节（按顺序），返回字节数。 */
-std::size_t take_written(std::uint8_t *data, std::size_t capacity) noexcept;
+    /** 有没有进行中的发送（write() 返回 STARTED 之后、complete_write() 之前）。 */
+    [[nodiscard]] bool write_pending() const noexcept;
+
+    /** 结束进行中的发送并调用发送通知（同 mock::uart::Port::complete_write()）。 */
+    bool complete_write(bool error = false) noexcept;
+
+    /** 取出已开始发送的字节（按顺序），返回字节数。 */
+    std::size_t take_written(std::uint8_t *data, std::size_t capacity) noexcept;
+
+  private:
+    mutable std::mutex mutex_;
+    bool connected_{false};
+    std::deque<std::uint8_t> received_{};
+    std::deque<std::uint8_t> written_{};
+    bool write_pending_{false};
+    std::size_t pending_length_{0U};
+    hal::usb_cdc::Statistics statistics_{};
+    hal::Callback receive_notification_{nullptr};
+    void *receive_context_{nullptr};
+    hal::Callback write_notification_{nullptr};
+    void *write_context_{nullptr};
+};
 
 } // namespace mock::usb_cdc
 
