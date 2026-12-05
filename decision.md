@@ -1306,7 +1306,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 ## Decision-20261031-12（任务运行器、bringup 能力与 profile，第一个 topic，Accepted）
 
 - **Date**：2026-10-31
-- **Status**：Accepted（F2 第 4 步的第二部分；负责人选定 AI 推荐的三点：step 用函数指针、任务栈静态分配、公开 `TopicBase::add_waiter()`）。任务运行器于 2026-12-04 按 Decision-20261204-02 第 2 条移入框架（阶段 G3）
+- **Status**：Accepted（F2 第 4 步的第二部分；负责人选定 AI 推荐的三点：step 用函数指针、任务栈静态分配、公开 `TopicBase::add_waiter()`）。任务运行器于 2026-12-04 按 Decision-20261204-02 第 2 条移入框架（阶段 G3），位置与写法见 Decision-20261205-01
 - **Source**：架构 v2 §3.4、§3.5、§3.6；plan.md F2 第 4 步；Decision-20261031-05 第 9 点、`app/topics/README.md`"待第一个 topic 加入时处理"
 
 **Context**：
@@ -4086,6 +4086,156 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - **OS 契约也用虚接口**：见第 6 点。否决。
 
 **回退**：回退 `refactor/hal-virtual` 合入的提交，回到 G2 的写法。
+
+## Decision-20261205-01（G3：OS 契约补齐、FreeRTOS 与裸机实现、任务运行器进框架，Proposed）
+
+- **Date**：2026-12-05
+- **Status**：**Accepted**（负责人 2026-12-05 过目后认可；第 5、6 点选了推荐项）。代码由负责人照实施指引编写，AI 负责文档收尾与验收
+- **Source**：Decision-20261204-02 第 2 条（OS 抽象与调度器进框架）；Decision-20261204-04 第 6 点（OS 契约不用虚接口）；plan.md G3
+- **修订**：
+  - 取代架构 §3.2 的"线程、队列、事件组不进框架"；
+  - 取代 Decision-20261031-12 第 2 条的位置与 FreeRTOS 类型（`app/common`、`UBaseType_t`、`configMINIMAL_STACK_SIZE`），任务表与运行器的写法不变；
+  - 规则 10 收紧（`app/common` 删除后，`src/`、`app/`、`config/` 都不再能看到 RTOS 头）；新增规则 20。
+- **影响范围**：
+  - 契约：`src/hal/os` 新增 `thread.hpp`、`mutex.hpp`、`queue.hpp`、`timer.hpp`；`clock`、`critical_section`、`signal` 不变；
+  - 实现：新增 `platform/os/freertos`、`platform/os/baremetal`；DM-MC02 的 `port/os/signal.cpp` 移到 `platform/os/freertos`；`platform/mock` 实现新头；
+  - 运行器：`app/common/task_runner.hpp` 移到 `src/middleware/scheduler/`；三个组合根只改命名空间；
+  - 构建与检查：profile 加 OS 一项；`arch_check.py`（白名单、依赖图的层、规则 10、新规则 20）；CI 多构建一个裸机 profile；
+  - 文档：architecture.md §3.2、§3.5、§3.6、§5.2、§5.4，框架使用指南，AGENTS.md，tree.md，`src/boot/boot.h` 的注释。
+
+**Context**：
+
+- **现状**：
+  - `hal/os` 只有时基、临界区、`Signal`。
+  - 运行器在 `app/common`，直接用 FreeRTOS 原生 API（`xTaskCreateStatic`、`xTaskDelayUntil`、`uxTaskGetStackHighWaterMark`）。任务表的类型里有 `UBaseType_t`，编译期检查用 `configMINIMAL_STACK_SIZE`、`configMAX_PRIORITIES`。
+  - `Signal` 的 FreeRTOS 实现在 DM-MC02 的 port 里，用 CMSIS 读 IPSR 与 BASEPRI。
+- **已定的方向**：
+  - 框架提供完整的 OS 契约（线程、互斥、信号、队列、定时器，加上时基与临界区），FreeRTOS 与裸机各一份实现。
+  - 运行器进框架，任务表写法不变；裸机上由框架的主循环按任务表调度。
+  - 能力仍只有 `init`/`step`、零 RTOS；CI 禁止能力使用线程、互斥、队列契约（-02 第 2 条）。
+  - OS 契约不用虚接口，照 `Signal` 的写法：具体类，链接期实现（-04 第 6 点）。
+- **约束**：
+  - `src` 零 RTOS：契约头里不能出现 FreeRTOS 类型。可是不用堆的静态创建（`xTaskCreateStatic` 等）要调用方给出 `StaticTask_t` 这类存储。
+    - 本板 FreeRTOS V10.6.2 下实测（`arm-none-eabi-gcc`，通知槽 2 个）：`StaticTask_t` 96 B，`StaticSemaphore_t` 80 B，`StaticQueue_t` 80 B，`StaticTimer_t` 44 B；`StackType_t`、`TickType_t` 各 4 B。
+  - **生成区不改**。`main.c` 的顺序：`boot_init()` → `osKernelInitialize()` → `MX_FREERTOS_Init()`（其中调用 `boot_init_rtos()`）→ `osKernelStart()`。USB 在默认任务开头初始化（`MX_USB_DEVICE_Init()`）。HAL 时基用 TIM（`stm32h7xx_hal_timebase_tim.c`），不依赖内核。
+  - FreeRTOS 的定时器任务优先级是 CubeMX 配的 2，低于全部框架任务（20–28）与默认任务（24）。
+  - 调试工具（`tool/debug/*_probe.py`）按变量路径读 `g_runner.status_`，不依赖类型名与命名空间。
+
+**Decision**：
+
+1. **OS 契约新增四个头**（`src/hal/os`，命名空间 `hal::os`）。写法照 `Signal`：
+   - 具体类，`constexpr` 构造、零初值：可以常量初始化，全局对象放在 `.bss`；不可拷贝、不可移动；
+   - 实现私有的存储是定长字节数组（`alignas(8)`），大小是契约常量。各实现用 `static_assert` 核对自己的结构放得下（FreeRTOS：`StaticTask_t` 等）；
+   - 要调用 RTOS 才能建好的对象有 `init()`，在初始化阶段调用：`boot_init()`，内核启动之前。互斥、队列、定时器都是这样；线程的 `start()` 就是它的 `init()`；
+   - 超时用 `Microseconds`，`NO_WAIT`、`WAIT_FOREVER` 与 `Signal` 相同，按实现的调度粒度向上取整。
+
+   | 头 | 内容 | 预留存储（FreeRTOS 实测） |
+   |---|---|---|
+   | `thread.hpp` | `Priority`（`std::uint8_t`，1–31，数字越大越高）、`StackWord`（`std::uint32_t`）、`MIN_STACK_WORDS`（128）；`Thread::start(name, entry, argument, priority, stack, stack_words)`、`stack_free_words()`；`threads_supported()`；`PeriodicSleep`：`start(period)`，`sleep()` 返回 false 表示已经错过这个周期点；`sleep_for(duration)` | 128 B（96） |
+   | `mutex.hpp` | `Mutex`：`init()`、`lock(timeout)`、`unlock()`；RAII 的 `MutexLock`。带优先级继承，不能递归，只在任务里用 | 96 B（80） |
+   | `queue.hpp` | `Queue<T, N>`（T 可平凡拷贝）：`init()`、`send(item, timeout)`、`receive(item, timeout)`、`size()`。框架中断里只能 `send(item, NO_WAIT)`。元素存储是模板成员；控制部分是非模板类 `QueueCore`，函数由实现在链接期提供 | 96 B（80） |
+   | `timer.hpp` | `Timer`：`init(callback, context)`、`start(period, periodic)`、`stop()`。回调在定时器上下文里执行（RTOS 是定时器任务，裸机是运行器的主循环），不得阻塞 | 64 B（44） |
+
+   另加 `hal::os::idle()`：运行器的裸机主循环在没有就绪任务时调用，裸机实现在这里推进软件定时器；FreeRTOS 实现是空函数。
+   - **FreeRTOS 实现**：契约优先级与 FreeRTOS 优先级一一对应，现有任务表的 20–28 不变；要求 `configMAX_PRIORITIES > 31`（本板是 56）。`PeriodicSleep` 用 `xTaskDelayUntil`，与现在的运行器同语义：错过的周期点不睡、照常前进。
+   - **裸机实现**：
+     - `threads_supported()` 返回 false，`Thread::start()` 返回 false；
+     - `Mutex` 在单线程上只检查误用，重入时 `lock()` 返回 false；
+     - `Queue` 是临界区保护的环形缓冲。阻塞的 `receive()` 会卡住整个主循环，所以裸机上只用 `NO_WAIT`；
+     - `PeriodicSleep`、`sleep_for` 忙等；不做低功耗（`idle()` 不执行 WFI）。
+
+2. **谁能用（新增规则 20）**：
+   - `thread`、`mutex`、`queue`、`timer` 四个头只给 `src/middleware/scheduler`、`platform/`、`test/` 与登记过的模块用。G4 的参数与录制服务要用时，登记加入名单。
+   - `app/`、`config/profiles`、`src/driver`、`src/lib`、`src/utils` 与其他 middleware 都不得 include 这四个头。检查方式是文本扫描。
+   - 时基、临界区、`Signal` 照旧，谁都能用。
+
+3. **实现放哪**：
+   - **和芯片相关的留在板级 port**：时基（TIM2）、临界区（BASEPRI）。另加一个只给 OS 实现用的 `critical_section_active()`（DM-MC02 上是 BASEPRI ≠ 0），声明在 `platform/os` 的私有头里，由每块板的 port 实现。
+   - **和芯片无关的按 OS 放**：
+     - `platform/os/freertos/`：
+       - `Signal` 从 `port/os/signal.cpp` 移来，语义不变。判断是否在中断里改用 FreeRTOS 的 `xPortIsInsideInterrupt()`；不在临界区内的断言改用上面的 `critical_section_active()`；
+       - 加上 `Thread`、`PeriodicSleep`、`Mutex`、`Queue`、`Timer`。
+     - `platform/os/baremetal/`：全部契约，只用标准库和 `hal::os` 的时基与临界区。
+   - **构建**：
+     - `platform` 一级白名单加 `os`（规则 12）；
+     - 新增 `platform/os/CMakeLists.txt`。按 Decision-20261026-07 的"一层一个 CMake 文件"，这里算新增一层。其中：
+       - `os_baremetal`：OBJECT，框架构建与 M0+ 构建都编译；
+       - 函数 `add_os_freertos(<板>)`：由板级 CMake 调用，生成 `os_freertos_impl_<板>`（OBJECT）。它要用这块板的 FreeRTOS 头与配置（`os_freertos_<板>`），所以每块板各编一份。
+     - 依赖图：`os_*` 层可以依赖契约、`os_freertos_<板>` 与本板的 port；只有固件与组合根能链接它们。
+   - **mock**：`platform/mock` 实现四个新头：
+     - `Thread` 用 `std::thread`；`PeriodicSleep` 与各种超时按测试推进的时间；
+     - `threads_supported()` 默认返回 true，测试可以切成 false，走运行器的裸机路径。
+   - **host_sim**：本步不实现（`firmware_sim` 不用运行器）。
+
+4. **任务运行器进框架**：
+   - **位置**：`src/middleware/scheduler/task_runner.hpp`，命名空间 `scheduler`，target `middleware_scheduler`（INTERFACE，依赖 `hal_os`、`middleware_topic`）。它依赖 topic（`on_topic`），所以放在 middleware。
+   - **写法不变**：`TaskSpec`、`every_ms()`、`on_topic()`、`TaskRunner<TASKS>`、`init()`、`start()`、`sample_stack_health()`、`status()`、`TaskStatus` 的字段，以及成员名 `status_`（调试工具照旧能读）。只改这几处：
+     - 命名空间 `common` → `scheduler`；
+     - 优先级的类型 `UBaseType_t` → `hal::os::Priority`；
+     - 编译期检查改用契约常量：栈不小于 `MIN_STACK_WORDS`，优先级在 1–31。周期本来就以 ms 为单位，FreeRTOS 实现另外核对周期是节拍的整数倍，不是时 `start()` 返回 false。
+   - **有线程的实现**（FreeRTOS、mock）：`start()` 用 `Thread` 建任务；周期任务用 `PeriodicSleep`；按 topic 触发的任务仍用 `Signal`。行为与现在相同。
+   - **裸机实现**：`start()` 不返回，在这里按任务表轮询。协作式，不抢占：
+     - 每一圈从高优先级往低找第一个就绪的任务，跑它的一轮 step，然后从头再找；
+     - 周期任务按 `now_us()` 判断到期；错过的周期点照 FreeRTOS 的规则补跑，计入 `overrun_count`；
+     - 按 topic 触发的任务用 `Signal::wait(NO_WAIT)` 判断，加上超时；
+     - 没有就绪的任务时调用 `hal::os::idle()`；
+     - 任务延迟的上限是最长一轮 step 的耗时；
+     - 栈水位不采样，`stack_free_words` 留 0。
+   - 组合根不用为 OS 改代码：同一份 `boot_init_rtos() { return g_runner.start(); }` 两种实现都对。`boot.h` 的注释补一句："裸机实现上 `boot_init_rtos()` 不返回"。
+   - 删除 `app/common` 与 `app_common`。`app` 白名单去掉 `common`；依赖图去掉 `app_common` 层。
+   - 规则 10 改为：`src/`、`app/`、`config/` 都不得 include RTOS 头，只有 `platform/` 与生成区可以。`os_freertos_<板>` 只给 platform 的 target 用。
+
+5. **profile 选 OS**（负责人 2026-12-05 选定）：
+   - `profile.cmake` 加一项 `OS`（`freertos` 默认，或 `baremetal`）；`board.cmake` 声明这块板支持哪几种（DM-MC02 两种都支持）。
+   - 新增 profile `bringup_baremetal_dm_mc02`：`profile.cmake` 写 `OS baremetal` 和 `BASE bringup_dm_mc02`，复用 bringup 的组合根与 `params.hpp`，不复制。`BASE` 只能指向同一块板的 profile，被指向的 profile 不能再有 `BASE`。
+   - 唯一的构建开关仍是 `-DPROFILE`（架构 §3.6）。CI 的 `firmware` 作业多构建这个 profile（Debug、Release）。
+
+6. **裸机在 DM-MC02 上怎么验收**（负责人 2026-12-05 选定：生成区不改）：
+   - `boot_init_rtos()` 在 `osKernelStart()` 之前被调用，裸机运行器在这里不返回，所以内核初始化了但不会启动。
+   - 代价：USB 在默认任务里初始化，裸机下没有 USB，bringup 的 USB 检查会显示没连上。
+   - 不受影响的：HAL 时基是 TIM，`HAL_Delay` 照常能用；CAN、SPI、UART、GPIO 中断和 BASEPRI 临界区都不依赖内核。
+
+7. **本步不做**：
+   - FreeRTOS 定时器任务的优先级（2）。改它要重新生成 CubeMX，等 `Timer` 有了第一个使用者再登记；
+   - `host_sim` 的线程实现；
+   - 裸机实现的低功耗；
+   - UART 与 USB CDC 统一成字节流（G4）。
+
+8. **提交与验收**（每个提交都能构建、能测试）：
+   - **提交拆分**：
+     1. 四个契约头、mock 实现、契约的宿主测试；
+     2. `platform/os/baremetal`，接入框架构建与 M0+ 构建；
+     3. `platform/os/freertos`（`Signal` 搬家与新对象），删除 `port/os/signal.cpp`；
+     4. 运行器进 `src/middleware/scheduler`；三个组合根改命名空间；删除 `app/common`；规则 10、规则 20、白名单、依赖图；运行器的宿主测试（有线程路径、裸机路径）；
+     5. profile 选 OS、裸机 bringup profile、CI；
+     6. 文档。
+   - **验收**（plan.md G3 的三条，具体化）：
+     - 宿主测试全过；framework、framework-m0plus（含 `os_baremetal`、`middleware_scheduler`）、全部固件 0 告警；
+     - format、naming、arch_check 通过；规则 20 做反例自测；
+     - 固件对照 `8cf8ac9`：运行器换成经契约调用后，`.text` 与 `.bss` 的变化要列明来源；
+     - 两块板台架回归：任务周期不错过、链路帧率与安全门判据同 G2b；bringup 的 IMU 唤醒最大延迟不劣于改前（G2b 为 73 µs）；
+     - 裸机 bringup 在 DM-MC02 上按任务表运行：用 `bringup_probe.py` 查心跳 1 kHz、monitor 收到全部心跳、IMU 按事件唤醒且样本率正常；USB 不查。
+
+**Reason**：
+
+- **定长存储 + `static_assert`**：契约头只用标准库，各实现自己核对。每个对象比实测多占 16–32 B，换来契约头不随实现变化。F2 删掉 `hal/detail` 也是这个原因（Decision-20261101-01）。
+- **一个运行器、两条路径**：组合根与任务表在两种 OS 上是同一份。换 OS 只改 `profile.cmake`，代价是每个固件都带着另一条路径的代码（估计几百字节）。
+- **`app/common` 删除后规则 10 收紧**：RTOS 头只在 platform 与生成区，"能力零 RTOS"从约定变成看不见。
+- **四个新头不让能力用**：能力只有 `step`，裸机上也一样能跑。这是"完整 OS 抽象"与"兼容裸机"能同时成立的前提（-02 的 Reason）。
+
+**Alternatives / Rejected**：
+
+- **OS 契约用虚接口**：见 Decision-20261204-04 第 6 点。否决。
+- **实现提供类型头**（契约 include 一个由实现给出的头，里面是 `StaticTask_t` 等类型）：契约头会随实现变化，与 F2 删除的 `hal/detail` 是同一类做法。否决。
+- **裸机线程用栈切换或协程**：要写汇编，每种内核各写一份；而且能力只有 `step`，用不上。否决。
+- **运行器拆成两个类（`ThreadRunner`、`LoopRunner`），组合根按 OS 选**：组合根要跟着 OS 改，换 OS 就不只是改 `profile.cmake`。否决。
+- **运行器放进 `src/hal/os` 或新开一级目录 `src/os`**：运行器依赖 topic，契约层不能依赖 middleware。否决。
+- **构建开关 `-DOS=baremetal`**（第 5 点的另一个选项）：不用新建 profile，但打破了"唯一的构建开关是 `-DPROFILE`"（架构 §3.6）。负责人选了 profile 加 `OS` 项。
+- **DM-MC02 另开一个不带 FreeRTOS 的 CubeMX 工程**（第 6 点）：裸机下也有 USB，但多一份生成区与链接脚本，只为证明裸机实现能跑。否决。
+- **在 USER CODE 区改调用顺序**（第 6 点）：属于生成区变更，同样没有 USB。否决。
+- **裸机运行器靠 `boot_run()` 每拍轮询**：DM-MC02 上 `boot_run()` 由 FreeRTOS 默认任务每 1 ms 调用一次，内核得启动，而且事件触发的任务（IMU 每秒约 6800 次）跟不上。否决。
+
+**回退**：回退 G3 的提交，运行器回到 `app/common`。契约新增的头没有其他使用者，可以一起删除。
 
 ---
 
