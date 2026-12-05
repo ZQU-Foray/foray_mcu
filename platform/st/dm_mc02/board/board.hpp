@@ -69,7 +69,7 @@ inline constexpr std::uint8_t UART_COUNT{4U};
 
 // ---- 非易失存储（port/nvs.cpp）：H723 的最后一个 Flash 扇区，0x080E0000 起 128 KB ----
 // 存零偏-温度记录（estimate::BiasStore）。程序镜像长不进这个扇区，由 board/overlay.ld 的链接期断言保证。
-inline constexpr hal::nvs::Region NVS_BIAS{0U};
+inline port::nvs::Region NVS_BIAS{0U};
 inline constexpr std::uint8_t NVS_COUNT{1U};
 
 // ---- USB CDC（port/usb_cdc.cpp）：USB OTG HS 接口上的虚拟串口 ----

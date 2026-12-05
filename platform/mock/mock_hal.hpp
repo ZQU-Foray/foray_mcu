@@ -108,31 +108,53 @@ class Pin final : public hal::gpio::Pin
 namespace mock::nvs
 {
 
-inline constexpr std::uint8_t REGION_COUNT{2U};
-/** 每个区的大小与最小写对齐：4 KB、32 B（128 条记录，测试里能很快写满、触发压缩）。 */
+/** 区的大小与最小写对齐：4 KB、32 B（128 条记录，测试里能很快写满、触发压缩）。 */
 inline constexpr std::size_t REGION_SIZE{4096U};
 inline constexpr std::size_t WRITE_GRANULARITY{32U};
 
-/** 两个区都恢复为：擦除态（0xFF）、可用、写/擦结果正常、计数清零。 */
-void reset() noexcept;
-void reset(std::uint8_t region) noexcept;
+/**
+ * hal::nvs::Region 的替身对象。新建时：擦除态（0xFF）、可用、写/擦结果正常、计数为 0。
+ * 参数检查与 DM-MC02 的 port 一致：只能写在擦除态上、按 32 B 对齐、擦除是整区。全部函数线程安全。
+ */
+class Region final : public hal::nvs::Region
+{
+  public:
+    Region() noexcept;
 
-/** 设置区是否可用；不可用时 read()/write()/erase() 返回 NOT_READY。 */
-void set_ready(std::uint8_t region, bool ready) noexcept;
+    [[nodiscard]] std::size_t size() const noexcept override;
+    [[nodiscard]] std::size_t write_granularity() const noexcept override;
+    [[nodiscard]] hal::nvs::Result
+    read(std::size_t offset, std::uint8_t *data, std::size_t length) const noexcept override;
+    [[nodiscard]] hal::nvs::Result
+    write(std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept override;
+    [[nodiscard]] hal::nvs::Result erase() noexcept override;
 
-/** 强制 write()/erase() 的返回值（OK = 正常执行；NOT_ERASED 只影响写检查之前）。 */
-void set_write_result(std::uint8_t region, hal::nvs::Result result) noexcept;
-void set_erase_result(std::uint8_t region, hal::nvs::Result result) noexcept;
+    /** 设置区是否可用；不可用时 read()/write()/erase() 返回 NOT_READY。 */
+    void set_ready(bool ready) noexcept;
 
-[[nodiscard]] std::size_t write_count(std::uint8_t region) noexcept;
-[[nodiscard]] std::size_t erase_count(std::uint8_t region) noexcept;
+    /** 强制 write()/erase() 的返回值（OK = 正常执行；NOT_ERASED 只影响写检查之前）。 */
+    void set_write_result(hal::nvs::Result result) noexcept;
+    void set_erase_result(hal::nvs::Result result) noexcept;
 
-/** offset 起 length 字节是否都是 0xFF（越界返回 false）。 */
-[[nodiscard]] bool is_erased(std::uint8_t region, std::size_t offset, std::size_t length) noexcept;
+    [[nodiscard]] std::size_t write_count() const noexcept;
+    [[nodiscard]] std::size_t erase_count() const noexcept;
 
-/** 直接改一个字节：模拟位翻转、写到一半掉电。 */
-void poke(std::uint8_t region, std::size_t offset, std::uint8_t value) noexcept;
-[[nodiscard]] std::uint8_t peek(std::uint8_t region, std::size_t offset) noexcept;
+    /** offset 起 length 字节是否都是 0xFF（越界返回 false）。 */
+    [[nodiscard]] bool is_erased(std::size_t offset, std::size_t length) const noexcept;
+
+    /** 直接改一个字节：模拟位翻转、写到一半掉电。 */
+    void poke(std::size_t offset, std::uint8_t value) noexcept;
+    [[nodiscard]] std::uint8_t peek(std::size_t offset) const noexcept;
+
+  private:
+    mutable std::mutex mutex_;
+    bool ready_{true};
+    hal::nvs::Result write_result_{hal::nvs::Result::OK}; // OK：正常写；其他：直接返回它
+    hal::nvs::Result erase_result_{hal::nvs::Result::OK};
+    std::size_t write_count_{0U};
+    std::size_t erase_count_{0U};
+    std::array<std::uint8_t, REGION_SIZE> bytes_{};
+};
 
 } // namespace mock::nvs
 

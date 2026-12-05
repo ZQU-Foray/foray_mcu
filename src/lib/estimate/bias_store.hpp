@@ -40,7 +40,7 @@ class BiasStore final
      *
      * 用函数指针而不是虚函数：没有分配、没有运行期分派，lib 也不依赖 hal（记录层只管算法，
      * Flash 由调用方接进来）。语义与 hal::nvs 相同：写只能写在擦除态上、按 granularity 对齐、
-     * erase() 是整区。context 由调用方解释（能力里放 hal::nvs::Region）。
+     * erase() 是整区。context 由调用方解释（能力里放 hal::nvs::Region 的指针）。
      */
     struct Storage
     {

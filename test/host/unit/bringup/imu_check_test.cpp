@@ -84,6 +84,7 @@ int main()
         device::Bmi088::Config{}, estimate::IDENTITY_AXIS_MAPPING, 1000U, 200U, 50.0F};
     assert(check.init(bringup::ImuCheck::Config{&imu, &heater, &accel_pin, &gyro_pin, parameters}));
     bringup::ImuCheck second;
+    assert(!second.init(bringup::ImuCheck::Config{&imu, &heater, nullptr, &gyro_pin, parameters})); // 缺中断引脚
     assert(!second.init(bringup::ImuCheck::Config{&imu, nullptr, &accel_pin, &gyro_pin, parameters}));
 
     // 驱动初始化：按时间推进（任务的 1 ms 超时），完成中断会发布 imu_event

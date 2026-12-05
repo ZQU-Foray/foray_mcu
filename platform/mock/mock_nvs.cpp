@@ -1,10 +1,8 @@
-// hal::nvs 的宿主替身：两个 4 KB 的区（各 128 条 32 B 记录，测试里能很快写满），
+// hal::nvs 的宿主替身（mock::nvs::Region）：4 KB 的区（128 条 32 B 记录，测试里能很快写满），
 // 参数检查与 DM-MC02 的 port 一致：只能写在擦除态上、按 32 B 对齐、擦除是整区。
 #include "hal/nvs.hpp"
-#include "hal/handle_access.hpp"
 #include "mock_hal.hpp"
 
-#include <array>
 #include <cstring>
 #include <mutex>
 
@@ -13,93 +11,71 @@ namespace
 
 constexpr std::uint8_t ERASED_BYTE{0xFFU};
 
-struct RegionState
+bool in_bounds(std::size_t offset, std::size_t length) noexcept
 {
-    bool ready{true};
-    hal::nvs::Result write_result{hal::nvs::Result::OK}; // OK：正常写；其他：直接返回它
-    hal::nvs::Result erase_result{hal::nvs::Result::OK};
-    std::size_t write_count{0U};
-    std::size_t erase_count{0U};
-    std::array<std::uint8_t, mock::nvs::REGION_SIZE> bytes{};
-};
-
-std::mutex g_mutex;
-std::array<RegionState, mock::nvs::REGION_COUNT> g_regions{};
-
-RegionState *region_of(std::uint8_t index) noexcept
-{
-    return index < g_regions.size() ? &g_regions[index] : nullptr;
+    return offset <= mock::nvs::REGION_SIZE && length <= mock::nvs::REGION_SIZE - offset;
 }
 
 } // namespace
 
-namespace hal::nvs
+namespace mock::nvs
 {
 
-std::size_t size(Region region) noexcept
+using hal::nvs::Result;
+
+Region::Region() noexcept
 {
-    const std::uint8_t index = HandleAccess::index(region);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    return region_of(index) != nullptr ? mock::nvs::REGION_SIZE : 0U;
+    bytes_.fill(ERASED_BYTE);
 }
 
-std::size_t write_granularity(Region region) noexcept
+std::size_t Region::size() const noexcept
 {
-    const std::uint8_t index = HandleAccess::index(region);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    return region_of(index) != nullptr ? mock::nvs::WRITE_GRANULARITY : 0U;
+    return REGION_SIZE;
 }
 
-Result read(Region region, std::size_t offset, std::uint8_t *data, std::size_t length) noexcept
+std::size_t Region::write_granularity() const noexcept
 {
-    const std::uint8_t index = HandleAccess::index(region);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    const RegionState *state = region_of(index);
-    if (state == nullptr)
-    {
-        return Result::UNSUPPORTED;
-    }
-    if (!state->ready)
+    return WRITE_GRANULARITY;
+}
+
+Result Region::read(std::size_t offset, std::uint8_t *data, std::size_t length) const noexcept
+{
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (!ready_)
     {
         return Result::NOT_READY;
     }
-    if (data == nullptr || length == 0U || offset > mock::nvs::REGION_SIZE || length > mock::nvs::REGION_SIZE - offset)
+    if (data == nullptr || length == 0U || !in_bounds(offset, length))
     {
         return Result::INVALID_ARGUMENT;
     }
-    std::memcpy(data, state->bytes.data() + offset, length);
+    std::memcpy(data, bytes_.data() + offset, length);
     return Result::OK;
 }
 
-Result write(Region region, std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept
+Result Region::write(std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept
 {
-    const std::uint8_t index = HandleAccess::index(region);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    RegionState *state = region_of(index);
-    if (state == nullptr)
-    {
-        return Result::UNSUPPORTED;
-    }
-    if (!state->ready)
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (!ready_)
     {
         return Result::NOT_READY;
     }
-    if (data == nullptr || length == 0U || offset > mock::nvs::REGION_SIZE || length > mock::nvs::REGION_SIZE - offset)
+    if (data == nullptr || length == 0U || !in_bounds(offset, length))
     {
         return Result::INVALID_ARGUMENT;
     }
-    if ((offset % mock::nvs::WRITE_GRANULARITY) != 0U || (length % mock::nvs::WRITE_GRANULARITY) != 0U)
+    if ((offset % WRITE_GRANULARITY) != 0U || (length % WRITE_GRANULARITY) != 0U)
     {
         return Result::NOT_ALIGNED;
     }
-    const hal::nvs::Result forced = state->write_result;
+    const Result forced = write_result_;
     if (forced != Result::OK && forced != Result::NOT_ERASED)
     {
         return forced;
     }
     for (std::size_t position = 0U; position < length; ++position)
     {
-        if (state->bytes[offset + position] != ERASED_BYTE)
+        if (bytes_[offset + position] != ERASED_BYTE)
         {
             return Result::NOT_ERASED;
         }
@@ -108,111 +84,67 @@ Result write(Region region, std::size_t offset, const std::uint8_t *data, std::s
     {
         return forced;
     }
-    std::memcpy(state->bytes.data() + offset, data, length);
-    ++state->write_count;
+    std::memcpy(bytes_.data() + offset, data, length);
+    ++write_count_;
     return Result::OK;
 }
 
-Result erase(Region region) noexcept
+Result Region::erase() noexcept
 {
-    const std::uint8_t index = HandleAccess::index(region);
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    RegionState *state = region_of(index);
-    if (state == nullptr)
-    {
-        return Result::UNSUPPORTED;
-    }
-    if (!state->ready)
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (!ready_)
     {
         return Result::NOT_READY;
     }
-    if (state->erase_result != Result::OK)
+    if (erase_result_ != Result::OK)
     {
-        return state->erase_result;
+        return erase_result_;
     }
-    state->bytes.fill(ERASED_BYTE);
-    ++state->erase_count;
+    bytes_.fill(ERASED_BYTE);
+    ++erase_count_;
     return Result::OK;
 }
 
-} // namespace hal::nvs
-
-namespace mock::nvs
+void Region::set_ready(bool ready) noexcept
 {
-
-void reset() noexcept
-{
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    for (RegionState &state : g_regions)
-    {
-        state = RegionState{};
-        state.bytes.fill(ERASED_BYTE);
-    }
+    const std::lock_guard<std::mutex> lock{mutex_};
+    ready_ = ready;
 }
 
-void reset(std::uint8_t index) noexcept
+void Region::set_write_result(Result result) noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    RegionState *state = region_of(index);
-    if (state != nullptr)
-    {
-        *state = RegionState{};
-        state->bytes.fill(ERASED_BYTE);
-    }
+    const std::lock_guard<std::mutex> lock{mutex_};
+    write_result_ = result;
 }
 
-void set_ready(std::uint8_t index, bool ready) noexcept
+void Region::set_erase_result(Result result) noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (RegionState *state = region_of(index); state != nullptr)
-    {
-        state->ready = ready;
-    }
+    const std::lock_guard<std::mutex> lock{mutex_};
+    erase_result_ = result;
 }
 
-void set_write_result(std::uint8_t index, hal::nvs::Result result) noexcept
+std::size_t Region::write_count() const noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (RegionState *state = region_of(index); state != nullptr)
-    {
-        state->write_result = result;
-    }
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return write_count_;
 }
 
-void set_erase_result(std::uint8_t index, hal::nvs::Result result) noexcept
+std::size_t Region::erase_count() const noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (RegionState *state = region_of(index); state != nullptr)
-    {
-        state->erase_result = result;
-    }
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return erase_count_;
 }
 
-std::size_t write_count(std::uint8_t index) noexcept
+bool Region::is_erased(std::size_t offset, std::size_t length) const noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    const RegionState *state = region_of(index);
-    return state != nullptr ? state->write_count : 0U;
-}
-
-std::size_t erase_count(std::uint8_t index) noexcept
-{
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    const RegionState *state = region_of(index);
-    return state != nullptr ? state->erase_count : 0U;
-}
-
-bool is_erased(std::uint8_t index, std::size_t offset, std::size_t length) noexcept
-{
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    const RegionState *state = region_of(index);
-    if (state == nullptr || offset > REGION_SIZE || length > REGION_SIZE - offset)
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (!in_bounds(offset, length))
     {
         return false;
     }
     for (std::size_t position = 0U; position < length; ++position)
     {
-        if (state->bytes[offset + position] != ERASED_BYTE)
+        if (bytes_[offset + position] != ERASED_BYTE)
         {
             return false;
         }
@@ -220,24 +152,19 @@ bool is_erased(std::uint8_t index, std::size_t offset, std::size_t length) noexc
     return true;
 }
 
-void poke(std::uint8_t index, std::size_t offset, std::uint8_t value) noexcept
+void Region::poke(std::size_t offset, std::uint8_t value) noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    if (RegionState *state = region_of(index); state != nullptr && offset < REGION_SIZE)
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (offset < REGION_SIZE)
     {
-        state->bytes[offset] = value;
+        bytes_[offset] = value;
     }
 }
 
-std::uint8_t peek(std::uint8_t index, std::size_t offset) noexcept
+std::uint8_t Region::peek(std::size_t offset) const noexcept
 {
-    const std::lock_guard<std::mutex> lock{g_mutex};
-    const RegionState *state = region_of(index);
-    if (state == nullptr || offset >= REGION_SIZE)
-    {
-        return ERASED_BYTE;
-    }
-    return state->bytes[offset];
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return offset < REGION_SIZE ? bytes_[offset] : ERASED_BYTE;
 }
 
 } // namespace mock::nvs

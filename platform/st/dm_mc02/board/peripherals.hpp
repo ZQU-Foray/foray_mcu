@@ -3,8 +3,10 @@
 
 #include "hal/callback.hpp"
 #include "hal/gpio.hpp"
+#include "hal/nvs.hpp"
 #include "hal/pwm.hpp"
 
+#include <cstddef>
 #include <cstdint>
 
 // DM-MC02 port 的 hal 实现类。这里只有声明，不含厂商类型；成员函数在 port/<外设>.cpp 里实现。
@@ -49,5 +51,28 @@ class Channel final : public hal::pwm::Channel
 };
 
 } // namespace port::pwm
+
+namespace port::nvs
+{
+
+/** port/nvs.cpp：只有一块区，编号 0。 */
+class Region final : public hal::nvs::Region
+{
+  public:
+    constexpr explicit Region(std::uint8_t index) noexcept : index_{index} {}
+
+    [[nodiscard]] std::size_t size() const noexcept override;
+    [[nodiscard]] std::size_t write_granularity() const noexcept override;
+    [[nodiscard]] hal::nvs::Result
+    read(std::size_t offset, std::uint8_t *data, std::size_t length) const noexcept override;
+    [[nodiscard]] hal::nvs::Result
+    write(std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept override;
+    [[nodiscard]] hal::nvs::Result erase() noexcept override;
+
+  private:
+    std::uint8_t index_;
+};
+
+} // namespace port::nvs
 
 #endif // PLATFORM_ST_DM_MC02_BOARD_PERIPHERALS_HPP

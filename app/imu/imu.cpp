@@ -19,29 +19,27 @@ constexpr hal::os::Microseconds PENDING_RECORD_TIMEOUT_US{3000000U};
 // estimate::BiasStore 的存储后端接到 hal::nvs::Region 上（记录层只管算法，不依赖 hal）
 std::size_t nvs_size(void *context) noexcept
 {
-    return hal::nvs::size(*static_cast<const hal::nvs::Region *>(context));
+    return static_cast<const hal::nvs::Region *>(context)->size();
 }
 
 std::size_t nvs_granularity(void *context) noexcept
 {
-    return hal::nvs::write_granularity(*static_cast<const hal::nvs::Region *>(context));
+    return static_cast<const hal::nvs::Region *>(context)->write_granularity();
 }
 
 bool nvs_read(void *context, std::size_t offset, std::uint8_t *data, std::size_t length) noexcept
 {
-    return hal::nvs::read(*static_cast<const hal::nvs::Region *>(context), offset, data, length) ==
-           hal::nvs::Result::OK;
+    return static_cast<const hal::nvs::Region *>(context)->read(offset, data, length) == hal::nvs::Result::OK;
 }
 
 bool nvs_write(void *context, std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept
 {
-    return hal::nvs::write(*static_cast<const hal::nvs::Region *>(context), offset, data, length) ==
-           hal::nvs::Result::OK;
+    return static_cast<hal::nvs::Region *>(context)->write(offset, data, length) == hal::nvs::Result::OK;
 }
 
 bool nvs_erase(void *context) noexcept
 {
-    return hal::nvs::erase(*static_cast<const hal::nvs::Region *>(context)) == hal::nvs::Result::OK;
+    return static_cast<hal::nvs::Region *>(context)->erase() == hal::nvs::Result::OK;
 }
 
 } // namespace
@@ -49,8 +47,9 @@ bool nvs_erase(void *context) noexcept
 bool Imu::init(const Config &config) noexcept
 {
     if (config.imu == nullptr || config.heater == nullptr || config.accel_interrupt == nullptr ||
-        config.gyro_interrupt == nullptr || !estimate::is_valid_axis_mapping(config.parameters.mounting) ||
-        config.parameters.publish_period_us == 0U || !std::isfinite(config.parameters.heater_target_celsius) ||
+        config.gyro_interrupt == nullptr || config.nvs == nullptr ||
+        !estimate::is_valid_axis_mapping(config.parameters.mounting) || config.parameters.publish_period_us == 0U ||
+        !std::isfinite(config.parameters.heater_target_celsius) ||
         !std::isfinite(config.parameters.bias_update_temperature_celsius) ||
         config.parameters.bias_update_temperature_celsius < 0.0F)
     {
@@ -66,7 +65,7 @@ bool Imu::init(const Config &config) noexcept
         return false;
     }
     // 零偏-温度记录：区满或中间有坏记录时在这里压缩（整区擦除），必须在只有启动代码跑的时候
-    const estimate::BiasStore::Storage storage{&config_.nvs, nvs_size, nvs_granularity, nvs_read, nvs_write, nvs_erase};
+    const estimate::BiasStore::Storage storage{config_.nvs, nvs_size, nvs_granularity, nvs_read, nvs_write, nvs_erase};
     if (!store_.init(storage, config.parameters.bias_store))
     {
         return false;

@@ -152,7 +152,7 @@ bool boot_init(void)
                                        &g_heater,
                                        &board::IMU_ACCEL_INTERRUPT,
                                        &board::IMU_GYRO_INTERRUPT,
-                                       board::NVS_BIAS,
+                                       &board::NVS_BIAS,
                                        params::IMU}) &&
            g_can_1.init() && g_dm_can_1.init() &&
            g_safety_gate.init(
