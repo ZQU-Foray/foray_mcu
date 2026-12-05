@@ -3687,7 +3687,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 ## Decision-20261204-02（负责人方向对齐：通用中间件定位、OS 抽象与调度器进框架、硬件契约改回自由函数、参数服务、按厂商的板级适配、底盘构型族、流程减负；15 条 Proposed 的裁决，Accepted）
 
 - **Date**：2026-12-04
-- **Status**：**Accepted**（负责人 2026-12-04 逐项填写方向对齐确认表，共两轮）。第 2–6 条是已定的方向，按 plan.md 阶段 G 实施；每一步开始前登记接口细节
+- **Status**：**Accepted**（负责人 2026-12-04 逐项填写方向对齐确认表，共两轮）。第 2–6 条是已定的方向，按 plan.md 阶段 G 实施；每一步开始前登记接口细节。第 3 条中"链接期绑定、没有虚函数""不做虚接口""新的 OS 契约也按这种写法写"于 2026-12-04 被 Decision-20261204-04 取代：硬件契约改为虚接口，OS 契约不用虚接口（该条第 6 点）
 - **影响范围**：
   - 本次只改文档：
     - 本条与 15 条 Proposed 的状态；
@@ -3785,7 +3785,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 ## Decision-20261204-03（G2：硬件契约改为"命名空间 + 自由函数 + 不透明句柄"，Accepted）
 
 - **Date**：2026-12-04
-- **Status**：Accepted（负责人 2026-12-04 过目后认可）
+- **Status**：Accepted（负责人 2026-12-04 过目后认可）。第 1–4 条（自由函数 + 不透明句柄的写法、UART 与 USB CDC 靠实参相关查找同形）于 2026-12-04 被 Decision-20261204-04 取代：硬件契约改为虚接口（阶段 G2b）；第 5 条列为不变的内容继续有效
 - **Source**：Decision-20261204-02 第 3 条（负责人第二轮 R1）；Decision-20261027-01 第 5 点
 - **修订**：取代 Decision-20261101-01 第 1 条的"句柄类"写法；该条第 2–8 条（可选能力、`board.hpp`、port、mock、回调）不变
 - **影响范围**：
@@ -3883,6 +3883,209 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - **保留 `hal::Can` 作句柄名，只把函数挪到 `hal::can`**：改动最少，但 `Can` 与 `can` 只差大小写，容易混；实参相关查找也找不到 `hal::can` 里的函数。否决。
 
 **回退**：回退 `refactor/hal-free-functions` 合入的提交。
+
+---
+
+## Decision-20261204-04（G2b：硬件契约改为虚接口：抽象类 + 平台实现类 + 对象注入，Accepted）
+
+- **Date**：2026-12-04
+- **Status**：**Accepted**（负责人 2026-12-04 过目后认可："没问题，按草案执行"）。Decision-20261204-03 与 Decision-20261204-02 第 3 条的 Status 已补记被本条部分取代；plan.md 在 G2 与 G3 之间加 G2b，G3 的"按 G2 的写法"改为本条第 6 点
+- **Source**：负责人 2026-12-04（G2 合入之后）："改成虚函数会更方便开发"；看过 AI 的改动量评估后选虚函数
+- **修订**：
+  - 取代 Decision-20261204-03 第 1–3 条（自由函数 + 不透明句柄的写法）与第 4 条（UART、USB CDC 靠实参相关查找同形）；该条第 5 条列为"不变"的内容继续有效；
+  - 取代 Decision-20261204-02 第 3 条里的"链接期绑定、没有虚函数""不做虚接口""新的 OS 契约也按这种写法写"；
+  - 架构 §1.1 原则 5 的"热路径不用虚函数"加一条例外：硬件契约。
+  - R1 的回答（同一块板上不会用两种实现驱动同一类外设）不变，改用虚接口不靠推翻它，理由见 Reason。
+- **影响范围**：
+  - 契约：`src/hal` 的 7 个外设头改为抽象类；删除 `src/hal/handle_access.hpp`；
+  - 实现：DM-MC02 的 port（7 个外设）、`board.hpp`，新增实现类的声明头 `board/peripherals.hpp`；`platform/mock` 改为替身对象；`platform/host_sim`；
+  - 使用方：与 G2 同一批文件——`src/driver`、`app`、`config/assembly`、`test`，约 97 个（测试 28 个）；
+  - 检查与文档：`arch_check.py`（规则 19 改写，规则 1 扩到 `peripherals.hpp`，`firmware` 作业加一项 `nm` 检查）；architecture.md §1.1、§3.1、§5.2、§5.3；框架使用指南、AGENTS.md、README.md、tree.md。
+
+**Context**：
+
+- G2（自由函数 + 不透明句柄）当天合入。负责人看过写法之后，认为虚函数更方便开发。
+- 与 G2 相比，虚接口多出这些好处：
+  1. **测试替身是对象**：`mock::can::Bus bus;` 新建就是初始状态，测试之间不共享状态，不用 `reset()`，也不用按编号对照。现在 28 个测试文件里有 255 处按编号的 mock 控制调用、114 处手写句柄。
+  2. **同一个驱动能接不同的实现**：板上外设、宿主替身、host_sim 的伪终端；以后的扩展芯片（如 SPI 转 CAN）和包装层（G4 的录制、故障注入）也一样，不再靠链接期只能有一份实现。
+  3. **调用写法** `bus_.send(frame)`：输入 `bus_.` 就能补全。
+  4. **给其他项目复用时**（Decision-20261204-02 第 1 条），对方加一种外设实现只要派生一个类，不用照着编号表写一套自由函数。
+  5. UART 与 USB CDC 以后可以统一成一个字节流接口（本步不做，见第 8 点）。
+- 代价：
+  - 每次调用多两次读内存（虚表指针、函数指针）。工程没开 LTO，port 的函数现在本来就是跨文件调用、不内联，所以差别只有这两次读；
+  - 每个外设对象 8 字节 RAM，每个实现类一张虚表。
+- AI 在 GCC 15.2（xPack，`-mcpu=cortex-m7`、`--specs=nano.specs`、`-fno-rtti -fno-exceptions -fno-threadsafe-statics`、`--gc-sections`）上做了小实验，`-O0` 与 `-Os` 结果相同：
+  - 抽象类用 `protected` 的非虚析构：固件里没有 `__cxa_pure_virtual`、`std::terminate`；驱动的全局对象引用外设对象，仍在 `.data`（常量初始化），没有全局构造；
+  - 改成 `virtual ~Bus() = default;`：链接进 `operator delete`、`free`、`_malloc_r`、`_sbrk`，`-O0` 下还多一个全局构造（登记析构）。这是虚接口在本仓唯一要防的坑，见第 7 点。
+
+**Decision**：
+
+1. **每类外设一个抽象类**。命名空间与类名沿用 G2（`hal::can::Bus` 等），类型与常量留在原命名空间（`hal::can::Frame`）。函数名、参数、返回值、语义与注释照搬 G2 的自由函数，只是去掉句柄参数，改成纯虚成员函数。查询类函数是 `const`（表里加 \*）：
+
+   | 外设 | 接口类 | 纯虚成员函数 |
+   |---|---|---|
+   | GPIO | `hal::gpio::Pin` | `read`\*、`write`、`toggle`、`set_interrupt` |
+   | PWM | `hal::pwm::Channel` | `is_ready`\*、`set`、`off` |
+   | CAN | `hal::can::Bus` | `is_ready`\*、`claim_receiver`、`send`、`receive`、`set_receive_notification`、`statistics`\* |
+   | SPI | `hal::spi::Device` | `is_ready`\*、`transmit`、`transfer`、`start_transmit`、`start_transfer`、`async_result`\* |
+   | UART | `hal::uart::Port` | `is_ready`\*、`read`、`write`、`set_receive_notification`、`set_write_notification`、`statistics`\* |
+   | USB CDC | `hal::usb_cdc::Port` | `is_ready`\*、`is_connected`\*、`read`、`write`、`set_receive_notification`、`set_write_notification`、`statistics`\* |
+   | NVS | `hal::nvs::Region` | `size`\*、`write_granularity`\*、`read`\*、`write`、`erase` |
+
+   ```cpp
+   namespace hal::can
+   {
+   class Bus
+   {
+     public:
+       Bus(const Bus &) = delete;
+       Bus &operator=(const Bus &) = delete;
+
+       [[nodiscard]] virtual bool is_ready() const noexcept = 0;
+       [[nodiscard]] virtual bool claim_receiver() noexcept = 0;
+       [[nodiscard]] virtual SendResult send(const Frame &frame) noexcept = 0;
+       [[nodiscard]] virtual ReceiveResult receive(Frame &frame) noexcept = 0;
+       [[nodiscard]] virtual bool set_receive_notification(Callback callback, void *context) noexcept = 0;
+       [[nodiscard]] virtual Statistics statistics() const noexcept = 0;
+
+     protected:
+       constexpr Bus() noexcept = default;
+       ~Bus() = default; // 非虚析构：对象不经基类删除（没有堆）；虚析构会把 operator delete 与 malloc 链接进固件
+   };
+   } // namespace hal::can
+   ```
+
+   - 接口全是纯虚函数，没有默认实现。实现类漏写一个函数或签名写错时仍是抽象类，在定义对象的地方编译报错。
+   - 接口不能拷贝：驱动只保存引用或指针。
+
+2. **实现类**。实现类都是 `final`，函数都标 `override`；命名为"实现方命名空间 + 与接口同名"：
+   - **port**：`port::can::Bus final : public hal::can::Bus`。
+     - 只存 port 外设表的编号；收发队列、统计、通知等状态仍在 port 的表里，成员函数在 `port/<外设>.cpp` 里实现，与现在的自由函数一一对应。
+     - 类的声明不含厂商类型，放在 `platform/st/dm_mc02/board/peripherals.hpp`，供 `board.hpp` 定义对象。可见范围与 `board.hpp` 相同：只给组合根与本板的 port（规则 1 的扫描扩到这个头）。
+     - G5 再决定是否把状态搬进对象，以及按厂商共用的实现类怎么拿映射表。
+   - **`board.hpp` 定义对象**，名字不变：
+
+     ```cpp
+     // platform/st/dm_mc02/board/board.hpp
+     #include "peripherals.hpp"
+
+     namespace board
+     {
+     inline port::can::Bus CAN_1{0U}; // constexpr 构造：常量初始化，放在 .data，没有全局构造
+     inline port::can::Bus CAN_2{1U};
+     // ……个数常量、能力常量（SPI_ASYNC 等）不变
+     } // namespace board
+     ```
+
+   - **mock**：`mock::can::Bus final : public hal::can::Bus` 等。
+     - 每个对象自己保存状态（队列、发送记录、统计、回调），内部加锁，仍然线程安全；新建即为现在 `reset()` 之后的状态。
+     - 现在按编号的控制函数改成成员函数，名字照旧，只去掉编号参数：`bus.inject(frame)`、`bus.pop_sent(frame)`、`bus.set_ready(false)`……
+     - SPI 的共用总线单独一个对象 `mock::spi::Bus`（进行中的事务、`complete()`、立即完成模式）。`mock::spi::Device` 构造时可以接一条 `mock::spi::Bus`，不接时自己占一条。
+     - `mock::os`（模拟时间、`Signal`）不变，留给 G3。
+   - **host_sim**：`host_sim::usb_cdc::Port`（伪终端），`app/host_sim` 与 `test/host_sim` 建一个对象注入。
+
+3. **注入与保存**：
+   - **构造注入**（驱动在构造时拿外设）：参数与成员都是引用 `hal::can::Bus &`，与现在 `DjiMotor(CanBus &bus, …)` 的写法一样。构造函数保持 `constexpr`，组合根里的全局驱动仍是常量初始化。
+   - **`Config` 里的外设**：用指针（`hal::uart::Port *port`），默认 `nullptr`，`init()` 检查非空，与现在 `Config` 里的驱动指针（`device::Bmi088 *imu`）一样；`Config` 要在 `init()` 里赋值，所以不用引用。能力里在 `init()` 之前就存在的成员（如 `port_`）默认 `nullptr`。改写时逐个核对：`init()` 成功之前，`step()` 不解引用外设。
+   - **引脚数组**（`actuator::PowerOutputs`）：`hal::gpio::Pin *const *outputs`；组合根写 `constexpr std::array<hal::gpio::Pin *, 3> POWER_RAILS{&board::POWER_24V_0, &board::POWER_24V_1, &board::POWER_5V};`。
+   - **`estimate::BiasStore` 的存储上下文**：`void *` 里放 `hal::nvs::Region *`（现在放句柄的地址）。
+   - **`device::CanBus::bus()`**：返回 `hal::can::Bus &`。
+
+   ```cpp
+   // 驱动
+   class CanBus final
+   {
+     public:
+       constexpr explicit CanBus(hal::can::Bus &bus) noexcept : bus_{bus} {}
+       // ……
+     private:
+       hal::can::Bus &bus_;
+   };
+   // 调用
+   const hal::can::SendResult result = bus_.send(frame);
+   // 组合根（与现在相同）
+   device::CanBus g_can_1{board::CAN_1};
+   // 宿主测试
+   mock::can::Bus bus;
+   device::CanBus can{bus};
+   bus.inject(0x201U, data);
+   ```
+
+4. **契约里不再有编号**：
+   - 删除 `hal/handle_access.hpp` 与各句柄的 `friend`；
+   - 契约注释里"编号无效"的情形删去（引用总是指向一个真实对象）。结果枚举不变，`INVALID_ARGUMENT` 仍用于其他参数；
+   - port 仍按编号查表：对象只在 `board.hpp` 里建，表长有 `static_assert`，port 里的越界检查留作防御；
+   - mock 不再有编号，宿主测试里"无效编号"的断言删去，逐条列在提交信息里。
+
+5. **不变的**：
+   - `hal::Callback`、`hal::init()`、`hal::os`（时基、临界区、`Signal`）；
+   - `board.hpp` 的可见范围；可选能力用编译期常量声明，不支持时返回 `UNSUPPORTED`；
+   - `hal::uart` 与 `hal::usb_cdc` 仍是两个独立的接口。
+
+6. **OS 契约（G3）不用虚接口**：
+   - 一个固件只有一套 OS 实现（FreeRTOS 或裸机），不会在运行期换；宿主测试用链接期的 mock 就够了；
+   - OS 对象多（每个任务、每个 `Signal`、topic 的等待槽），每个都加一个虚表指针不值得；
+   - 所以 G3 的线程、互斥、队列、定时器照现在 `hal::os::Signal` 的写法：具体类，由 FreeRTOS、裸机或 mock 在链接期提供实现。具体接口在 G3 开始前登记。
+
+7. **防坑规则**：
+   - **改写规则 19**（取代"只有 platform 能读句柄编号"）："硬件契约的接口类只有 `protected` 的非虚析构，派生它的类只在 `platform/`（port、mock、host_sim）"。检查方式：
+     - `arch_check.py scan` 文本扫描：`src/hal` 里不出现 `virtual ~`；`platform/` 以外不出现派生 `hal::<外设>::` 接口的类。以后中间件要包装外设（如 G4 的录制），先登记例外；
+     - `firmware` 作业用 `nm` 检查：固件里没有 `operator delete` 与 `__cxa_pure_virtual`，与规则 16 的回调检查放在同一步。
+       - 不直接查 `malloc`：现在的 Debug 云台固件里已经有 `_malloc_r`、`_sbrk`，是 newlib 的 stdio 初始化（`findfp.o`）带进来的。
+       - 这两个符号在 G2 之后构建的三个 Debug 固件与 bringup Release 固件里都没有。
+   - **规则 3 的措辞**：契约头"类型只用 enum class、POD、不透明句柄"改为"enum class、POD 与抽象接口类"。
+
+8. **本步不做**：
+   - **字节流统一接口**：UART 与 USB CDC 的 `WriteResult` 取值相同，但 `MAX_WRITE_LENGTH`（256 / 512）与统计结构不同；统一要合并类型、改语义。等 G4 定参数服务走哪条通信口时再登记。
+   - **port 状态搬进对象、按厂商共用的实现类**：G5。
+   - **运行期按名字查找外设**：不做，外设仍由组合根注入。
+
+9. **实施**：
+   - 分支 `refactor/hal-virtual`，按外设逐个提交：gpio → pwm → nvs → can → spi → uart → usb_cdc；
+   - 最后一个提交删 `handle_access.hpp`，改检查与文档；
+   - 每个提交都能构建，宿主测试全过。
+
+10. **验收**：
+    - 宿主测试全过，项数不变（156）；删去的"无效编号"断言逐条列出；
+    - 构建与检查：
+      - 三个固件的 Debug/Release、framework、framework-m0plus、host-sim 0 告警；
+      - `format.py`、`naming.py`、`arch_check.py` 通过；
+      - 新规则 19 做反例自测：在 `src/hal` 里加一个虚析构，或在 `app/` 下派生一个接口，`scan` 都报错；用虚析构编出的固件 `nm` 检查报错；
+    - 固件对照（基准：G2 的 `614466e`），差异逐项列在提交信息里，只允许以下几类：
+      - 每个外设对象 8 B 的 `.data`（DM-MC02 共 20 个），每个实现类一张虚表；
+      - 驱动与能力对象里，存外设的成员从 1 B 变为 4 B（含对齐）；
+      - 代码段的变化只在调用 hal 的函数与 port 的实现里；
+      - 没有 `operator delete`、`__cxa_pure_virtual`，`.init_array` 不变（没有新增全局构造）；
+    - 两块板台架冒烟（同 G2）：
+      - bringup 固件探测通过；
+      - 两个节点固件的链路、注入与断线复核通过，链路帧率不低于 G2（488 帧/s）。
+
+**Reason**：
+
+- 负责人的选择（2026-12-04）。
+- 好处主要在开发与复用：
+  - 测试替身对象化，每个测试独立；
+  - 驱动能接任何实现：替身、伪终端，以及以后的扩展芯片与包装层；
+  - `bus_.` 可以补全；
+  - 其他项目加一种外设实现只要派生一个类。
+  - R1 说的"同一块板不会用两种实现"只排除了运行期换实现这一种用处，上面这些不受它影响。
+- 运行开销可以忽略：
+  - 每次调用只多两次读内存；
+  - 1 kHz 控制环里，每毫秒几十次 hal 调用，在 H723 上合计远小于 1 µs。
+- 风险只有一处：虚析构或纯虚函数把堆、`std::terminate` 拉进固件。实验证实，只要不写虚析构就没有；由新规则 19 的扫描与 `nm` 检查兜住。
+- 选在 G3 之前做：G3 的新契约直接按定下来的写法写，不再返工。
+
+**Alternatives / Rejected**：
+
+- **保持 G2 的自由函数**：测试仍按编号、用全局状态，驱动只能接链接期的那一份实现。负责人改选虚接口。
+- **回到 G2 之前的句柄类**（成员函数、链接期绑定）：只换回调用写法，测试替身与可替换实现的问题都不解决。否决。
+- **模板注入**（`CanBus<Bus>`、CRTP）：零开销，但驱动与能力全部变成模板，代码搬进头文件，报错难读，新人不易上手。否决。
+- **C 风格函数表**（句柄 + ops 结构体，Zephyr 的写法）：效果与虚函数相同，但表与 `context` 要手写，类型检查弱。否决。
+- **抽象类用虚析构**：会链接进 `operator delete` 与 `malloc`（见 Context 的实验）。否决。
+- **`board.hpp` 只给接口引用，不暴露实现类**（`extern hal::can::Bus &CAN_1;`）：引用的初始值在别的文件里，不是常量表达式，组合根里每个驱动对象都会多一个全局构造，违背"全局对象常量初始化"（架构 §8.2）。否决。
+- **OS 契约也用虚接口**：见第 6 点。否决。
+
+**回退**：回退 `refactor/hal-virtual` 合入的提交，回到 G2 的写法。
 
 ---
 
