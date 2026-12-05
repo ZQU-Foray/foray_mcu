@@ -113,7 +113,19 @@ host_test(hal_os_mock
 host_test(signal
     SOURCES unit/hal_os/signal_test.cpp
     LINK platform_mock)
-# 误用检查：每个场景都应打印 mock 的报错并 abort()，按输出判定（PASS_REGULAR_EXPRESSION 不看退出状态）。
+# OS 契约的四个新头在 platform_mock 上的语义：线程、互斥、队列、定时器
+host_test(hal_os_thread
+    SOURCES unit/hal_os/thread_test.cpp
+    LINK platform_mock)
+host_test(hal_os_mutex
+    SOURCES unit/hal_os/mutex_test.cpp
+    LINK platform_mock)
+host_test(hal_os_queue
+    SOURCES unit/hal_os/queue_test.cpp
+    LINK platform_mock)
+host_test(hal_os_timer
+    SOURCES unit/hal_os/timer_test.cpp
+    LINK platform_mock)# 误用检查：每个场景都应打印 mock 的报错并 abort()，按输出判定（PASS_REGULAR_EXPRESSION 不看退出状态）。
 host_test(signal_misuse NO_TEST
     SOURCES unit/hal_os/signal_misuse_test.cpp
     LINK platform_mock)
@@ -128,6 +140,23 @@ foreach(entry IN LISTS SIGNAL_MISUSE_SCENARIOS)
     string(SUBSTRING "${entry}" ${split} -1 message)
     add_test(NAME signal_misuse_${scenario} COMMAND test_signal_misuse ${scenario})
     set_tests_properties(signal_misuse_${scenario} PROPERTIES PASS_REGULAR_EXPRESSION "platform_mock: .*${message}")
+endforeach()
+# OS 对象的误用：互斥重入、非持有者放锁、临界区内取互斥、临界区内接收队列。
+host_test(os_misuse NO_TEST
+    SOURCES unit/hal_os/os_misuse_test.cpp
+    LINK platform_mock)
+set(OS_MISUSE_SCENARIOS
+    "mutex_relock|Mutex 不能重入：同一个线程锁了两次"
+    "mutex_unlock_not_owner|Mutex::unlock\\(\\) 不是持有者在调用"
+    "mutex_in_critical|Mutex::lock\\(\\) 不能在 CriticalSection 内调用"
+    "queue_receive_in_critical|QueueCore::receive\\(\\) 不能在 CriticalSection 内调用")
+foreach(entry IN LISTS OS_MISUSE_SCENARIOS)
+    string(FIND "${entry}" "|" split)
+    string(SUBSTRING "${entry}" 0 ${split} scenario)
+    math(EXPR split "${split} + 1")
+    string(SUBSTRING "${entry}" ${split} -1 message)
+    add_test(NAME os_misuse_${scenario} COMMAND test_os_misuse ${scenario})
+    set_tests_properties(os_misuse_${scenario} PROPERTIES PASS_REGULAR_EXPRESSION "platform_mock: .*${message}")
 endforeach()
 host_test(heater_control
     SOURCES unit/control/heater_control_test.cpp

@@ -11,11 +11,6 @@
 namespace hal::os
 {
 
-/** wait() 的超时：不睡眠，只检查有没有待处理的通知。 */
-inline constexpr Microseconds NO_WAIT{0U};
-/** wait() 的超时：一直等到通知。 */
-inline constexpr Microseconds WAIT_FOREVER{0xFFFFFFFFU};
-
 /**
  * @brief 二值信号：notify() 留下一个通知，wait() 取走它；没有通知时 wait() 睡眠到通知或超时。
  *

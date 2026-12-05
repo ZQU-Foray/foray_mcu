@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-// 最小 OS 契约：单调时基。
+// 最小 OS 契约：单调时基，以及所有可能阻塞的调用的超时常量。
 // 单位固定为 1 µs，各平台一致，换算都是编译期常量。
 // 实现：固件由 platform 的 port 提供（F2），宿主测试由 platform/mock 提供。
 
@@ -18,6 +18,11 @@ using Microseconds = std::uint32_t;
 
 inline constexpr Microseconds MICROSECONDS_PER_MILLISECOND{1000U};
 inline constexpr Microseconds MICROSECONDS_PER_SECOND{1000000U};
+
+/** 超时参数：不睡眠，只检查一次条件。 */
+inline constexpr Microseconds NO_WAIT{0U};
+/** 超时参数：一直等到条件满足。 */
+inline constexpr Microseconds WAIT_FOREVER{0xFFFFFFFFU};
 
 /**
  * @brief 读取当前时刻。

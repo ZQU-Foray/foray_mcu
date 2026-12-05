@@ -47,12 +47,17 @@ framework_interface(hal
     hal/usb_cdc.hpp)
 target_link_libraries(hal INTERFACE hal_os)
 
-# hal_os：最小 OS 契约 v1——1 µs 单调时基、RAII 临界区、二值信号。
-# 线程、队列、事件组不进框架。实现：固件在 port（F2），宿主测试在 platform/mock。
+# hal_os：OS 契约——1 µs 单调时基、RAII 临界区、二值信号、线程、互斥、队列、定时器。
+# 具体类、链接期由实现提供函数体：固件在 platform/os（按 OS 一份），宿主测试在 platform/mock。
+# 线程、互斥、队列、定时器只给调度器、platform 与测试用（规则 20）。
 framework_interface(hal_os
     hal/os/clock.hpp
     hal/os/critical_section.hpp
-    hal/os/signal.hpp)
+    hal/os/mutex.hpp
+    hal/os/queue.hpp
+    hal/os/signal.hpp
+    hal/os/thread.hpp
+    hal/os/timer.hpp)
 
 # boot：生成区唯一可以调用的启动入口 boot_init / boot_init_rtos / boot_run（C 头，extern "C"，
 # 架构 v2 §3.3）。实现在组合根，只有生成区与 assembly 依赖它。

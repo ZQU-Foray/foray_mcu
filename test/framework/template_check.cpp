@@ -4,6 +4,7 @@
 //   - Cortex-M0+（framework-m0plus preset）：M0+ 没有 LDREX/STREX，原子读改写会编译成 __atomic_*、__sync_*
 //     库调用。CI 用 tool/ci/arch_check.py atomics 检查目标文件里没有这类调用（规则 13）。
 // 新增只有头文件的并发原语或 topic 相关模板时，在这里补上实例化。
+#include "hal/os/queue.hpp"
 #include "middleware/topic/topic.hpp"
 #include "utils/concurrency/latest_value.hpp"
 #include "utils/concurrency/spsc_queue.hpp"
@@ -30,3 +31,4 @@ template class concurrency::LatestValue<template_check::Message>;
 template class topic::Topic<template_check::Message>;
 template class topic::Publisher<template_check::Message>;
 template class topic::Subscriber<template_check::Message>;
+template class hal::os::Queue<template_check::Message, 4U>;
