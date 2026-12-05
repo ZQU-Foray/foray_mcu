@@ -9,8 +9,6 @@
 #include "os_port.hpp"
 #include "semphr.h"
 
-#include <new>
-
 namespace
 {
 
@@ -46,9 +44,16 @@ bool Mutex::lock(Microseconds timeout) noexcept
 void Mutex::unlock() noexcept
 {
     configASSERT(handle_ != nullptr);
+    if (handle_ == nullptr)
+    {
+        return;
+    }
     configASSERT(!freertos_os::in_interrupt());
     configASSERT(!port::os::critical_section_active());
-    configASSERT(xSemaphoreGive(static_cast<SemaphoreHandle_t>(handle_)) == pdTRUE);
+    // 放锁不能写在 configASSERT 里：没定义 configASSERT 的板上它展开为空，锁就放不掉了
+    const BaseType_t given = xSemaphoreGive(static_cast<SemaphoreHandle_t>(handle_));
+    configASSERT(given == pdTRUE);
+    static_cast<void>(given);
 }
 
 } // namespace hal::os

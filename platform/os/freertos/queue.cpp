@@ -8,8 +8,6 @@
 #include "freertos_os.hpp"
 #include "queue.h"
 
-#include <new>
-
 namespace
 {
 

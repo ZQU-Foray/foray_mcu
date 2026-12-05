@@ -10,8 +10,6 @@
 #include "os_port.hpp"
 #include "timers.h"
 
-#include <new>
-
 namespace
 {
 
