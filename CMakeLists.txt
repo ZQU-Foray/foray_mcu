@@ -73,6 +73,8 @@ elseif(CMAKE_CROSSCOMPILING)
 
     # ---- 各层 ----
     add_subdirectory(src)
+    # platform/os 在板之前：板级 CMake 要调用 add_os_freertos()
+    add_subdirectory(platform/os)
     add_subdirectory("platform/${BOARD}" "platform/${BOARD_ID}")
     add_subdirectory(app)
     add_subdirectory(config)

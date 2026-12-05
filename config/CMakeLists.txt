@@ -34,3 +34,5 @@ foreach(driver IN LISTS DRIVERS)
     target_link_libraries(${assembly} PRIVATE driver_${driver})
 endforeach()
 link_object_library(${assembly} board_${BOARD_ID})
+# OS 契约的 FreeRTOS 实现：Signal 与四个新对象都从 platform/os 来，不链接就缺符号。
+link_object_library(${assembly} os_freertos_impl_${BOARD_ID})

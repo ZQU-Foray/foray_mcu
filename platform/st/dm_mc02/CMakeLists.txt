@@ -180,7 +180,6 @@ add_library(port_${BOARD_ID} OBJECT
     port/os/clock.cpp
     port/os/critical_section.cpp
     port/os/os.hpp
-    port/os/signal.cpp
     port/port.hpp
     port/pwm.cpp
     port/spi.cpp
@@ -188,7 +187,9 @@ add_library(port_${BOARD_ID} OBJECT
     port/usb_cdc.cpp
     port/UsbCdc.h)
 enable_strict_warnings(port_${BOARD_ID})
-# board：board.hpp（外设对象、外设个数）与 peripherals.hpp（实现类），port 用它核对自己的外设表；utils_concurrency：接收队列。
+# OS 实现的板级钩子在 port/os/critical_section.cpp 里，声明在 platform/os/os_port.hpp
+target_include_directories(port_${BOARD_ID} PRIVATE "${PROJECT_SOURCE_DIR}/platform/os")
+# board：board.hpp（外设对象、外设个数）与 peripherals.hpp（实现类），port 用它核对外设表；utils_concurrency：接收队列。
 target_link_libraries(port_${BOARD_ID} PRIVATE hal hal_os utils_concurrency board_${BOARD_ID})
 link_object_library(port_${BOARD_ID}
     mx_generated_${BOARD_ID}
@@ -212,3 +213,6 @@ target_link_libraries(board_${BOARD_ID} INTERFACE hal)
 target_link_options(board_${BOARD_ID} INTERFACE "-T${linker_script}" "-T${linker_overlay}")
 set_property(TARGET board_${BOARD_ID} APPEND PROPERTY INTERFACE_LINK_DEPENDS
     "${linker_script}" "${linker_overlay}")
+
+# ---- OS 契约的 FreeRTOS 实现：用本板的 FreeRTOS 头与配置（os_freertos_<板>） ----
+add_os_freertos(${BOARD_ID})

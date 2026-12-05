@@ -116,7 +116,7 @@ APP_DEPENDENCIES = {
 # 每一层可以直接依赖的层（docs/ai/architecture.md §2.3、§3）。
 ALLOWED = {
     "firmware": {"assembly", "port"},
-    "assembly": APP | APP_DEPENDENCIES | {"profile", "os", "board", "boot"},
+    "assembly": APP | APP_DEPENDENCIES | {"profile", "os", "os_impl", "board", "boot"},
     "profile": set(),
     "boot": set(),
     # hal 的外设契约用 hal/os 的时间单位与回调约定
@@ -166,6 +166,7 @@ REQUIRED = {
         "board",
         "vendor",
         "os",
+        "os_impl",
         "app",
         "lib",
         "driver",
