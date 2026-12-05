@@ -4096,6 +4096,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
   - 取代架构 §3.2 的"线程、队列、事件组不进框架"；
   - 取代 Decision-20261031-12 第 2 条的位置与 FreeRTOS 类型（`app/common`、`UBaseType_t`、`configMINIMAL_STACK_SIZE`），任务表与运行器的写法不变；
   - 规则 10 收紧（`app/common` 删除后，`src/`、`app/`、`config/` 都不再能看到 RTOS 头）；新增规则 20。
+  - 2026-12-05 写实施指引时补充（第 1、3、4、6 点）：新增契约函数 `hal::os::begin_main_loop()` 与板级钩子 `port::os::unmask_framework_interrupts()`。原因：FreeRTOS 的 Cortex-M 移植在内核启动前进出临界区后不会恢复 BASEPRI（`uxCriticalNesting` 初值 `0xaaaaaaaa`，到 `xPortStartScheduler()` 才清零）。`MX_FREERTOS_Init()` 建默认任务之后，框架中断一直被屏蔽，到 `osKernelStart()` 才打开；裸机运行器在 `boot_init_rtos()` 里不返回，不清掉就收不到任何框架中断。
 - **影响范围**：
   - 契约：`src/hal/os` 新增 `thread.hpp`、`mutex.hpp`、`queue.hpp`、`timer.hpp`；`clock`、`critical_section`、`signal` 不变；
   - 实现：新增 `platform/os/freertos`、`platform/os/baremetal`；DM-MC02 的 `port/os/signal.cpp` 移到 `platform/os/freertos`；`platform/mock` 实现新头；
@@ -4136,7 +4137,11 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
    | `queue.hpp` | `Queue<T, N>`（T 可平凡拷贝）：`init()`、`send(item, timeout)`、`receive(item, timeout)`、`size()`。框架中断里只能 `send(item, NO_WAIT)`。元素存储是模板成员；控制部分是非模板类 `QueueCore`，函数由实现在链接期提供 | 96 B（80） |
    | `timer.hpp` | `Timer`：`init(callback, context)`、`start(period, periodic)`、`stop()`。回调在定时器上下文里执行（RTOS 是定时器任务，裸机是运行器的主循环），不得阻塞 | 64 B（44） |
 
-   另加 `hal::os::idle()`：运行器的裸机主循环在没有就绪任务时调用，裸机实现在这里推进软件定时器；FreeRTOS 实现是空函数。
+   另加两个函数，只给运行器的裸机路径用：
+   - `hal::os::begin_main_loop()`：进入主循环前调用一次。裸机实现在这里调用板级钩子 `port::os::unmask_framework_interrupts()`，打开框架中断（见第 6 点）；
+   - `hal::os::idle()`：主循环在没有就绪任务时调用。裸机实现在这里推进软件定时器。
+
+   这两个函数在 FreeRTOS 实现里都是空函数。
    - **FreeRTOS 实现**：契约优先级与 FreeRTOS 优先级一一对应，现有任务表的 20–28 不变；要求 `configMAX_PRIORITIES > 31`（本板是 56）。`PeriodicSleep` 用 `xTaskDelayUntil`，与现在的运行器同语义：错过的周期点不睡、照常前进。
    - **裸机实现**：
      - `threads_supported()` 返回 false，`Thread::start()` 返回 false；
@@ -4150,7 +4155,9 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
    - 时基、临界区、`Signal` 照旧，谁都能用。
 
 3. **实现放哪**：
-   - **和芯片相关的留在板级 port**：时基（TIM2）、临界区（BASEPRI）。另加一个只给 OS 实现用的 `critical_section_active()`（DM-MC02 上是 BASEPRI ≠ 0），声明在 `platform/os` 的私有头里，由每块板的 port 实现。
+   - **和芯片相关的留在板级 port**：时基（TIM2）、临界区（BASEPRI）。另加两个只给 OS 实现用的板级钩子，声明在 `platform/os` 的私有头里，由每块板的 port 实现：
+     - `critical_section_active()`：DM-MC02 上是 BASEPRI ≠ 0；
+     - `unmask_framework_interrupts()`：DM-MC02 上把 BASEPRI 清零。
    - **和芯片无关的按 OS 放**：
      - `platform/os/freertos/`：
        - `Signal` 从 `port/os/signal.cpp` 移来，语义不变。判断是否在中断里改用 FreeRTOS 的 `xPortIsInsideInterrupt()`；不在临界区内的断言改用上面的 `critical_section_active()`；
@@ -4178,7 +4185,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
      - 每一圈从高优先级往低找第一个就绪的任务，跑它的一轮 step，然后从头再找；
      - 周期任务按 `now_us()` 判断到期；错过的周期点照 FreeRTOS 的规则补跑，计入 `overrun_count`；
      - 按 topic 触发的任务用 `Signal::wait(NO_WAIT)` 判断，加上超时；
-     - 没有就绪的任务时调用 `hal::os::idle()`；
+     - 进入轮询前调用一次 `hal::os::begin_main_loop()`；没有就绪的任务时调用 `hal::os::idle()`；
      - 任务延迟的上限是最长一轮 step 的耗时；
      - 栈水位不采样，`stack_free_words` 留 0。
    - 组合根不用为 OS 改代码：同一份 `boot_init_rtos() { return g_runner.start(); }` 两种实现都对。`boot.h` 的注释补一句："裸机实现上 `boot_init_rtos()` 不返回"。
@@ -4194,6 +4201,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
    - `boot_init_rtos()` 在 `osKernelStart()` 之前被调用，裸机运行器在这里不返回，所以内核初始化了但不会启动。
    - 代价：USB 在默认任务里初始化，裸机下没有 USB，bringup 的 USB 检查会显示没连上。
    - 不受影响的：HAL 时基是 TIM，`HAL_Delay` 照常能用；CAN、SPI、UART、GPIO 中断和 BASEPRI 临界区都不依赖内核。
+   - 要处理的：`MX_FREERTOS_Init()` 建默认任务时，FreeRTOS 把 BASEPRI 留在了框架线（内核启动前的临界区不恢复）。所以裸机运行器进入主循环时，要经 `begin_main_loop()` 调用 DM-MC02 的 `unmask_framework_interrupts()` 把它清掉。
 
 7. **本步不做**：
    - FreeRTOS 定时器任务的优先级（2）。改它要重新生成 CubeMX，等 `Timer` 有了第一个使用者再登记；
