@@ -50,6 +50,8 @@ app_library(app_chassis
     chassis/status.hpp)
 target_link_libraries(app_chassis PUBLIC
     app_topics
+    middleware_param
+    middleware_record
     middleware_topic
     driver_motor
     lib_control

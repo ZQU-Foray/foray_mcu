@@ -98,9 +98,11 @@ void names_follow_the_rules()
     assert(!param::detail::valid_name("trailing."));
     assert(!param::detail::valid_name("Upper"));
     assert(!param::detail::valid_name("with space"));
-    // 超过 40 个字符
-    assert(!param::detail::valid_name("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
-    assert(param::detail::valid_name("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+    // 超过 48 个字符
+    assert(!param::detail::valid_name(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")); // 49 个
+    assert(param::detail::valid_name(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")); // 48 个
 }
 
 } // namespace

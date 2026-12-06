@@ -56,7 +56,7 @@ BOARDS = {
             ("gate", ANON.format("g_safety_gate") + ".report_"),
             ("runner", RUNNER),
         ],
-        "tasks": ["chassis", "referee", "power_meter", "board_link", "imu"],
+        "tasks": ["chassis", "referee", "power_meter", "board_link", "imu", "param"],
     },
 }
 EXPECTED_RATE = 500.0  # 云台 2 ms 一帧

@@ -8,6 +8,7 @@
 #include "boot/boot.h"
 #include "chassis/chassis.hpp"
 #include "chassis/status.hpp"
+#include "middleware/param/registry.hpp"
 #include "middleware/scheduler/task_runner.hpp"
 #include "driver/bmi088/bmi088.hpp"
 #include "driver/bmi088/bmi088_heater.hpp"
@@ -108,6 +109,9 @@ constexpr std::array<device::Joint *, chassis::Chassis::JOINT_COUNT> CHASSIS_JOI
     &g_wheels[0], &g_wheels[1], &g_wheels[2], &g_wheels[3], &g_steers[0], &g_steers[1], &g_steers[2], &g_steers[3]};
 actuator::SafetyGate g_safety_gate;
 
+// 参数登记表：底盘的可调参数存外部 Flash 的 NVS_PARAM，调试器改 parameters_ 再请求保存
+param::Registry g_param;
+
 void imu_step(hal::os::Microseconds now)
 {
     g_imu.step(now);
@@ -157,10 +161,15 @@ void can_transmit(hal::os::Microseconds now)
     g_can_2.transmit(now);
 }
 
+void param_step(hal::os::Microseconds now)
+{
+    g_param.step(now);
+}
+
 // 1 kHz：两条总线各收反馈 → 算一拍 → 发布状态 → 安全门 → 各发控制帧。两条总线都只归这一个任务。
 // 板间链路 1 ms 一轮、仅次于底盘：收到指令的同一轮回应答（云台等 4 ms）。
 // IMU 最高（数据就绪按 imu.event 触发，1 ms 超时让驱动初始化按时间推进），加在末尾：前四个任务的序号不变。
-constexpr std::array<scheduler::TaskSpec, 5> TASKS{{
+constexpr std::array<scheduler::TaskSpec, 6> TASKS{{
     {"chassis",
      1024U,
      27U,
@@ -172,6 +181,8 @@ constexpr std::array<scheduler::TaskSpec, 5> TASKS{{
     {"power_meter", 512U, 22U, scheduler::every_ms(2U), {power_meter_step}},
     {"board_link", 768U, 26U, scheduler::every_ms(1U), {board_link_step}},
     {"imu", 1024U, 28U, scheduler::on_topic(topics::imu::event, 1U), {imu_step}},
+    // 参数任务最低（FreeRTOS 定时器是 2）：每轮最多写一条 32 B，遇忙下一轮
+    {"param", 256U, 10U, scheduler::every_ms(10U), {param_step}},
 }};
 
 scheduler::TaskRunner<TASKS> g_runner;

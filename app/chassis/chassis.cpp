@@ -46,27 +46,24 @@ bool Chassis::init(const Config &config) noexcept
         }
         joints_[WHEEL_COUNT + index] = config.steers[index];
     }
-    if (!parameters_valid(config.parameters) || !init_pids(config.parameters) || !drive_.init(config.parameters.drive))
+    if (!parameters_valid(config.parameters) || !init_pids(config.parameters) ||
+        !drive_.init(config.parameters.tunable.drive))
     {
         return false;
     }
     wheels_ = config.wheels;
     steers_ = config.steers;
-    parameters_ = config.parameters;
+    active_ = config.parameters;
+    parameters_.init(config.parameters.tunable);
+    capture_.init(config.capture_buffer, config.capture_capacity);
     command_ = Command{};
     applied_ = Command{};
-    tuning_ = Tuning{};
-    tuning_.parameters = config.parameters;
     limit_ = Limit{};
     torque_limit_newton_meter_ = limit_.torque_limit_newton_meter;
     report_ = Report{};
     axes_ = {};
     applied_sequence_ = 0U;
     applied_mode_ = {};
-    capture_ = Capture{};
-    capture_buffer_ = config.capture_buffer;
-    capture_capacity_ = config.capture_buffer != nullptr ? config.capture_capacity : 0U;
-    capture_skip_ = 0U;
     capture_vx_ = 0.0F;
     capture_vy_ = 0.0F;
     capture_wz_ = 0.0F;
@@ -92,10 +89,10 @@ void Chassis::step(const hal::os::Microseconds now) noexcept
 
     const std::int32_t delta = static_cast<std::int32_t>(now - last_step_us_);
     const float dt =
-        (delta > 0 && delta < 10000) ? static_cast<float>(delta) * 1.0e-6F : parameters_.default_dt_seconds;
+        (delta > 0 && delta < 10000) ? static_cast<float>(delta) * 1.0e-6F : active_.tunable.default_dt_seconds;
     last_step_us_ = now;
 
-    (void)apply_tuning();
+    (void)apply_parameters();
     (void)apply_limit();
     report_.torque_limit_newton_meter = torque_limit_newton_meter_;
 
@@ -318,7 +315,7 @@ void Chassis::vehicle_step(const hal::os::Microseconds now, const float dt) noex
         bool aligned = true;
         for (const float error : vehicle_.steer_error_rad)
         {
-            aligned = aligned && std::fabs(error) <= parameters_.vehicle.align_tolerance_rad;
+            aligned = aligned && std::fabs(error) <= active_.tunable.vehicle.align_tolerance_rad;
         }
         if (aligned)
         {
@@ -336,9 +333,9 @@ void Chassis::vehicle_step(const hal::os::Microseconds now, const float dt) noex
         if (steer_reference_valid_)
         {
             const float difference = math::wrap_pi(steer_target[index] - steer_reference_[index]);
-            if (std::fabs(difference) <= parameters_.maximum_speed_rad_per_second[joint_index] * dt)
+            if (std::fabs(difference) <= active_.maximum_speed_rad_per_second[joint_index] * dt)
             {
-                feedforward = parameters_.vehicle.steer_rate_feedforward * difference / dt;
+                feedforward = active_.tunable.vehicle.steer_rate_feedforward * difference / dt;
             }
         }
         AxisReport &axis = report_.axes[joint_index];
@@ -406,7 +403,7 @@ void Chassis::vehicle_step(const hal::os::Microseconds now, const float dt) noex
 
 Chassis::DisableReason Chassis::blocked_reason(const hal::os::Microseconds now) const noexcept
 {
-    if (parameters_.vehicle.enabled == 0U)
+    if (active_.tunable.vehicle.enabled == 0U)
     {
         return DisableReason::VEHICLE_OFF;
     }
@@ -414,7 +411,7 @@ Chassis::DisableReason Chassis::blocked_reason(const hal::os::Microseconds now) 
     {
         return DisableReason::NO_COMMAND;
     }
-    if (hal::os::has_elapsed(command_received_us_, parameters_.vehicle.command_timeout_us, now))
+    if (hal::os::has_elapsed(command_received_us_, active_.tunable.vehicle.command_timeout_us, now))
     {
         return DisableReason::COMMAND_TIMEOUT;
     }
@@ -501,20 +498,6 @@ void Chassis::update_odometry() noexcept
     report_.odometry = odometry;
 }
 
-void Chassis::request_capture(const std::uint32_t count, const std::uint32_t decimation) noexcept
-{
-    // 没有存储时请求无效：免得调试器写了一个不会生效的数
-    capture_.decimation = decimation;
-    capture_.request = capture_capacity_ != 0U ? count : 0U;
-}
-
-bool Chassis::request_tuning(const Parameters &parameters) noexcept
-{
-    tuning_.parameters = parameters;
-    ++tuning_.sequence;
-    return apply_tuning();
-}
-
 bool Chassis::request_limit(const float torque_limit_newton_meter) noexcept
 {
     limit_.torque_limit_newton_meter = torque_limit_newton_meter;
@@ -524,8 +507,8 @@ bool Chassis::request_limit(const float torque_limit_newton_meter) noexcept
 
 bool Chassis::parameters_valid(const Parameters &parameters) const noexcept
 {
-    if (!std::isfinite(parameters.default_dt_seconds) || parameters.default_dt_seconds <= 0.0F ||
-        parameters.default_dt_seconds >= 1.0F)
+    if (!std::isfinite(parameters.tunable.default_dt_seconds) || parameters.tunable.default_dt_seconds <= 0.0F ||
+        parameters.tunable.default_dt_seconds >= 1.0F)
     {
         return false;
     }
@@ -535,40 +518,43 @@ bool Chassis::parameters_valid(const Parameters &parameters) const noexcept
             parameters.maximum_torque_newton_meter[index] <= 0.0F ||
             !std::isfinite(parameters.maximum_speed_rad_per_second[index]) ||
             parameters.maximum_speed_rad_per_second[index] <= 0.0F ||
-            !gains_valid(parameters.speed[index], parameters.maximum_torque_newton_meter[index]) ||
-            !gains_valid(parameters.position[index], parameters.maximum_speed_rad_per_second[index]))
+            !gains_valid(parameters.tunable.speed[index], parameters.maximum_torque_newton_meter[index]) ||
+            !gains_valid(parameters.tunable.position[index], parameters.maximum_speed_rad_per_second[index]))
         {
             return false;
         }
     }
-    if (!Drive::parameters_valid(parameters.drive))
+    if (!Drive::parameters_valid(parameters.tunable.drive))
     {
         return false;
     }
     // 轮速目标超过关节的最大转速时会被速度环削掉，四个轮不再按比例，车会走歪
     for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
     {
-        if (parameters.drive.maximum_wheel_speed_mps >
-            parameters.drive.wheel_radius_m * parameters.maximum_speed_rad_per_second[index])
+        if (parameters.tunable.drive.maximum_wheel_speed_mps >
+            parameters.tunable.drive.wheel_radius_m * parameters.maximum_speed_rad_per_second[index])
         {
             return false;
         }
     }
-    if (parameters.vehicle.enabled > 1U)
+    if (parameters.tunable.vehicle.enabled > 1U)
     {
         return false;
     }
-    if (!std::isfinite(parameters.vehicle.align_tolerance_rad) || parameters.vehicle.align_tolerance_rad <= 0.0F ||
-        parameters.vehicle.align_tolerance_rad > HALF_PI)
+    if (!std::isfinite(parameters.tunable.vehicle.align_tolerance_rad) ||
+        parameters.tunable.vehicle.align_tolerance_rad <= 0.0F ||
+        parameters.tunable.vehicle.align_tolerance_rad > HALF_PI)
     {
         return false;
     }
-    if (!std::isfinite(parameters.vehicle.steer_rate_feedforward) || parameters.vehicle.steer_rate_feedforward < 0.0F ||
-        parameters.vehicle.steer_rate_feedforward > 2.0F)
+    if (!std::isfinite(parameters.tunable.vehicle.steer_rate_feedforward) ||
+        parameters.tunable.vehicle.steer_rate_feedforward < 0.0F ||
+        parameters.tunable.vehicle.steer_rate_feedforward > 2.0F)
     {
         return false;
     }
-    if (parameters.vehicle.command_timeout_us == 0U || parameters.vehicle.command_timeout_us > 1000000U)
+    if (parameters.tunable.vehicle.command_timeout_us == 0U ||
+        parameters.tunable.vehicle.command_timeout_us > 1000000U)
     {
         return false;
     }
@@ -615,8 +601,9 @@ bool Chassis::init_pids(const Parameters &parameters) noexcept
     std::array<control::PID, JOINT_COUNT> position{};
     for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
     {
-        if (!speed[index].init(pid_config(parameters.speed[index], parameters.default_dt_seconds)) ||
-            !position[index].init(pid_config(parameters.position[index], parameters.default_dt_seconds)))
+        if (!speed[index].init(pid_config(parameters.tunable.speed[index], parameters.tunable.default_dt_seconds)) ||
+            !position[index].init(
+                pid_config(parameters.tunable.position[index], parameters.tunable.default_dt_seconds)))
         {
             return false;
         }
@@ -632,9 +619,10 @@ bool Chassis::retune_pids(const Parameters &parameters) noexcept
     std::array<control::PID, JOINT_COUNT> position = position_pid_;
     for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
     {
-        const control::PID::Config speed_config = pid_config(parameters.speed[index], parameters.default_dt_seconds);
+        const control::PID::Config speed_config =
+            pid_config(parameters.tunable.speed[index], parameters.tunable.default_dt_seconds);
         const control::PID::Config position_config =
-            pid_config(parameters.position[index], parameters.default_dt_seconds);
+            pid_config(parameters.tunable.position[index], parameters.tunable.default_dt_seconds);
         if (!speed[index].set_param(speed_config.kp, speed_config.ki, speed_config.kd) ||
             !speed[index].set_i_out_max(speed_config.integral_limit) ||
             !speed[index].set_out_max(speed_config.maxout) ||
@@ -650,22 +638,24 @@ bool Chassis::retune_pids(const Parameters &parameters) noexcept
     return true;
 }
 
-bool Chassis::apply_tuning() noexcept
+bool Chassis::apply_parameters() noexcept
 {
-    if (tuning_.sequence == tuning_.applied_sequence)
+    Tunable candidate{};
+    if (!parameters_.take(candidate))
     {
         return true;
     }
-    const std::uint32_t sequence = tuning_.sequence;
-    if (!parameters_valid(tuning_.parameters) || !retune_pids(tuning_.parameters))
+    // 关节限制（安全参数）沿用当前生效的那份，只换可调的这块；整块检查、整块生效
+    Parameters next = active_;
+    next.tunable = candidate;
+    if (!parameters_valid(next) || !retune_pids(next))
     {
-        tuning_.applied_sequence = sequence;
-        ++tuning_.rejected_count;
+        parameters_.reject(active_.tunable);
         return false;
     }
-    parameters_ = tuning_.parameters;
-    (void)drive_.retune(parameters_.drive);
-    tuning_.applied_sequence = sequence;
+    active_ = next;
+    (void)drive_.retune(active_.tunable.drive);
+    parameters_.accept();
     return true;
 }
 
@@ -699,38 +689,7 @@ void Chassis::disable_joints() noexcept
 
 void Chassis::record(const hal::os::Microseconds now) noexcept
 {
-    if (capture_buffer_ == nullptr || capture_capacity_ == 0U)
-    {
-        return;
-    }
-    // request 只读一次：开始录时自己清零，调试器再写就是下一段
-    const std::uint32_t requested = capture_.request;
-    if (requested != 0U)
-    {
-        // 开始新的一段：target 不超过容量；录到一半来了新请求就重新开始
-        const std::uint32_t capacity = capture_capacity_ < static_cast<std::size_t>(0xFFFFFFFFU)
-                                           ? static_cast<std::uint32_t>(capture_capacity_)
-                                           : 0xFFFFFFFFU;
-        const std::uint32_t decimation = capture_.decimation;
-        capture_.target = requested < capacity ? requested : capacity;
-        capture_.count = 0U;
-        capture_.every = decimation > 1U ? decimation : 1U;
-        capture_skip_ = 0U;
-        ++capture_.sequence;
-        capture_.request = 0U;
-    }
-    if (capture_.count >= capture_.target)
-    {
-        return;
-    }
-    if (capture_skip_ > 0U)
-    {
-        --capture_skip_;
-        return;
-    }
-    capture_skip_ = capture_.every - 1U;
-
-    CaptureSample &sample = capture_buffer_[capture_.count];
+    CaptureSample sample{};
     sample.time_us = now;
     sample.phase = static_cast<std::uint32_t>(report_.phase);
     sample.vx = capture_vx_;
@@ -743,15 +702,15 @@ void Chassis::record(const hal::os::Microseconds now) noexcept
         sample.velocity[index] = report_.axes[index].velocity_rad_per_second;
         sample.output[index] = report_.axes[index].output_newton_meter;
     }
-    ++capture_.count;
+    capture_.push(sample);
 }
 
 float Chassis::axis_output(const std::size_t index, const Mode mode, const float target, const float dt) noexcept
 {
     const device::JointState &state = joint_at(index)->state();
-    const float maximum_speed = parameters_.maximum_speed_rad_per_second[index];
+    const float maximum_speed = active_.maximum_speed_rad_per_second[index];
     // 每关节的力矩上限取机械/参数上限与功率钳位的较小者
-    const float maximum_torque = std::fmin(parameters_.maximum_torque_newton_meter[index], torque_limit_newton_meter_);
+    const float maximum_torque = std::fmin(active_.maximum_torque_newton_meter[index], torque_limit_newton_meter_);
     float output = 0.0F;
     switch (mode)
     {
@@ -811,9 +770,9 @@ float Chassis::steer_output(const std::size_t index,
                             const float dt) noexcept
 {
     const device::JointState &state = joint_at(index)->state();
-    const float maximum_speed = parameters_.maximum_speed_rad_per_second[index];
+    const float maximum_speed = active_.maximum_speed_rad_per_second[index];
     // 整车模式下舵不受功率钳位：6020 不在裁判系统的底盘输出口上
-    const float maximum_torque = parameters_.maximum_torque_newton_meter[index];
+    const float maximum_torque = active_.maximum_torque_newton_meter[index];
     // 角度环只看到回绕后的误差，看不到连续角
     if (!position_pid_[index].calculate_loop(0.0F, error_rad, dt))
     {

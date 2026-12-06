@@ -25,8 +25,8 @@ struct Field
     std::size_t offset;
 };
 
-/** 字段名的最大长度（不含结尾的 '\0'）。 */
-inline constexpr std::size_t MAX_FIELD_NAME{40U};
+/** 字段名的最大长度（不含结尾的 '\0'）。底盘有一个 42 字符的参数名（drive.angular_acceleration_rad_per_second2）。 */
+inline constexpr std::size_t MAX_FIELD_NAME{48U};
 
 /** 一组的字段数上限：登记表用一个字节存字段序号。 */
 inline constexpr std::size_t MAX_GROUP_FIELDS{255U};

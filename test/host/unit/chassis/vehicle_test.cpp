@@ -43,6 +43,15 @@ bool near(double actual, double expected, double tolerance)
     return std::fabs(actual - expected) <= tolerance;
 }
 
+// 改一份可调参数并让能力处理；返回是否被接受（原来 request_tuning 的用法）
+bool apply_tunable(Chassis &chassis, const Chassis::Tunable &tunable)
+{
+    const std::uint32_t rejected_before = chassis.parameters().rejected_count();
+    chassis.parameters().request(tunable);
+    chassis.step(hal::os::now_us());
+    return chassis.parameters().rejected_count() == rejected_before;
+}
+
 constexpr hal::os::Microseconds us(double seconds)
 {
     return static_cast<hal::os::Microseconds>(seconds * 1.0e6);
@@ -72,21 +81,21 @@ chassis::Chassis::Parameters parameters(std::uint32_t vehicle_enabled)
     Chassis::Parameters value{};
     for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
     {
-        value.speed[index] = {0.5F, 2.5F, 0.0F, 0.3F, 2.46F};
-        value.position[index] = {8.0F, 0.0F, 0.0F, 0.0F, 10.0F};
+        value.tunable.speed[index] = {0.5F, 2.5F, 0.0F, 0.3F, 2.46F};
+        value.tunable.position[index] = {8.0F, 0.0F, 0.0F, 0.0F, 10.0F};
         value.maximum_torque_newton_meter[index] = 3.69F;
         value.maximum_speed_rad_per_second[index] = 30.0F;
     }
     for (std::size_t index = WHEEL_COUNT; index < JOINT_COUNT; ++index)
     {
-        value.speed[index] = {0.15F, 0.5F, 0.0F, 0.3F, 2.0F};
-        value.position[index] = {15.0F, 0.0F, 0.0F, 0.0F, 20.0F};
+        value.tunable.speed[index] = {0.15F, 0.5F, 0.0F, 0.3F, 2.0F};
+        value.tunable.position[index] = {15.0F, 0.0F, 0.0F, 0.0F, 20.0F};
         value.maximum_torque_newton_meter[index] = 2.0F;
         value.maximum_speed_rad_per_second[index] = 30.0F;
     }
-    value.default_dt_seconds = 0.001F;
-    value.drive = drive_parameters();
-    value.vehicle = {vehicle_enabled, 0.1F, 1.0F, 30000U};
+    value.tunable.default_dt_seconds = 0.001F;
+    value.tunable.drive = drive_parameters();
+    value.tunable.vehicle = {vehicle_enabled, 0.1F, 1.0F, 30000U};
     return value;
 }
 
@@ -137,8 +146,8 @@ struct Rig
 
     void set_acceleration(float value)
     {
-        chassis_parameters.drive.acceleration_mps2 = value;
-        require(chassis.request_tuning(chassis_parameters), "调参该被接受");
+        chassis_parameters.tunable.drive.acceleration_mps2 = value;
+        require(apply_tunable(chassis, chassis_parameters.tunable), "调参该被接受");
     }
 
     void step()
@@ -658,8 +667,8 @@ void scenario_vehicle_off()
     require(rig.reason() == Chassis::DisableReason::VEHICLE_OFF, "原因该是 VEHICLE_OFF");
     require(no_joint_requested(rig), "不该有出力请求");
 
-    rig.chassis_parameters.vehicle.enabled = 1U;
-    require(rig.chassis.request_tuning(rig.chassis_parameters), "调参该被接受");
+    rig.chassis_parameters.tunable.vehicle.enabled = 1U;
+    require(apply_tunable(rig.chassis, rig.chassis_parameters.tunable), "调参该被接受");
     rig.run(0.4);
     require(rig.phase() == Chassis::Phase::RUN, "打开整车模式之后该跑起来");
 }
@@ -740,13 +749,13 @@ void scenario_manual()
 void scenario_capture()
 {
     Rig rig;
-    rig.chassis.request_capture(100U, 2U);
+    rig.chassis.capture().request(100U, 2U);
     rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
     while (rig.now < us(0.3) + STEP_US)
     {
-        const std::uint32_t before = rig.chassis.capture().count;
+        const std::uint32_t before = rig.chassis.capture().control().count;
         rig.step();
-        const Chassis::Capture &capture = rig.chassis.capture();
+        const record::Control &capture = rig.chassis.capture().control();
         if (capture.count > before)
         {
             const Chassis::CaptureSample &sample = rig.capture[capture.count - 1U];
@@ -759,7 +768,7 @@ void scenario_capture()
             }
         }
     }
-    const Chassis::Capture &capture = rig.chassis.capture();
+    const record::Control &capture = rig.chassis.capture().control();
     require(capture.count == 100U && capture.target == 100U && capture.every == 2U, "录制的条数与间隔不对");
     for (std::size_t index = 1U; index < capture.count; ++index)
     {
@@ -780,7 +789,7 @@ void scenario_reject()
         device::JointLink::set_available(joint, true);
     }
     Chassis::Parameters bad = parameters(1U);
-    bad.drive.wheel_radius_m = 0.0F;
+    bad.tunable.drive.wheel_radius_m = 0.0F;
     Chassis rejected;
     require(!rejected.init(Chassis::Config{{&joints[0], &joints[1], &joints[2], &joints[3]},
                                            {&joints[4], &joints[5], &joints[6], &joints[7]},
@@ -792,25 +801,30 @@ void scenario_reject()
     rig.run(0.5);
     require(rig.phase() == Chassis::Phase::RUN, "先该跑起来");
 
-    Chassis::Parameters value = rig.chassis_parameters;
+    Chassis::Tunable value = rig.chassis_parameters.tunable;
     value.drive.wheel_radius_m = 0.0F;
-    require(!rig.chassis.request_tuning(value), "轮半径 0 的调参该被拒");
-    require(rig.chassis.tuning().rejected_count == 1U, "拒绝次数该加 1");
+    require(!apply_tunable(rig.chassis, value), "轮半径 0 的调参该被拒");
+    require(rig.chassis.parameters().rejected_count() == 1U, "拒绝次数该加 1");
 
-    value = rig.chassis_parameters;
-    value.drive.maximum_wheel_speed_mps = value.drive.wheel_radius_m * 30.0F + 0.1F;
-    require(!rig.chassis.request_tuning(value), "单轮上限超过轮最大转速的调参该被拒");
-    require(rig.chassis.tuning().rejected_count == 2U, "拒绝次数该加 1");
-
-    value = rig.chassis_parameters;
+    value = rig.chassis_parameters.tunable;
     value.vehicle.align_tolerance_rad = 2.0F;
-    require(!rig.chassis.request_tuning(value), "对位容差 2.0 的调参该被拒");
-    require(rig.chassis.tuning().rejected_count == 3U, "拒绝次数该加 1");
+    require(!apply_tunable(rig.chassis, value), "对位容差 2.0 的调参该被拒");
+    require(rig.chassis.parameters().rejected_count() == 2U, "拒绝次数该加 1");
 
-    value = rig.chassis_parameters;
+    value = rig.chassis_parameters.tunable;
     value.vehicle.enabled = 2U;
-    require(!rig.chassis.request_tuning(value), "enabled = 2 的调参该被拒");
-    require(rig.chassis.tuning().rejected_count == 4U, "拒绝次数该加 1");
+    require(!apply_tunable(rig.chassis, value), "enabled = 2 的调参该被拒");
+    require(rig.chassis.parameters().rejected_count() == 3U, "拒绝次数该加 1");
+
+    // 单轮上限超过轮最大转速：这条限制不在线开（关节的最大转速是安全参数），init 时就挡住
+    Chassis::Parameters mismatched = parameters(1U);
+    mismatched.tunable.drive.maximum_wheel_speed_mps =
+        mismatched.tunable.drive.wheel_radius_m * mismatched.maximum_speed_rad_per_second[0] + 0.1F;
+    Chassis rejected_limits;
+    require(!rejected_limits.init(Chassis::Config{{&joints[0], &joints[1], &joints[2], &joints[3]},
+                                                  {&joints[4], &joints[5], &joints[6], &joints[7]},
+                                                  mismatched}),
+            "单轮上限超过轮最大转速时 init 该失败");
 
     // 旧参数照用，车照常跑
     rig.run(0.5);

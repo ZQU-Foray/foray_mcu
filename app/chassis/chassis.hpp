@@ -6,6 +6,9 @@
 #include "hal/os/clock.hpp"
 #include "lib/control/pid.hpp"
 #include "lib/kinematics/kinematics.hpp"
+#include "middleware/param/field.hpp"
+#include "middleware/param/group.hpp"
+#include "middleware/record/recorder.hpp"
 #include "middleware/topic/topic.hpp"
 #include "topics/command.hpp"
 
@@ -34,7 +37,8 @@ namespace chassis
  * - TORQUE：目标力矩（N·m）直通，按最大力矩钳位；
  * - SPEED：转速环（rad/s → N·m），目标按最大转速钳位；
  * - POSITION：角度环（rad → rad/s）串转速环，角度目标不钳位；
- * - 调试接口：在线调参块 `Tuning`，改完把 `sequence` 加 1，下一拍统一检查、统一生效。
+ * - 调试接口：可调的 `Tunable` 是一个参数组（调试器改 `parameters_.pending_.…` 再把 `sequence_` 加 1，
+ *   下一拍统一检查、统一生效）；录制是 `record::Recorder<CaptureSample>`。
  *
  * 失败与降级：未使能、反馈无效/离线、关节不可用、PID 拒绝计算、下发失败时该关节输出 0 并复位它的 PID，
  * 原因写在 report_ 的 status 里。非有限的目标或非法模式整条指令被拒，立即回不使能。
@@ -76,17 +80,6 @@ class Chassis final
         std::array<float, JOINT_COUNT> output; // 这一拍下发的力矩
     };
     static_assert(sizeof(CaptureSample) == 148U, "录制的一条必须是 37 个 32 位量");
-
-    /** 录制的状态：调试器先写 decimation，再把 request 写成要录的条数。 */
-    struct Capture
-    {
-        volatile std::uint32_t request{0U};    // 调试器写；开始录时清零
-        volatile std::uint32_t decimation{0U}; // 每几拍录一条；0 按 1
-        std::uint32_t count{0U};               // 这一次已录的条数
-        std::uint32_t target{0U};              // 这一次要录的条数（不超过容量）
-        std::uint32_t every{0U};               // 这一次实际的间隔（开始时锁存）
-        std::uint32_t sequence{0U};            // 每开始一次加 1
-    };
 
     /** 这个关节为什么在输出 0（或为什么在开环）。 */
     enum class AxisStatus : std::uint32_t
@@ -136,16 +129,225 @@ class Chassis final
         hal::os::Microseconds command_timeout_us; // 这么久收不到 command.chassis 就停
     };
 
-    /** 底盘参数；全部 32 位量，EmberProbe 可在线改。每个关节一组：轮与舵的电机、传动和负载不同。 */
-    struct Parameters
+    /** 可在线调的部分（全部 32 位）：两组增益、默认 dt、整车换算参数、整车模式参数。 */
+    struct Tunable
     {
         std::array<Gains, JOINT_COUNT> speed;    // rad/s → N·m
         std::array<Gains, JOINT_COUNT> position; // rad → rad/s
-        std::array<float, JOINT_COUNT> maximum_torque_newton_meter;
-        std::array<float, JOINT_COUNT> maximum_speed_rad_per_second;
         float default_dt_seconds;
         Drive::Parameters drive;
         VehicleParameters vehicle;
+    };
+
+    /** 可调字段表 103 项：8 个轮 + 8 个舵各 5 个增益、默认 dt、整车换算 18 项、整车模式 4 项。 */
+    static constexpr std::array<param::Field, 103> TUNABLE_FIELDS{{
+        {"speed[0].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 0U) + offsetof(Gains, kp)},
+        {"speed[0].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 0U) + offsetof(Gains, ki)},
+        {"speed[0].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 0U) + offsetof(Gains, kd)},
+        {"speed[0].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 0U) + offsetof(Gains, integral_limit)},
+        {"speed[0].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 0U) + offsetof(Gains, output_limit)},
+        {"speed[1].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 1U) + offsetof(Gains, kp)},
+        {"speed[1].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 1U) + offsetof(Gains, ki)},
+        {"speed[1].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 1U) + offsetof(Gains, kd)},
+        {"speed[1].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 1U) + offsetof(Gains, integral_limit)},
+        {"speed[1].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 1U) + offsetof(Gains, output_limit)},
+        {"speed[2].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 2U) + offsetof(Gains, kp)},
+        {"speed[2].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 2U) + offsetof(Gains, ki)},
+        {"speed[2].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 2U) + offsetof(Gains, kd)},
+        {"speed[2].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 2U) + offsetof(Gains, integral_limit)},
+        {"speed[2].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 2U) + offsetof(Gains, output_limit)},
+        {"speed[3].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 3U) + offsetof(Gains, kp)},
+        {"speed[3].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 3U) + offsetof(Gains, ki)},
+        {"speed[3].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 3U) + offsetof(Gains, kd)},
+        {"speed[3].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 3U) + offsetof(Gains, integral_limit)},
+        {"speed[3].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 3U) + offsetof(Gains, output_limit)},
+        {"speed[4].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 4U) + offsetof(Gains, kp)},
+        {"speed[4].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 4U) + offsetof(Gains, ki)},
+        {"speed[4].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 4U) + offsetof(Gains, kd)},
+        {"speed[4].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 4U) + offsetof(Gains, integral_limit)},
+        {"speed[4].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 4U) + offsetof(Gains, output_limit)},
+        {"speed[5].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 5U) + offsetof(Gains, kp)},
+        {"speed[5].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 5U) + offsetof(Gains, ki)},
+        {"speed[5].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 5U) + offsetof(Gains, kd)},
+        {"speed[5].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 5U) + offsetof(Gains, integral_limit)},
+        {"speed[5].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 5U) + offsetof(Gains, output_limit)},
+        {"speed[6].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 6U) + offsetof(Gains, kp)},
+        {"speed[6].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 6U) + offsetof(Gains, ki)},
+        {"speed[6].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 6U) + offsetof(Gains, kd)},
+        {"speed[6].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 6U) + offsetof(Gains, integral_limit)},
+        {"speed[6].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 6U) + offsetof(Gains, output_limit)},
+        {"speed[7].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 7U) + offsetof(Gains, kp)},
+        {"speed[7].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 7U) + offsetof(Gains, ki)},
+        {"speed[7].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 7U) + offsetof(Gains, kd)},
+        {"speed[7].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 7U) + offsetof(Gains, integral_limit)},
+        {"speed[7].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), 7U) + offsetof(Gains, output_limit)},
+        {"position[0].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 0U) + offsetof(Gains, kp)},
+        {"position[0].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 0U) + offsetof(Gains, ki)},
+        {"position[0].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 0U) + offsetof(Gains, kd)},
+        {"position[0].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 0U) + offsetof(Gains, integral_limit)},
+        {"position[0].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 0U) + offsetof(Gains, output_limit)},
+        {"position[1].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 1U) + offsetof(Gains, kp)},
+        {"position[1].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 1U) + offsetof(Gains, ki)},
+        {"position[1].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 1U) + offsetof(Gains, kd)},
+        {"position[1].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 1U) + offsetof(Gains, integral_limit)},
+        {"position[1].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 1U) + offsetof(Gains, output_limit)},
+        {"position[2].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 2U) + offsetof(Gains, kp)},
+        {"position[2].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 2U) + offsetof(Gains, ki)},
+        {"position[2].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 2U) + offsetof(Gains, kd)},
+        {"position[2].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 2U) + offsetof(Gains, integral_limit)},
+        {"position[2].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 2U) + offsetof(Gains, output_limit)},
+        {"position[3].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 3U) + offsetof(Gains, kp)},
+        {"position[3].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 3U) + offsetof(Gains, ki)},
+        {"position[3].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 3U) + offsetof(Gains, kd)},
+        {"position[3].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 3U) + offsetof(Gains, integral_limit)},
+        {"position[3].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 3U) + offsetof(Gains, output_limit)},
+        {"position[4].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 4U) + offsetof(Gains, kp)},
+        {"position[4].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 4U) + offsetof(Gains, ki)},
+        {"position[4].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 4U) + offsetof(Gains, kd)},
+        {"position[4].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 4U) + offsetof(Gains, integral_limit)},
+        {"position[4].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 4U) + offsetof(Gains, output_limit)},
+        {"position[5].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 5U) + offsetof(Gains, kp)},
+        {"position[5].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 5U) + offsetof(Gains, ki)},
+        {"position[5].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 5U) + offsetof(Gains, kd)},
+        {"position[5].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 5U) + offsetof(Gains, integral_limit)},
+        {"position[5].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 5U) + offsetof(Gains, output_limit)},
+        {"position[6].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 6U) + offsetof(Gains, kp)},
+        {"position[6].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 6U) + offsetof(Gains, ki)},
+        {"position[6].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 6U) + offsetof(Gains, kd)},
+        {"position[6].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 6U) + offsetof(Gains, integral_limit)},
+        {"position[6].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 6U) + offsetof(Gains, output_limit)},
+        {"position[7].kp", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 7U) + offsetof(Gains, kp)},
+        {"position[7].ki", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 7U) + offsetof(Gains, ki)},
+        {"position[7].kd", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 7U) + offsetof(Gains, kd)},
+        {"position[7].integral_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 7U) + offsetof(Gains, integral_limit)},
+        {"position[7].output_limit", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, position), sizeof(Gains), 7U) + offsetof(Gains, output_limit)},
+        {"default_dt_seconds", param::FieldType::FLOAT, offsetof(Tunable, default_dt_seconds)},
+        {"drive.modules[0].x", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, drive.modules), sizeof(kinematics::ModulePosition), 0U) +
+             offsetof(kinematics::ModulePosition, x)},
+        {"drive.modules[0].y", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, drive.modules), sizeof(kinematics::ModulePosition), 0U) +
+             offsetof(kinematics::ModulePosition, y)},
+        {"drive.modules[1].x", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, drive.modules), sizeof(kinematics::ModulePosition), 1U) +
+             offsetof(kinematics::ModulePosition, x)},
+        {"drive.modules[1].y", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, drive.modules), sizeof(kinematics::ModulePosition), 1U) +
+             offsetof(kinematics::ModulePosition, y)},
+        {"drive.modules[2].x", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, drive.modules), sizeof(kinematics::ModulePosition), 2U) +
+             offsetof(kinematics::ModulePosition, x)},
+        {"drive.modules[2].y", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, drive.modules), sizeof(kinematics::ModulePosition), 2U) +
+             offsetof(kinematics::ModulePosition, y)},
+        {"drive.modules[3].x", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, drive.modules), sizeof(kinematics::ModulePosition), 3U) +
+             offsetof(kinematics::ModulePosition, x)},
+        {"drive.modules[3].y", param::FieldType::FLOAT,
+         param::element_offset(offsetof(Tunable, drive.modules), sizeof(kinematics::ModulePosition), 3U) +
+             offsetof(kinematics::ModulePosition, y)},
+        {"drive.wheel_radius_m", param::FieldType::FLOAT, offsetof(Tunable, drive.wheel_radius_m)},
+        {"drive.maximum_wheel_speed_mps", param::FieldType::FLOAT, offsetof(Tunable, drive.maximum_wheel_speed_mps)},
+        {"drive.standstill_speed_mps", param::FieldType::FLOAT, offsetof(Tunable, drive.standstill_speed_mps)},
+        {"drive.maximum_speed_mps", param::FieldType::FLOAT, offsetof(Tunable, drive.maximum_speed_mps)},
+        {"drive.maximum_rate_rad_per_second", param::FieldType::FLOAT, offsetof(Tunable, drive.maximum_rate_rad_per_second)},
+        {"drive.acceleration_mps2", param::FieldType::FLOAT, offsetof(Tunable, drive.acceleration_mps2)},
+        {"drive.angular_acceleration_rad_per_second2", param::FieldType::FLOAT, offsetof(Tunable, drive.angular_acceleration_rad_per_second2)},
+        {"drive.follow_kp", param::FieldType::FLOAT, offsetof(Tunable, drive.follow_kp)},
+        {"drive.follow_kd", param::FieldType::FLOAT, offsetof(Tunable, drive.follow_kd)},
+        {"drive.extrapolation_limit_us", param::FieldType::UINT32, offsetof(Tunable, drive.extrapolation_limit_us)},
+        {"vehicle.enabled", param::FieldType::UINT32, offsetof(Tunable, vehicle.enabled)},
+        {"vehicle.align_tolerance_rad", param::FieldType::FLOAT, offsetof(Tunable, vehicle.align_tolerance_rad)},
+        {"vehicle.steer_rate_feedforward", param::FieldType::FLOAT, offsetof(Tunable, vehicle.steer_rate_feedforward)},
+        {"vehicle.command_timeout_us", param::FieldType::UINT32, offsetof(Tunable, vehicle.command_timeout_us)},
+    }};
+
+    /** 底盘参数：可调的 `Tunable` 与不在线开的关节限制（安全参数只从 params.hpp 来）。 */
+    struct Parameters
+    {
+        Tunable tunable;
+        std::array<float, JOINT_COUNT> maximum_torque_newton_meter;
+        std::array<float, JOINT_COUNT> maximum_speed_rad_per_second;
     };
 
     /** 调试器写：改完字段把 sequence 加 1。 */
@@ -155,15 +357,6 @@ class Chassis final
         std::uint32_t enable{0U}; // 0/1
         std::array<std::uint32_t, JOINT_COUNT> mode{};
         std::array<float, JOINT_COUNT> target{}; // N·m / rad/s / rad
-    };
-
-    /** 调试器写：换参数，sequence 加 1；无效时 rejected_count 加 1，旧参数继续用。 */
-    struct Tuning
-    {
-        std::uint32_t sequence{0U};
-        std::uint32_t applied_sequence{0U};
-        std::uint32_t rejected_count{0U};
-        Parameters parameters{};
     };
 
     /**
@@ -241,16 +434,17 @@ class Chassis final
     /** 测试用：直接给一份指令（调试器走 command_ + sequence）。 */
     void request_command(const Command &command) noexcept;
 
-    /** 测试用：直接换参数（调试器走 tuning_ + sequence）。 */
-    [[nodiscard]] bool request_tuning(const Parameters &parameters) noexcept;
-
     /** 测试/功率模块用：设置每关节的力矩上限（调试器走 limit_ + sequence）。 */
     [[nodiscard]] bool request_limit(float torque_limit_newton_meter) noexcept;
 
-    /** 请求录 count 条、每 decimation 拍一条（给测试用；板上是调试器直接写 capture()）。没有存储时无效。 */
-    void request_capture(std::uint32_t count, std::uint32_t decimation) noexcept;
+    /** 可调参数组：组合根登记用，测试也经它改参数。 */
+    [[nodiscard]] param::Group<Tunable> &parameters() noexcept
+    {
+        return parameters_;
+    }
 
-    [[nodiscard]] const Capture &capture() const noexcept
+    /** 录制缓冲：组合根给缓冲，调试器读控制块。 */
+    [[nodiscard]] record::Recorder<CaptureSample> &capture() noexcept
     {
         return capture_;
     }
@@ -270,11 +464,6 @@ class Chassis final
         return command_;
     }
 
-    [[nodiscard]] const Tuning &tuning() const noexcept
-    {
-        return tuning_;
-    }
-
   private:
     struct AxisState
     {
@@ -288,7 +477,7 @@ class Chassis final
     [[nodiscard]] control::PID::Config pid_config(const Gains &gains, float default_dt) const noexcept;
     [[nodiscard]] bool init_pids(const Parameters &parameters) noexcept;
     [[nodiscard]] bool retune_pids(const Parameters &parameters) noexcept;
-    [[nodiscard]] bool apply_tuning() noexcept;
+    [[nodiscard]] bool apply_parameters() noexcept;
     [[nodiscard]] bool apply_limit() noexcept;
     void disable_joints() noexcept;
     void record(hal::os::Microseconds now) noexcept;
@@ -303,10 +492,11 @@ class Chassis final
     std::array<device::Joint *, WHEEL_COUNT> wheels_{};
     std::array<device::Joint *, STEER_COUNT> steers_{};
     std::array<device::Joint *, JOINT_COUNT> joints_{};
-    Parameters parameters_{};
+    Parameters active_{}; // 当前生效的整份参数（Tunable 之外的两组限制由 params.hpp 给）
+    param::Group<Tunable> parameters_{TUNABLE_FIELDS};
+    record::Recorder<CaptureSample> capture_{};
     Command command_{};
     Command applied_{};
-    Tuning tuning_{};
     Limit limit_{};
     Report report_{};
     float torque_limit_newton_meter_{1.0e6F};
@@ -315,10 +505,6 @@ class Chassis final
     std::array<AxisState, JOINT_COUNT> axes_{};
     std::array<std::uint32_t, JOINT_COUNT> applied_mode_{};
     std::uint32_t applied_sequence_{0U};
-    Capture capture_{};
-    CaptureSample *capture_buffer_{nullptr};
-    std::size_t capture_capacity_{0U};
-    std::uint32_t capture_skip_{0U}; // 还要空过几拍才录下一条
     // 整车模式
     topic::Subscriber<topics::command::Chassis> command_sub_{topics::command::chassis};
     topics::command::Chassis command_message_{};
@@ -336,6 +522,9 @@ class Chassis final
     bool initialized_{false};
     hal::os::Microseconds last_step_us_{0U};
 };
+
+// 字段表要覆盖 Tunable 的每个字段：漏一项、两项同偏移、偏移不对齐、名字重复都在编译期报出来
+static_assert(param::check_fields<Chassis::Tunable>(Chassis::TUNABLE_FIELDS), "底盘的字段表要覆盖 Tunable 的每个字段");
 
 } // namespace chassis
 

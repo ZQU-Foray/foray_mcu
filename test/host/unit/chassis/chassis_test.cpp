@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 
 namespace
@@ -56,32 +57,42 @@ Chassis::Parameters parameters()
     Chassis::Parameters value{};
     for (std::size_t index = 0U; index < Chassis::WHEEL_COUNT; ++index)
     {
-        value.speed[index] = {0.5F, 0.0F, 0.0F, 0.0F, 2.46F}; // 纯 P，判符号与量级
-        value.position[index] = {8.0F, 0.0F, 0.0F, 0.0F, 10.0F};
+        value.tunable.speed[index] = {0.5F, 0.0F, 0.0F, 0.0F, 2.46F}; // 纯 P，判符号与量级
+        value.tunable.position[index] = {8.0F, 0.0F, 0.0F, 0.0F, 10.0F};
         value.maximum_torque_newton_meter[index] = 3.69F;
     }
     for (std::size_t index = Chassis::WHEEL_COUNT; index < JOINT_COUNT; ++index)
     {
-        value.speed[index] = {0.03F, 0.0F, 0.0F, 0.0F, 1.0F};
-        value.position[index] = {8.0F, 0.0F, 0.0F, 0.0F, 5.0F};
+        value.tunable.speed[index] = {0.03F, 0.0F, 0.0F, 0.0F, 1.0F};
+        value.tunable.position[index] = {8.0F, 0.0F, 0.0F, 0.0F, 5.0F};
         value.maximum_torque_newton_meter[index] = 2.0F;
     }
     for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
     {
         value.maximum_speed_rad_per_second[index] = 30.0F;
     }
-    value.default_dt_seconds = 0.001F;
-    value.drive = drive_parameters();
-    value.vehicle = {0U, 0.1F, 1.0F, 30000U};
+    value.tunable.default_dt_seconds = 0.001F;
+    value.tunable.drive = drive_parameters();
+    value.tunable.vehicle = {0U, 0.1F, 1.0F, 30000U};
     return value;
 }
 
-Chassis::Parameters parameters_with_integral()
+// 能力里参数组请求的那一份（原来是 Tuning 块）
+Chassis::Tunable tunable_of(Chassis &chassis)
 {
-    Chassis::Parameters value = parameters();
-    value.speed[0].ki = 2.5F;
-    value.speed[0].integral_limit = 0.3F;
+    const param::GroupView view = chassis.parameters().view();
+    Chassis::Tunable value{};
+    std::memcpy(&value, view.pending, sizeof(value));
     return value;
+}
+
+// 改一份可调参数并让能力处理；返回是否被接受（原来 request_tuning 的用法）
+bool apply_tunable(Chassis &chassis, const Chassis::Tunable &tunable)
+{
+    const std::uint32_t rejected_before = chassis.parameters().rejected_count();
+    chassis.parameters().request(tunable);
+    chassis.step(hal::os::now_us());
+    return chassis.parameters().rejected_count() == rejected_before;
 }
 
 bool near(float actual, float expected, float tolerance = 1.0e-5F)
@@ -434,16 +445,16 @@ void test_tuning()
     Rig rig;
     assert(rig.start());
 
-    Chassis::Parameters value = parameters();
+    Chassis::Tunable value = tunable_of(rig.chassis);
     value.speed[0].kp = 0.25F;
-    assert(rig.chassis.request_tuning(value));
-    assert(rig.chassis.tuning().applied_sequence == rig.chassis.tuning().sequence);
-    assert(rig.chassis.tuning().rejected_count == 0U);
+    assert(apply_tunable(rig.chassis, value));
+    assert(rig.chassis.parameters().applied_sequence() == rig.chassis.parameters().sequence());
+    assert(rig.chassis.parameters().rejected_count() == 0U);
 
     value.speed[4].kp = -1.0F;
-    assert(!rig.chassis.request_tuning(value));
-    assert(rig.chassis.tuning().applied_sequence == rig.chassis.tuning().sequence);
-    assert(rig.chassis.tuning().rejected_count == 1U);
+    assert(!apply_tunable(rig.chassis, value));
+    assert(rig.chassis.parameters().applied_sequence() == rig.chassis.parameters().sequence());
+    assert(rig.chassis.parameters().rejected_count() == 1U);
 }
 
 void test_per_joint_gains()
@@ -515,7 +526,10 @@ void test_antiwindup()
     rig.feedback_all();
     rig.cycle();
 
-    assert(rig.chassis.request_tuning(parameters_with_integral()));
+    Chassis::Tunable tuned = tunable_of(rig.chassis);
+    tuned.speed[0].ki = 2.5F;
+    tuned.speed[0].integral_limit = 0.3F;
+    assert(apply_tunable(rig.chassis, tuned));
     assert(rig.chassis.request_limit(0.05F));
 
     std::array<std::uint32_t, JOINT_COUNT> modes{};
@@ -556,7 +570,7 @@ void test_capture()
     rig.command(1U, modes, targets);
 
     // 请求的那一拍就录第一条，每 2 拍一条
-    rig.chassis.request_capture(10U, 2U);
+    rig.chassis.capture().request(10U, 2U);
     rig.cycle();
     const float first_output = rig.chassis.report().axes[0].output_newton_meter;
     for (int cycle = 0; cycle < 24; ++cycle)
@@ -564,7 +578,7 @@ void test_capture()
         rig.cycle();
     }
 
-    const Chassis::Capture &capture = rig.chassis.capture();
+    const record::Control &capture = rig.chassis.capture().control();
     assert(capture.count == 10U && capture.target == 10U && capture.every == 2U && capture.sequence == 1U);
     for (std::size_t index = 0U; index < capture.count; ++index)
     {
@@ -578,7 +592,7 @@ void test_capture()
     assert(near(rig.capture_buffer[0].output[0], first_output));
 
     // 容量钳位、decimation 0 按 1
-    rig.chassis.request_capture(100U, 0U);
+    rig.chassis.capture().request(100U, 0U);
     rig.cycle();
     assert(capture.target == 16U && capture.every == 1U && capture.count == 1U && capture.sequence == 2U);
 
@@ -588,7 +602,7 @@ void test_capture()
         rig.cycle();
     }
     assert(capture.count == 6U);
-    rig.chassis.request_capture(4U, 1U);
+    rig.chassis.capture().request(4U, 1U);
     rig.cycle();
     assert(capture.sequence == 3U && capture.count == 1U && capture.target == 4U);
 
@@ -597,8 +611,8 @@ void test_capture()
     assert(bare.init(Chassis::Config{{&rig.joints[0], &rig.joints[1], &rig.joints[2], &rig.joints[3]},
                                      {&rig.joints[4], &rig.joints[5], &rig.joints[6], &rig.joints[7]},
                                      parameters()}));
-    bare.request_capture(10U, 1U);
-    assert(bare.capture().sequence == 0U && bare.capture().request == 0U);
+    bare.capture().request(10U, 1U);
+    assert(bare.capture().control().sequence == 0U && bare.capture().control().request == 0U);
 }
 
 void test_disable()

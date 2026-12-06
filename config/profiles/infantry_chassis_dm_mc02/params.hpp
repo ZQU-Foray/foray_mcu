@@ -103,41 +103,41 @@ inline constexpr chassis::Chassis::Parameters CHASSIS = []
 
     for (std::size_t wheel = 0U; wheel < Chassis::WHEEL_COUNT; ++wheel)
     {
-        p.speed[wheel] = wheel_speed;
-        p.position[wheel] = wheel_position;
+        p.tunable.speed[wheel] = wheel_speed;
+        p.tunable.position[wheel] = wheel_position;
         p.maximum_torque_newton_meter[wheel] = 3.69F;
         p.maximum_speed_rad_per_second[wheel] = 30.0F;
     }
     for (std::size_t steer = Chassis::WHEEL_COUNT; steer < Chassis::JOINT_COUNT; ++steer)
     {
-        p.speed[steer] = steer_speed;
-        p.position[steer] = steer_position;
+        p.tunable.speed[steer] = steer_speed;
+        p.tunable.position[steer] = steer_position;
         p.maximum_torque_newton_meter[steer] = 2.0F;
         p.maximum_speed_rad_per_second[steer] = 30.0F;
     }
-    p.default_dt_seconds = 0.001F;
+    p.tunable.default_dt_seconds = 0.001F;
 
     // 整车：模块坐标、轮半径是占位，S1 实测后改；速度、加速度先按落地低速给，S2 上板逐步放开。
-    p.drive.modules[0] = {0.20F, 0.20F};   // 左上：x、y（m，车体系）
-    p.drive.modules[1] = {-0.20F, 0.20F};  // 左下
-    p.drive.modules[2] = {-0.20F, -0.20F}; // 右下
-    p.drive.modules[3] = {0.20F, -0.20F};  // 右上
-    p.drive.wheel_radius_m = 0.060F;
-    p.drive.maximum_wheel_speed_mps = 1.50F; // ≤ 0.06 × 30 = 1.8
-    p.drive.standstill_speed_mps = 0.02F;
-    p.drive.maximum_speed_mps = 0.50F; // 落地低速
-    p.drive.maximum_rate_rad_per_second = 2.0F;
-    p.drive.acceleration_mps2 = 1.0F;
-    p.drive.angular_acceleration_rad_per_second2 = 4.0F;
-    p.drive.follow_kp = 4.0F;
-    p.drive.follow_kd = 0.2F;
-    p.drive.extrapolation_limit_us = 10000U;
+    p.tunable.drive.modules[0] = {0.20F, 0.20F};   // 左上：x、y（m，车体系）
+    p.tunable.drive.modules[1] = {-0.20F, 0.20F};  // 左下
+    p.tunable.drive.modules[2] = {-0.20F, -0.20F}; // 右下
+    p.tunable.drive.modules[3] = {0.20F, -0.20F};  // 右上
+    p.tunable.drive.wheel_radius_m = 0.060F;
+    p.tunable.drive.maximum_wheel_speed_mps = 1.50F; // ≤ 0.06 × 30 = 1.8
+    p.tunable.drive.standstill_speed_mps = 0.02F;
+    p.tunable.drive.maximum_speed_mps = 0.50F; // 落地低速
+    p.tunable.drive.maximum_rate_rad_per_second = 2.0F;
+    p.tunable.drive.acceleration_mps2 = 1.0F;
+    p.tunable.drive.angular_acceleration_rad_per_second2 = 4.0F;
+    p.tunable.drive.follow_kp = 4.0F;
+    p.tunable.drive.follow_kd = 0.2F;
+    p.tunable.drive.extrapolation_limit_us = 10000U;
 
     // 整车模式关着（enabled = 0）：S1 标定完之前只用手动模式
-    p.vehicle.enabled = 0U;
-    p.vehicle.align_tolerance_rad = 0.10F;
-    p.vehicle.steer_rate_feedforward = 1.0F;
-    p.vehicle.command_timeout_us = 30000U;
+    p.tunable.vehicle.enabled = 0U;
+    p.tunable.vehicle.align_tolerance_rad = 0.10F;
+    p.tunable.vehicle.steer_rate_feedforward = 1.0F;
+    p.tunable.vehicle.command_timeout_us = 30000U;
     return p;
 }();
 
