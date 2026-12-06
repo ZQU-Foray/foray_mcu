@@ -152,6 +152,9 @@ class Registry final
     std::uint32_t reset_seen_{0U};
 };
 
+// 保存时要记下每个组当时的 sequence：登记表里的组数不能超过快照存的后备数组
+static_assert(Registry::MAX_GROUPS <= Store::MAX_SOURCE_GROUPS, "登记表的组数超过 Store 能记的组数");
+
 } // namespace param
 
 #endif // MIDDLEWARE_PARAM_REGISTRY_HPP
