@@ -201,10 +201,10 @@ app_library(app_gimbal
     gimbal/gimbal.hpp)
 target_link_libraries(app_gimbal PUBLIC
     app_topics
+    middleware_param
+    middleware_record
     middleware_topic
     driver_motor
     hal_os
     utils_math
     lib_control)
-
-# ---- 新能力加在这一行之前（tool/scaffold/new_capability.py 按它定位） ----

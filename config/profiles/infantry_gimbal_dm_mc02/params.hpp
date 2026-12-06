@@ -118,12 +118,12 @@ inline constexpr gimbal::Gimbal::Parameters GIMBAL = []
 
     // yaw：小 yaw 没有滑环，按有限位处理，偏移 = IMU 的 yaw − 小 yaw 关节角。
     // 2026-11-06 实测两端在 +1.574（左）与 −1.573（右），每边往里收 0.07 rad
-    p.yaw.controller.angle.kp = 8.0F;
-    p.yaw.controller.angle.output_limit = 3.0F; // 角速度上限 rad/s
-    p.yaw.controller.rate.kp = 0.6F;
-    p.yaw.controller.rate.ki = 3.0F;
-    p.yaw.controller.rate.integral_limit = 0.3F;
-    p.yaw.controller.rate.output_limit = 1.0F;
+    p.tunable.yaw.angle.kp = 8.0F;
+    p.tunable.yaw.angle.output_limit = 3.0F; // 角速度上限 rad/s
+    p.tunable.yaw.rate.kp = 0.6F;
+    p.tunable.yaw.rate.ki = 3.0F;
+    p.tunable.yaw.rate.integral_limit = 0.3F;
+    p.tunable.yaw.rate.output_limit = 1.0F;
     p.yaw.limited = true;
     p.yaw.minimum_rad = -1.50F;
     p.yaw.maximum_rad = 1.50F;
@@ -131,18 +131,18 @@ inline constexpr gimbal::Gimbal::Parameters GIMBAL = []
 
     // pitch：机械限位按关节角给（水平为 0、低头为正）。
     // 2026-11-06 实测挡块在 −0.581（抬头）与 +0.378（低头），每边往里收 0.06 rad
-    p.pitch.controller.angle.kp = 20.0F;
-    p.pitch.controller.angle.output_limit = 6.0F;
-    p.pitch.controller.rate.kp = 0.5F;
-    p.pitch.controller.rate.ki = 2.5F;
-    p.pitch.controller.rate.integral_limit = 0.3F;
-    p.pitch.controller.rate.output_limit = 1.0F;
+    p.tunable.pitch.angle.kp = 20.0F;
+    p.tunable.pitch.angle.output_limit = 6.0F;
+    p.tunable.pitch.rate.kp = 0.5F;
+    p.tunable.pitch.rate.ki = 2.5F;
+    p.tunable.pitch.rate.integral_limit = 0.3F;
+    p.tunable.pitch.rate.output_limit = 1.0F;
     p.pitch.limited = true;
     p.pitch.minimum_rad = -0.52F;
     p.pitch.maximum_rad = 0.32F;
     p.pitch.maximum_target_rate = 6.0F;
 
-    p.pitch_gravity_newton_meter = -0.046F; // 低头方向为正，枪管一侧偏重时是负数；辨识值
+    p.tunable.pitch_gravity_newton_meter = -0.046F; // 低头方向为正，枪管一侧偏重时是负数；辨识值
     p.torque_limit_newton_meter = 1.0F;
     p.attitude_timeout_us = 10000U; // 10 ms 没有新姿态就停
     p.enable_timeout_us = 200000U;  // 200 ms 没确认就回 DISABLED

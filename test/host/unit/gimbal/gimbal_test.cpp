@@ -43,19 +43,13 @@ constexpr hal::os::Microseconds STOP_TIMEOUT{50000U};
 
 // 测试参数：pitch 限位 ±0.5 rad，yaw 限位 ±3.0 rad；增益取仿真里能收敛的一组
 constexpr gimbal::Gimbal::Parameters PARAMETERS{
-    gimbal::Gimbal::AxisParameters{gimbal::AxisLoop::Parameters{gimbal::AxisLoop::Gains{30.0F, 0.0F, 0.0F, 6.0F},
-                                                                gimbal::AxisLoop::Gains{2.0F, 10.0F, 1.0F, 5.0F}},
-                                   true,
-                                   -3.0F,
-                                   3.0F,
-                                   1000.0F},
-    gimbal::Gimbal::AxisParameters{gimbal::AxisLoop::Parameters{gimbal::AxisLoop::Gains{30.0F, 0.0F, 0.0F, 6.0F},
-                                                                gimbal::AxisLoop::Gains{2.0F, 10.0F, 1.0F, 5.0F}},
-                                   true,
-                                   -0.5F,
-                                   0.5F,
-                                   1000.0F},
-    0.0F, // 重力前馈
+    gimbal::Gimbal::Tunable{gimbal::AxisLoop::Parameters{gimbal::AxisLoop::Gains{30.0F, 0.0F, 0.0F, 6.0F},
+                                                         gimbal::AxisLoop::Gains{2.0F, 10.0F, 1.0F, 5.0F}},
+                            gimbal::AxisLoop::Parameters{gimbal::AxisLoop::Gains{30.0F, 0.0F, 0.0F, 6.0F},
+                                                         gimbal::AxisLoop::Gains{2.0F, 10.0F, 1.0F, 5.0F}},
+                            0.0F}, // 重力前馈
+    gimbal::Gimbal::AxisParameters{true, -3.0F, 3.0F, 1000.0F},
+    gimbal::Gimbal::AxisParameters{true, -0.5F, 0.5F, 1000.0F},
     5.0F, // 总限幅
     ATTITUDE_TIMEOUT,
     ENABLE_TIMEOUT,
@@ -76,6 +70,15 @@ device::DmMotor::Config motor_config(device::Joint &yaw, device::Joint &pitch)
 bool near(float actual, float expected, float tolerance)
 {
     return std::fabs(actual - expected) <= tolerance;
+}
+
+// 参数组里请求的那一份（原来是 Tuning 块）：拒绝之后会被改回当前生效的值
+gimbal::Gimbal::Tunable pending_of(gimbal::Gimbal &gimbal)
+{
+    const param::GroupView view = gimbal.parameters().view();
+    gimbal::Gimbal::Tunable value{};
+    std::memcpy(&value, view.pending, sizeof(value));
+    return value;
 }
 
 /** 一轮里发出的帧：有没有"使能"系统命令、有没有 MIT 力矩帧。 */
@@ -837,7 +840,7 @@ int scenario_reject(Publishers &publishers)
 
     // 唯一的正例：负的重力前馈 + 限位总宽正好 2π
     parameters = PARAMETERS;
-    parameters.pitch_gravity_newton_meter = -0.8F;
+    parameters.tunable.pitch_gravity_newton_meter = -0.8F;
     parameters.yaw.minimum_rad = -3.14159265F;
     parameters.yaw.maximum_rad = 3.14159265F;
     assert(probe.init(gimbal::Gimbal::Config{&rig.yaw(), &rig.pitch(), parameters}));
@@ -876,8 +879,8 @@ int scenario_yaw_limit_wide(Publishers &publishers)
 int scenario_pitch_feedforward(Publishers &publishers)
 {
     gimbal::Gimbal::Parameters parameters = PARAMETERS;
-    parameters.pitch.controller.angle.kp = 0.0F;
-    parameters.pitch.controller.angle.ki = 0.0F;
+    parameters.tunable.pitch.angle.kp = 0.0F;
+    parameters.tunable.pitch.angle.ki = 0.0F;
     Rig rig{publishers.attitude, publishers.stop, publishers.command, parameters};
     assert(rig.init());
     assert(rig.run_until_ready());
@@ -1141,15 +1144,15 @@ int scenario_capture(Publishers &publishers)
     {
         rig.tick_alive();
     }
-    assert(rig.gimbal().capture().count == 0U);
-    assert(rig.gimbal().capture().sequence == 0U);
+    assert(rig.gimbal().capture().control().count == 0U);
+    assert(rig.gimbal().capture().control().sequence == 0U);
 
     // 请求 5 条：5 份新姿态、每份一条，角度与力矩与当拍 report() 一致
-    rig.gimbal().request_capture(5U);
+    rig.gimbal().capture().request(5U, 1U);
     for (std::size_t round = 0U; round < 5U; ++round)
     {
         rig.tick_alive();
-        const std::uint32_t count = rig.gimbal().capture().count;
+        const std::uint32_t count = rig.gimbal().capture().control().count;
         assert(count == round + 1U);
         const gimbal::Gimbal::CaptureSample &sample = buffer[count - 1U];
         const gimbal::Gimbal::Report &report = rig.gimbal().report();
@@ -1165,30 +1168,30 @@ int scenario_capture(Publishers &publishers)
             assert(sample.time_us > buffer[count - 2U].time_us); // 采样时刻递增
         }
     }
-    assert(rig.gimbal().capture().target == 5U);
-    assert(rig.gimbal().capture().request == 0U);
-    assert(rig.gimbal().capture().sequence == 1U);
+    assert(rig.gimbal().capture().control().target == 5U);
+    assert(rig.gimbal().capture().control().request == 0U);
+    assert(rig.gimbal().capture().control().sequence == 1U);
     rig.tick_alive();
-    assert(rig.gimbal().capture().count == 5U); // 到条数就停
+    assert(rig.gimbal().capture().control().count == 5U); // 到条数就停
 
     // 请求 100 条、容量只有 8：录满 8 条就停，sequence 加 1
-    rig.gimbal().request_capture(100U);
+    rig.gimbal().capture().request(100U, 1U);
     for (std::size_t round = 0U; round < 10U; ++round)
     {
         rig.tick_alive();
     }
-    assert(rig.gimbal().capture().count == 8U);
-    assert(rig.gimbal().capture().target == 8U);
-    assert(rig.gimbal().capture().sequence == 2U);
+    assert(rig.gimbal().capture().control().count == 8U);
+    assert(rig.gimbal().capture().control().target == 8U);
+    assert(rig.gimbal().capture().control().sequence == 2U);
 
     // 没有新姿态的轮次不录：请求先留着，下一份新姿态才开始
-    rig.gimbal().request_capture(1U);
+    rig.gimbal().capture().request(1U, 1U);
     rig.tick();
-    assert(rig.gimbal().capture().count == 8U);
-    assert(rig.gimbal().capture().request == 1U);
+    assert(rig.gimbal().capture().control().count == 8U);
+    assert(rig.gimbal().capture().control().request == 1U);
     rig.tick_alive();
-    assert(rig.gimbal().capture().count == 1U);
-    assert(rig.gimbal().capture().sequence == 3U);
+    assert(rig.gimbal().capture().control().count == 1U);
+    assert(rig.gimbal().capture().control().sequence == 3U);
     return 0;
 }
 
@@ -1200,14 +1203,14 @@ int scenario_capture_off(Publishers &publishers)
     assert(rig.run_until_ready());
     rig.release_gate();
     assert(rig.run_until_holding());
-    rig.gimbal().request_capture(5U);
+    rig.gimbal().capture().request(5U, 1U);
     for (std::size_t round = 0U; round < 20U; ++round)
     {
         rig.tick_alive();
     }
-    assert(rig.gimbal().capture().count == 0U);
-    assert(rig.gimbal().capture().sequence == 0U);
-    assert(rig.gimbal().capture().request == 0U);
+    assert(rig.gimbal().capture().control().count == 0U);
+    assert(rig.gimbal().capture().control().sequence == 0U);
+    assert(rig.gimbal().capture().control().request == 0U);
     return 0;
 }
 
@@ -1234,27 +1237,25 @@ int scenario_tuning(Publishers &publishers)
     assert(pitch_before < -1.5F);
 
     // 改 pitch 角度环 kp（30 → 1）与 yaw 角度环 kp（30 → 1），sequence 加 1
-    gimbal::AxisLoop::Parameters yaw_parameters = rig.gimbal().tuning().yaw;
-    gimbal::AxisLoop::Parameters pitch_parameters = rig.gimbal().tuning().pitch;
-    yaw_parameters.angle.kp = 1.0F;
-    pitch_parameters.angle.kp = 1.0F;
-    const float gravity = rig.gimbal().tuning().pitch_gravity_newton_meter;
-    rig.gimbal().request_tuning(yaw_parameters, pitch_parameters, gravity);
+    gimbal::Gimbal::Tunable tunable = pending_of(rig.gimbal());
+    tunable.yaw.angle.kp = 1.0F;
+    tunable.pitch.angle.kp = 1.0F;
+    rig.gimbal().parameters().request(tunable);
 
     // 没有新姿态的轮次不处理：applied_sequence 不动
-    const std::uint32_t applied = rig.gimbal().tuning().applied_sequence;
-    assert(rig.gimbal().tuning().sequence == applied + 1U);
+    const std::uint32_t applied = rig.gimbal().parameters().applied_sequence();
+    assert(rig.gimbal().parameters().sequence() == applied + 1U);
     rig.tick();
-    assert(rig.gimbal().tuning().applied_sequence == applied);
+    assert(rig.gimbal().parameters().applied_sequence() == applied);
 
     // 下一份新姿态生效：力矩按新 kp 变小，积分没有被清掉
     rig.publish_attitude(0.0F, 0.02F, topics::imu::State::READY, true);
     rig.publish_stop(false);
     rig.publish_command(topics::command::GimbalMode::HOLD);
     rig.tick();
-    assert(rig.gimbal().tuning().applied_sequence == rig.gimbal().tuning().sequence);
-    assert(rig.gimbal().tuning().rejected_count == 0U);
-    assert(near(rig.gimbal().tuning().pitch.angle.kp, 1.0F, 1.0e-6F));
+    assert(rig.gimbal().parameters().applied_sequence() == rig.gimbal().parameters().sequence());
+    assert(rig.gimbal().parameters().rejected_count() == 0U);
+    assert(near(pending_of(rig.gimbal()).pitch.angle.kp, 1.0F, 1.0e-6F));
     const float pitch_after = rig.gimbal().report().pitch_torque_newton_meter;
     assert(std::fabs(pitch_after) < std::fabs(pitch_before) - 0.5F);
     assert(std::fabs(rig.gimbal().report().pitch_diagnostics.compensation_newton_meter) > 0.9F);
@@ -1291,46 +1292,45 @@ int scenario_tuning_reject(Publishers &publishers)
     }
     assert(near(rig.gimbal().report().yaw_torque_newton_meter, -5.0F, 1.0e-3F));
     assert(near(rig.gimbal().report().pitch_torque_newton_meter, -5.0F, 1.0e-3F));
-    const gimbal::AxisLoop::Parameters original_yaw = rig.gimbal().tuning().yaw;
-    const gimbal::AxisLoop::Parameters original_pitch = rig.gimbal().tuning().pitch;
+    const gimbal::Gimbal::Tunable original = pending_of(rig.gimbal());
 
     // 1) yaw 有效、pitch 的角速度环 kp 给了负数：整块拒绝，yaw 也不生效
-    gimbal::AxisLoop::Parameters yaw_parameters = original_yaw;
-    gimbal::AxisLoop::Parameters pitch_parameters = original_pitch;
-    yaw_parameters.angle.kp = 1.0F;
-    pitch_parameters.rate.kp = -1.0F;
-    rig.gimbal().request_tuning(yaw_parameters, pitch_parameters, 0.0F);
+    gimbal::Gimbal::Tunable tunable = original;
+    tunable.yaw.angle.kp = 1.0F;
+    tunable.pitch.rate.kp = -1.0F;
+    rig.gimbal().parameters().request(tunable);
     publish_offset();
-    assert(rig.gimbal().tuning().rejected_count == 1U);
-    assert(rig.gimbal().tuning().applied_sequence == rig.gimbal().tuning().sequence);
-    assert(near(rig.gimbal().tuning().yaw.angle.kp, original_yaw.angle.kp, 1.0e-6F));
-    assert(near(rig.gimbal().tuning().pitch.rate.kp, original_pitch.rate.kp, 1.0e-6F));
+    assert(rig.gimbal().parameters().rejected_count() == 1U);
+    assert(rig.gimbal().parameters().applied_sequence() == rig.gimbal().parameters().sequence());
+    assert(near(pending_of(rig.gimbal()).yaw.angle.kp, original.yaw.angle.kp, 1.0e-6F));
+    assert(near(pending_of(rig.gimbal()).pitch.rate.kp, original.pitch.rate.kp, 1.0e-6F));
     assert(near(rig.gimbal().report().yaw_torque_newton_meter, -5.0F, 1.0e-3F));
 
     // 2) pitch 的 kp 是 NaN
-    pitch_parameters = original_pitch;
-    pitch_parameters.angle.kp = std::numeric_limits<float>::quiet_NaN();
-    rig.gimbal().request_tuning(original_yaw, pitch_parameters, 0.0F);
+    tunable = original;
+    tunable.pitch.angle.kp = std::numeric_limits<float>::quiet_NaN();
+    rig.gimbal().parameters().request(tunable);
     publish_offset();
-    assert(rig.gimbal().tuning().rejected_count == 2U);
-    assert(near(rig.gimbal().tuning().pitch.angle.kp, original_pitch.angle.kp, 1.0e-6F));
+    assert(rig.gimbal().parameters().rejected_count() == 2U);
+    assert(near(pending_of(rig.gimbal()).pitch.angle.kp, original.pitch.angle.kp, 1.0e-6F));
 
     // 3) 重力前馈超过总限幅
-    rig.gimbal().request_tuning(original_yaw, original_pitch, 6.0F);
+    tunable = original;
+    tunable.pitch_gravity_newton_meter = 6.0F;
+    rig.gimbal().parameters().request(tunable);
     publish_offset();
-    assert(rig.gimbal().tuning().rejected_count == 3U);
-    assert(rig.gimbal().tuning().pitch_gravity_newton_meter == PARAMETERS.pitch_gravity_newton_meter);
+    assert(rig.gimbal().parameters().rejected_count() == 3U);
+    assert(pending_of(rig.gimbal()).pitch_gravity_newton_meter == PARAMETERS.tunable.pitch_gravity_newton_meter);
     assert(near(rig.gimbal().report().pitch_torque_newton_meter, -5.0F, 1.0e-3F));
 
     // 4) 全部有效：生效，两轴的力矩都按新 kp 变小
-    yaw_parameters = original_yaw;
-    pitch_parameters = original_pitch;
-    yaw_parameters.angle.kp = 1.0F;
-    pitch_parameters.angle.kp = 1.0F;
-    rig.gimbal().request_tuning(yaw_parameters, pitch_parameters, 0.0F);
+    tunable = original;
+    tunable.yaw.angle.kp = 1.0F;
+    tunable.pitch.angle.kp = 1.0F;
+    rig.gimbal().parameters().request(tunable);
     publish_offset();
-    assert(rig.gimbal().tuning().rejected_count == 3U);
-    assert(rig.gimbal().tuning().applied_sequence == rig.gimbal().tuning().sequence);
+    assert(rig.gimbal().parameters().rejected_count() == 3U);
+    assert(rig.gimbal().parameters().applied_sequence() == rig.gimbal().parameters().sequence());
     assert(std::fabs(rig.gimbal().report().pitch_torque_newton_meter) < 4.0F);
     assert(std::fabs(rig.gimbal().report().yaw_torque_newton_meter) < 1.0F);
     return 0;
@@ -1350,21 +1350,20 @@ int scenario_tuning_idle(Publishers &publishers)
     assert(rig.gimbal().report().mode == gimbal::Gimbal::Mode::DISABLED);
 
     // 有效参数：当场生效
-    const gimbal::AxisLoop::Parameters original_pitch = rig.gimbal().tuning().pitch;
-    gimbal::AxisLoop::Parameters yaw_parameters = rig.gimbal().tuning().yaw;
-    gimbal::AxisLoop::Parameters pitch_parameters = original_pitch;
-    yaw_parameters.angle.kp = 1.0F;
-    rig.gimbal().request_tuning(yaw_parameters, pitch_parameters, 0.0F);
+    const gimbal::Gimbal::Tunable original = pending_of(rig.gimbal());
+    gimbal::Gimbal::Tunable tunable = original;
+    tunable.yaw.angle.kp = 1.0F;
+    rig.gimbal().parameters().request(tunable);
     rig.tick_alive();
-    assert(rig.gimbal().tuning().applied_sequence == rig.gimbal().tuning().sequence);
-    assert(rig.gimbal().tuning().rejected_count == 0U);
+    assert(rig.gimbal().parameters().applied_sequence() == rig.gimbal().parameters().sequence());
+    assert(rig.gimbal().parameters().rejected_count() == 0U);
 
     // 无效参数：当场被拒、值改回当前生效的
-    pitch_parameters.rate.kp = -1.0F;
-    rig.gimbal().request_tuning(yaw_parameters, pitch_parameters, 0.0F);
+    tunable.pitch.rate.kp = -1.0F;
+    rig.gimbal().parameters().request(tunable);
     rig.tick_alive();
-    assert(rig.gimbal().tuning().rejected_count == 1U);
-    assert(near(rig.gimbal().tuning().pitch.rate.kp, original_pitch.rate.kp, 1.0e-6F));
+    assert(rig.gimbal().parameters().rejected_count() == 1U);
+    assert(near(pending_of(rig.gimbal()).pitch.rate.kp, original.pitch.rate.kp, 1.0e-6F));
     assert(rig.gimbal().report().mode == gimbal::Gimbal::Mode::DISABLED);
 
     // 使能以后新参数还在（进入 HOLD 的 reset 只清状态、不还原参数）：yaw 偏 0.1 rad 时力矩很小

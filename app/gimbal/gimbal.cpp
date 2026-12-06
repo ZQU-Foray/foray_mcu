@@ -91,7 +91,8 @@ bool Gimbal::init(const Config &config) noexcept
     }
     const Parameters &parameters = config.parameters;
     if (!axis_valid(parameters.yaw) || !axis_valid(parameters.pitch) ||
-        !std::isfinite(parameters.pitch_gravity_newton_meter) || !std::isfinite(parameters.torque_limit_newton_meter) ||
+        !std::isfinite(parameters.tunable.pitch_gravity_newton_meter) ||
+        !std::isfinite(parameters.torque_limit_newton_meter) ||
         parameters.torque_limit_newton_meter <= 0.0F || parameters.attitude_timeout_us == 0U ||
         parameters.enable_timeout_us == 0U || parameters.command_timeout_us == 0U)
     {
@@ -105,7 +106,7 @@ bool Gimbal::init(const Config &config) noexcept
     {
         return false;
     }
-    if (!yaw_loop_.init(parameters.yaw.controller) || !pitch_loop_.init(parameters.pitch.controller))
+    if (!yaw_loop_.init(parameters.tunable.yaw) || !pitch_loop_.init(parameters.tunable.pitch))
     {
         return false;
     }
@@ -137,19 +138,9 @@ bool Gimbal::init(const Config &config) noexcept
     applied_yaw_target_rad_ = 0.0F;
     applied_pitch_target_rad_ = 0.0F;
     enable_failure_count_ = 0U;
-    // 调试接口：录制与在线调参。调参区先填成 params.hpp 的值，调试器一打开就看到当前值
-    capture_.request = 0U;
-    capture_.count = 0U;
-    capture_.target = 0U;
-    capture_.sequence = 0U;
-    tuning_.yaw = parameters.yaw.controller;
-    tuning_.pitch = parameters.pitch.controller;
-    tuning_.pitch_gravity_newton_meter = parameters.pitch_gravity_newton_meter;
-    tuning_.sequence = 0U;
-    tuning_.applied_sequence = 0U;
-    tuning_.rejected_count = 0U;
-    capture_buffer_ = config.capture_buffer;
-    capture_capacity_ = config.capture_buffer != nullptr ? config.capture_capacity : 0U;
+    // 调试接口：可调参数与录制。参数组先填成 params.hpp 的值，调试器一打开就看到当前值
+    parameters_.init(config.parameters.tunable);
+    capture_.init(config.capture_buffer, config.capture_capacity);
     new_attitude_ = false;
     state_publisher_ = topics::gimbal::state.claim_publisher();
     if (!state_publisher_)
@@ -176,7 +167,7 @@ void Gimbal::step(hal::os::Microseconds now) noexcept
         // 在线调参：每份新姿态都处理一次，不管当前是什么模式。没出力的时候改参数最安全，
         // 也要当场能看到生效（applied_sequence 跟上）或被拒（rejected_count 加 1），
         // 不能等到使能以后才处理——那时电机已经在用力矩了。
-        apply_tuning();
+        apply_parameters();
     }
 
     // 任一条不满足就回到 DISABLED：IMU 的条件、关节故障、关节不可用、出力中掉了
@@ -326,7 +317,7 @@ void Gimbal::step(hal::os::Microseconds now) noexcept
     pitch_reference.rate = pitch_feedforward;
     pitch_reference.acceleration = pitch_accel_feedforward;
     const AxisLoop::Output pitch_output = pitch_loop_.update(pitch_measurement, pitch_reference, dt_seconds_);
-    const float gravity = config_.parameters.pitch_gravity_newton_meter * std::cos(pitch_rad_);
+    const float gravity = config_.parameters.tunable.pitch_gravity_newton_meter * std::cos(pitch_rad_);
     const float limit = config_.parameters.torque_limit_newton_meter;
     const float yaw_torque = math::limit(yaw_output.torque, -limit, limit);
     const float pitch_torque = math::limit(pitch_output.torque + gravity, -limit, limit);
@@ -636,45 +627,13 @@ void Gimbal::update_report(hal::os::Microseconds now) noexcept
     new_attitude_ = false;
 }
 
-void Gimbal::request_capture(const std::uint32_t count) noexcept
-{
-    // 没有存储时请求无效：免得调试器写了一个不会生效的数
-    capture_.request = capture_capacity_ != 0U ? count : 0U;
-}
-
-void Gimbal::request_tuning(const AxisLoop::Parameters &yaw_parameters,
-                            const AxisLoop::Parameters &pitch_parameters,
-                            const float pitch_gravity_newton_meter) noexcept
-{
-    tuning_.yaw = yaw_parameters;
-    tuning_.pitch = pitch_parameters;
-    tuning_.pitch_gravity_newton_meter = pitch_gravity_newton_meter;
-    ++tuning_.sequence;
-}
-
 void Gimbal::record() noexcept
 {
-    if (!new_attitude_ || capture_buffer_ == nullptr || capture_capacity_ == 0U)
+    if (!new_attitude_)
     {
         return;
     }
-    const std::uint32_t requested = capture_.request;
-    if (requested != 0U)
-    {
-        // 开始新的一段：target 不超过容量，从第一条开始，sequence 加 1 让工具认出是新的一份
-        const std::uint32_t capacity = capture_capacity_ < static_cast<std::size_t>(0xFFFFFFFFU)
-                                           ? static_cast<std::uint32_t>(capture_capacity_)
-                                           : 0xFFFFFFFFU;
-        capture_.target = requested < capacity ? requested : capacity;
-        capture_.count = 0U;
-        capture_.request = 0U;
-        ++capture_.sequence;
-    }
-    if (capture_.count >= capture_.target)
-    {
-        return;
-    }
-    CaptureSample &sample = capture_buffer_[capture_.count];
+    CaptureSample sample{};
     sample.time_us = attitude_timestamp_us_;
     sample.mode = static_cast<std::uint32_t>(mode_);
     sample.yaw_rad = report_.yaw_continuous_rad;
@@ -685,46 +644,33 @@ void Gimbal::record() noexcept
     sample.pitch_rate = pitch_rate_;
     sample.pitch_torque_newton_meter = report_.pitch_torque_newton_meter;
     sample.pitch_feedback_torque_newton_meter = config_.pitch->state().torque_newton_meter;
-    ++capture_.count;
+    capture_.push(sample);
 }
 
-void Gimbal::apply_tuning() noexcept
+void Gimbal::apply_parameters() noexcept
 {
-    if (tuning_.sequence == tuning_.applied_sequence)
+    Tunable candidate{};
+    if (!parameters_.take(candidate))
     {
         return;
     }
-    // 先读 sequence，再读参数：这是编译器屏障，保证参数真的从内存读（调试器在程序外面改它们）。
-    // 不是原子读改写，M0+ 上也没有问题（规则 13 不受影响）。
-    const std::uint32_t sequence = tuning_.sequence;
-    std::atomic_signal_fence(std::memory_order_acquire);
-
-    const AxisLoop::Parameters yaw_parameters = tuning_.yaw;
-    const AxisLoop::Parameters pitch_parameters = tuning_.pitch;
-    const float gravity = tuning_.pitch_gravity_newton_meter;
-    const float limit = config_.parameters.torque_limit_newton_meter;
     // 在两个控制律的副本上各调一次：全部通过才换上去，有一项不行就整块都不生效
     AxisLoop yaw_candidate = yaw_loop_;
     AxisLoop pitch_candidate = pitch_loop_;
-    const bool accepted = yaw_candidate.retune(yaw_parameters) && pitch_candidate.retune(pitch_parameters) &&
-                          std::isfinite(gravity) && std::fabs(gravity) <= limit;
+    const float limit = config_.parameters.torque_limit_newton_meter;
+    const bool accepted = yaw_candidate.retune(candidate.yaw) && pitch_candidate.retune(candidate.pitch) &&
+                          std::isfinite(candidate.pitch_gravity_newton_meter) &&
+                          std::fabs(candidate.pitch_gravity_newton_meter) <= limit;
     if (!accepted)
     {
-        ++tuning_.rejected_count;
-        // 块里的值改回当前生效的，免得界面上还显示被拒的值
-        tuning_.yaw = config_.parameters.yaw.controller;
-        tuning_.pitch = config_.parameters.pitch.controller;
-        tuning_.pitch_gravity_newton_meter = config_.parameters.pitch_gravity_newton_meter;
+        // 整块拒绝：pending_ 改回当前生效的值，rejected_count 加 1
+        parameters_.reject(config_.parameters.tunable);
+        return;
     }
-    else
-    {
-        yaw_loop_ = yaw_candidate;
-        pitch_loop_ = pitch_candidate;
-        config_.parameters.yaw.controller = yaw_parameters;
-        config_.parameters.pitch.controller = pitch_parameters;
-        config_.parameters.pitch_gravity_newton_meter = gravity;
-    }
-    tuning_.applied_sequence = sequence;
+    yaw_loop_ = yaw_candidate;
+    pitch_loop_ = pitch_candidate;
+    config_.parameters.tunable = candidate;
+    parameters_.accept();
 }
 
 } // namespace gimbal

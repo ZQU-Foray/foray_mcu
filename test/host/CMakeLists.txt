@@ -372,6 +372,10 @@ host_test(param_store
 host_test(crc32
     SOURCES unit/crc/crc32_test.cpp
     LINK utils_crc)
+# 组合流程：登记表 + 云台能力 + mock 的区（改参数 → 生效 → 保存 → 模拟重启 → 载入 → 第一拍生效）
+host_test(param_gimbal
+    SOURCES unit/param/param_gimbal_test.cpp
+    LINK app_gimbal platform_mock)
 
 # 录制缓冲：开始、抽样、录满、中途重来、没有缓冲时不录
 host_test(record

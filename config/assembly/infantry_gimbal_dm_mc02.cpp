@@ -6,6 +6,7 @@
 #include "board_link/gimbal_node.hpp"
 #include "boot/boot.h"
 #include "command/arbiter.hpp"
+#include "middleware/param/registry.hpp"
 #include "middleware/scheduler/task_runner.hpp"
 #include "driver/bmi088/bmi088.hpp"
 #include "driver/bmi088/bmi088_heater.hpp"
@@ -72,6 +73,9 @@ board_link::GimbalNode g_board_link;
 constexpr std::array<device::Joint *, 2> GIMBAL_JOINTS{&g_yaw, &g_pitch};
 actuator::SafetyGate g_safety_gate;
 
+// 参数登记表：云台的可调参数存外部 Flash 的 NVS_PARAM，调试器改 parameters_ 再请求保存
+param::Registry g_param;
+
 // 任务表里的 step：每个只转调一个对象
 void imu_step(hal::os::Microseconds now)
 {
@@ -120,13 +124,18 @@ void safety_step(hal::os::Microseconds now)
     g_safety_gate.step(now);
 }
 
+void param_step(hal::os::Microseconds now)
+{
+    g_param.step(now);
+}
+
 // 优先级：IMU 最高（数据就绪 2 kHz，按中断发布的 imu.event 触发；1 ms 超时让驱动初始化按时间推进）；
 // 云台按 imu.attitude 触发，CAN1 的收、云台、安全门、CAN1 的发在同一个任务里（一条总线只归一个任务），
 // 2 ms 超时保证没有姿态时总线照常收发；链路低于云台，同一份姿态先算控制、再发给上位机；
 // 遥控每 5 ms 发一次 remote.input。CubeMX 的默认任务是 24，只调 boot_run。
 // 板间链路 1 ms 一轮（2 ms 的时间格发指令、收应答），加在最后、低于默认任务：前四个任务的序号不变，
 // 每轮只有几十微秒，晚一点发不影响（底盘 50 ms 才判超时）。
-constexpr std::array<scheduler::TaskSpec, 5> TASKS{{
+constexpr std::array<scheduler::TaskSpec, 6> TASKS{{
     {"imu", 1024U, 28U, scheduler::on_topic(topics::imu::event, 1U), {imu_step}},
     {"gimbal",
      1024U,
@@ -136,6 +145,8 @@ constexpr std::array<scheduler::TaskSpec, 5> TASKS{{
     {"pc_link", 1024U, 26U, scheduler::on_topic(topics::imu::attitude, 1U), {pc_link_step}},
     {"remote", 512U, 25U, scheduler::every_ms(5U), {remote_step}},
     {"board_link", 768U, 23U, scheduler::every_ms(1U), {board_link_step}},
+    // 参数任务最低（FreeRTOS 定时器是 2）：每轮最多写一条 32 B，遇忙下一轮
+    {"param", 256U, 10U, scheduler::every_ms(10U), {param_step}},
 }};
 
 scheduler::TaskRunner<TASKS> g_runner;
@@ -160,7 +171,9 @@ bool boot_init(void)
            g_gimbal.init(gimbal::Gimbal::Config{
                &g_yaw, &g_pitch, params::GIMBAL, g_gimbal_capture.data(), g_gimbal_capture.size()}) &&
            g_remote.init(params::REMOTE) && g_command.init(params::COMMAND) && g_pc_link.init(params::PC_LINK) &&
-           g_board_link.init(board_link::GimbalNode::Config{&board::UART_LINK, params::BOARD_LINK}) && g_runner.init();
+           g_board_link.init(board_link::GimbalNode::Config{&board::UART_LINK, params::BOARD_LINK}) &&
+           g_param.init(param::Registry::Config{&board::NVS_PARAM}) && g_param.add("gimbal", g_gimbal.parameters()) &&
+           g_param.load() && g_runner.init();
 }
 
 bool boot_init_rtos(void)

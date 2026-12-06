@@ -47,7 +47,7 @@ BOARDS = {
             ("injection", LINK + ".injection_"),
             ("runner", RUNNER),
         ],
-        "tasks": ["imu", "gimbal", "pc_link", "remote", "board_link"],
+        "tasks": ["imu", "gimbal", "pc_link", "remote", "board_link", "param"],
     },
     CHASSIS: {
         "elf": REPO / "build/arm-debug-chassis/firmware_infantry_chassis_dm_mc02.elf",

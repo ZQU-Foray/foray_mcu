@@ -4,6 +4,9 @@
 #include "driver/motor/joint.hpp"
 #include "gimbal/axis_loop.hpp"
 #include "hal/os/clock.hpp"
+#include "middleware/param/field.hpp"
+#include "middleware/param/group.hpp"
+#include "middleware/record/recorder.hpp"
 #include "middleware/topic/topic.hpp"
 #include "topics/command.hpp"
 #include "topics/gimbal.hpp"
@@ -35,9 +38,9 @@ namespace gimbal
  *   这一拍不加角速度与角加速度前馈。
  *
  * - 观测：每轮发布 `gimbal.state`（模式、实际用的目标、测量值、yaw 关节角），仲裁与以后的底盘用。
- * - 调试接口：每份新姿态往 `CaptureSample` 录一条（调试器写 `Capture::request` 开始录）；在线调参块 `Tuning`
- *   改完把 `sequence` 加 1，下一份新姿态时统一检查、统一生效，无效时整块拒绝。字段全是 32 位，调试器
- *   （EmberProbe）写对齐的 32 位量不用停核。
+ * - 调试接口：可调参数是 `param::Group<Tunable>`（调试器改 `parameters_.pending_.…` 再把 `sequence_` 加 1，
+ *   下一份新姿态时统一检查、统一生效，无效时整块拒绝）；每份新姿态往 `record::Recorder<CaptureSample>`
+ *   录一条（调试器写 `control.request` 开始录）。字段全是 32 位，调试器写对齐的 32 位量不用停核。
  *
  * @note 在拥有这条 CAN 总线的任务里使用（收 → 仲裁 → 算 → 安全门 → 发）。能力零 RTOS。
  * @note `init()` 要用到关节的最大力矩，组合根里品牌驱动的 `init()`（把关节接上）必须排在前面。
@@ -68,10 +71,39 @@ class Gimbal final
         COMMAND_REJECTED = 8U   // 力矩指令被关节拒绝
     };
 
+    /** 可在线调的部分（全部 32 位）：两轴的控制律参数与重力矩。总限幅、超时这些安全参数不在这里。 */
+    struct Tunable
+    {
+        AxisLoop::Parameters yaw; // 控制律的参数，Gimbal 不看里面有什么
+        AxisLoop::Parameters pitch;
+        float pitch_gravity_newton_meter; // 云台水平时的重力矩，0 表示不补；低头方向为正，枪管一侧偏重时是负数
+    };
+
+    /** 可调字段表：偏移用 offsetof，嵌套成员可以直接写进 offsetof。 */
+    static constexpr std::array<param::Field, 17> TUNABLE_FIELDS{{
+        {"yaw.angle.kp", param::FieldType::FLOAT, offsetof(Tunable, yaw.angle.kp)},
+        {"yaw.angle.ki", param::FieldType::FLOAT, offsetof(Tunable, yaw.angle.ki)},
+        {"yaw.angle.integral_limit", param::FieldType::FLOAT, offsetof(Tunable, yaw.angle.integral_limit)},
+        {"yaw.angle.output_limit", param::FieldType::FLOAT, offsetof(Tunable, yaw.angle.output_limit)},
+        {"yaw.rate.kp", param::FieldType::FLOAT, offsetof(Tunable, yaw.rate.kp)},
+        {"yaw.rate.ki", param::FieldType::FLOAT, offsetof(Tunable, yaw.rate.ki)},
+        {"yaw.rate.integral_limit", param::FieldType::FLOAT, offsetof(Tunable, yaw.rate.integral_limit)},
+        {"yaw.rate.output_limit", param::FieldType::FLOAT, offsetof(Tunable, yaw.rate.output_limit)},
+        {"pitch.angle.kp", param::FieldType::FLOAT, offsetof(Tunable, pitch.angle.kp)},
+        {"pitch.angle.ki", param::FieldType::FLOAT, offsetof(Tunable, pitch.angle.ki)},
+        {"pitch.angle.integral_limit", param::FieldType::FLOAT, offsetof(Tunable, pitch.angle.integral_limit)},
+        {"pitch.angle.output_limit", param::FieldType::FLOAT, offsetof(Tunable, pitch.angle.output_limit)},
+        {"pitch.rate.kp", param::FieldType::FLOAT, offsetof(Tunable, pitch.rate.kp)},
+        {"pitch.rate.ki", param::FieldType::FLOAT, offsetof(Tunable, pitch.rate.ki)},
+        {"pitch.rate.integral_limit", param::FieldType::FLOAT, offsetof(Tunable, pitch.rate.integral_limit)},
+        {"pitch.rate.output_limit", param::FieldType::FLOAT, offsetof(Tunable, pitch.rate.output_limit)},
+        {"pitch_gravity_newton_meter", param::FieldType::FLOAT, offsetof(Tunable, pitch_gravity_newton_meter)},
+    }};
+
+    /** 一个轴的机械与目标限制（安全参数，不开放在线调）。 */
     struct AxisParameters
     {
-        AxisLoop::Parameters controller; // 控制律的参数，Gimbal 不看里面有什么
-        bool limited;                    // 有机械限位（pitch 有；小 yaw 按线缆限位）
+        bool limited; // 有机械限位（pitch 有；小 yaw 按线缆限位）
         float minimum_rad;
         float maximum_rad;
         float maximum_target_rate; // rad/s，目标转动速度上限：平滑目标每拍最多走这么多
@@ -80,9 +112,9 @@ class Gimbal final
     /** 来自 profile 的参数（params.hpp）。 */
     struct Parameters
     {
+        Tunable tunable;
         AxisParameters yaw;
         AxisParameters pitch;
-        float pitch_gravity_newton_meter; // 云台水平时的重力矩，0 表示不补；低头方向为正，枪管一侧偏重时是负数
         float torque_limit_newton_meter;           // 总限幅，不超过关节的 maximum_torque_newton_meter()
         hal::os::Microseconds attitude_timeout_us; // 姿态这么久没更新就停
         hal::os::Microseconds enable_timeout_us;   // ENABLING 这么久没确认就回 DISABLED
@@ -152,31 +184,6 @@ class Gimbal final
         std::uint32_t enable_failure_count;
     };
 
-    /** 录制的状态：调试器把 request 写成要录的条数就开始，录满或达到 request 就停。 */
-    struct Capture
-    {
-        volatile std::uint32_t request; // 调试器写；云台开始录时清零
-        std::uint32_t count;            // 这一次已录的条数
-        std::uint32_t target;           // 这一次要录的条数（不超过容量）
-        std::uint32_t sequence;         // 每开始一次加 1，工具据此认出新的一份
-    };
-
-    /**
-     * 在线调参：改好 yaw、pitch、pitch_gravity_newton_meter 后把 sequence 加 1，
-     * 下一份新姿态时一起生效（DISABLED、ENABLING 时也处理：没出力时改参数最安全，也要当场看得出生效或被拒）。
-     * 任何一项无效时整块都不生效：块里的值改回当前生效的，rejected_count 加 1。
-     * 字段全是 32 位，调试器写对齐的 32 位量不用停核。总限幅不在这里：安全参数只从 params.hpp 来。
-     */
-    struct Tuning
-    {
-        AxisLoop::Parameters yaw;
-        AxisLoop::Parameters pitch;
-        float pitch_gravity_newton_meter;
-        volatile std::uint32_t sequence; // 调试器改完参数后加 1
-        std::uint32_t applied_sequence;  // 云台处理到的 sequence（生效或拒绝都算处理过）
-        std::uint32_t rejected_count;
-    };
-
     [[nodiscard]] bool init(const Config &config) noexcept;
 
     void step(hal::os::Microseconds now) noexcept;
@@ -186,26 +193,17 @@ class Gimbal final
         return report_;
     }
 
-    [[nodiscard]] const Capture &capture() const noexcept
+    /** 可调参数组：组合根登记用，测试也经它改参数。 */
+    [[nodiscard]] param::Group<Tunable> &parameters() noexcept
+    {
+        return parameters_;
+    }
+
+    /** 录制缓冲：组合根给缓冲，调试器读控制块。 */
+    [[nodiscard]] record::Recorder<CaptureSample> &capture() noexcept
     {
         return capture_;
     }
-
-    [[nodiscard]] const Tuning &tuning() const noexcept
-    {
-        return tuning_;
-    }
-
-    /** 请求录 count 条（给测试用；板上是调试器直接写 `capture().request`）。没有存储时无效。 */
-    void request_capture(std::uint32_t count) noexcept;
-
-    /**
-     * @brief 请求换一块参数（给测试用；板上是调试器改 `Tuning` 的字段再把 `sequence` 加 1）。
-     * @note 只写进调参区并把 sequence 加 1，生效在下一份新姿态。
-     */
-    void request_tuning(const AxisLoop::Parameters &yaw_parameters,
-                        const AxisLoop::Parameters &pitch_parameters,
-                        float pitch_gravity_newton_meter) noexcept;
 
   private:
     static constexpr std::size_t JOINT_COUNT{2U};
@@ -220,7 +218,7 @@ class Gimbal final
     void disable(DisableReason reason) noexcept;
     void update_report(hal::os::Microseconds now) noexcept;
     void record() noexcept;
-    void apply_tuning() noexcept;
+    void apply_parameters() noexcept;
 
     Config config_{};
     Report report_{};
@@ -263,13 +261,14 @@ class Gimbal final
     std::uint32_t enable_failure_count_{0U};
     bool initialized_{false};
 
-    // 调试接口：录制与在线调参
-    Capture capture_{};
-    Tuning tuning_{};
-    CaptureSample *capture_buffer_{nullptr};
-    std::size_t capture_capacity_{0U};
+    // 调试接口：可调参数与录制
+    param::Group<Tunable> parameters_{TUNABLE_FIELDS};
+    record::Recorder<CaptureSample> capture_{};
     bool new_attitude_{false}; // 这一轮有新姿态：update_report() 里录一条
 };
+
+// 字段表要覆盖 Tunable 的每个字段：漏一项、两项同偏移、偏移不对齐、名字重复都在编译期报出来
+static_assert(param::check_fields<Gimbal::Tunable>(Gimbal::TUNABLE_FIELDS), "云台的字段表要覆盖 Tunable 的每个字段");
 
 } // namespace gimbal
 
