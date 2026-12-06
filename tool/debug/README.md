@@ -61,13 +61,14 @@ python3 tool/debug/imu_capture_decode.py axi_after.bin --base 0x24000000 \
 
 ## 上板调参与取数：EmberProbe（VS Code 插件）
 
-在线调参、看波形、触发录制、把录制缓冲导出成 CSV 用 EmberProbe（`bakesheep.emberprobe` 0.9.1，
+在线调参、看波形、触发录制、把录制缓冲导出成 CSV 用 EmberProbe（`bakesheep.emberprobe` 0.9.5，
 经 SWD、不停核），比本目录的轮询工具更适合这几件事；本目录的工具留着写日志、脚本化与冷启动记录。
 
 **在线调参**（PID 点亮时就能用；参数组的机制见架构 §3.10）：
 
-1. 侧栏"ELF 全部变量"搜 `parameters_`，把要调的项（如 `g_gimbal.parameters_.pending_.pitch.angle.kp`）与
-   `g_gimbal.parameters_.sequence_` 加进写入列表；
+1. 在侧栏"ELF 全部变量"里点 `g_gimbal` 那一行的 **+**，把整个对象加进查看列表，在**查看列表的卡片里**
+   展开到要调的项（如 `parameters_.pending_.pitch.angle.kp`）与 `parameters_.sequence_`，右键加入写入列表
+   （为什么不在"ELF 全部变量"里展开或搜索，见下面"限制与注意"）；
 2. 波形窗口加 `g_gimbal.report_` 里的 `pitch_rad`、`pitch_target_rad`、`pitch_torque_newton_meter`、
    `pitch_diagnostics.compensation_newton_meter`，采样 100–200 Hz；
 3. 改数值，再把 `sequence_` 加 1；`applied_sequence_` 跟上、`rejected_count_` 没涨就是生效了
@@ -87,7 +88,7 @@ python3 tool/debug/imu_capture_decode.py axi_after.bin --base 0x24000000 \
 **电机台架**：`g_bench` 已由底盘能力取代（Decision-20261128-01），用下面的底盘一节；
 历史记录见[台架记录](../../docs/ai/decisions/2026-11-26-电机台架/README.md)。
 
-**底盘**（`infantry_chassis_dm_mc02`，`g_chassis`，Decision-20261128-01、Decision-20261204-01；关节 0–3 轮、4–7 舵，左上、左下、右下、右上）：
+**底盘**（`infantry_chassis_dm_mc02`，`g_chassis`，Decision-20261128-01、Decision-20261204-01；关节 0–3 轮、4–7 舵，左上、左下、右下、右上；下面的成员都先把 `g_chassis` 整个加进查看列表，再在卡片里展开）：
 
 1. 逐关节手动：写 `g_chassis.command_.mode[i]`（0 力矩 / 1 转速 / 2 位置）、`target[i]`、`enable = 1`，
    最后 `g_chassis.command_.sequence += 1`；`report_.applied_sequence` 跟上、`rejected_count` 没涨就是生效。
@@ -117,6 +118,11 @@ python3 tool/debug/imu_capture_decode.py axi_after.bin --base 0x24000000 \
 - ELF 必须与板上固件一致（用 EmberProbe 烧录一次，读写结果会标 `match`）；Release 从 2026-11-06 起
   带调试信息（`-Os -g3`），EmberProbe 能展开 `g_gimbal.report_`、`g_gimbal.parameters_`；
 - 一次读取最多 4096 字节、大数组按切片读（`LIVE_READ_BUDGET_EXCEEDED` 就是这个限制）；
+- 带指针成员的对象（`g_gimbal`、`g_chassis` 等能力对象都是）在侧栏"ELF 全部变量"里展开或搜索成员时，
+  0.9.5 按成员声明顺序最多列 200 条（`src/webview/runtime.js` 的 `runtimeSelection`），后面的成员不显示也搜不到：
+  `g_chassis` 全展开约 1300 条，只列到 `parameters_.defaults_`；`g_gimbal` 约 344 条，`parameters_`、`capture_`
+  排在最后。办法：点对象那一行的 **+** 把整个对象加进查看列表，在查看列表的卡片里展开（不受这个限制），
+  再右键加入写入列表（2026-12-06 台架确认）；
 - 写入前先在对话里确认变量、旧值、新值；超时的写入算"结果未知"，先读回再决定，不自动重发；
 - `.axi_bss` 是 `NOLOAD`、启动时不清零：录制只读自己写过的部分；以后开 D-cache 要用 MPU 把这一段
   设成不缓存，否则调试器读到旧数据。
