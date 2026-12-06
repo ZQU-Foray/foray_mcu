@@ -639,14 +639,18 @@ bool Chassis::retune_pids(const Parameters &parameters) noexcept
 
 bool Chassis::apply_parameters() noexcept
 {
-    Tunable candidate{};
-    if (!parameters_.take(candidate))
+    // 平常每拍只比较序号，没有新的修改时不拷贝整份参数
+    if (parameters_.sequence() == parameters_.applied_sequence())
     {
         return true;
     }
-    // 关节限制（安全参数）沿用当前生效的那份，只换可调的这块；整块检查、整块生效
+    // 关节限制（安全参数）沿用当前生效的那份，只换可调的这块；整块检查、整块生效。
+    // 直接取进 next.tunable，栈上只放一份参数：底盘任务的栈还要给下面的 retune_pids()
     Parameters next = active_;
-    next.tunable = candidate;
+    if (!parameters_.take(next.tunable))
+    {
+        return true;
+    }
     if (!parameters_valid(next) || !retune_pids(next))
     {
         parameters_.reject(active_.tunable);
