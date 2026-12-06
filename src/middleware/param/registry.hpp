@@ -26,6 +26,8 @@ namespace param
  *
  * 调试器（EmberProbe）的路径：改 `g_xxx.parameters_.pending_.…` 再把 `g_xxx.parameters_.sequence_` 加 1；
  * 要保存就把 `g_param.control.save_request` 加 1。
+ *
+ * 成员全是 0 初值：组合根里的 `g_param` 是常量初始化、落在 `.bss`，没有全局构造，也不占 flash 的初值副本。
  */
 class Registry final
 {
@@ -147,7 +149,7 @@ class Registry final
     std::size_t field_count_{0U};
     bool loaded_{false};
     bool save_pending_{false};
-    bool save_enabled_{true}; // 写失败之后本次上电不再保存
+    bool save_enabled_{false}; // init() 里置 true；写失败之后本次上电不再保存
     std::uint32_t save_seen_{0U};
     std::uint32_t reset_seen_{0U};
 };

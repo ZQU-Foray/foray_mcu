@@ -160,7 +160,7 @@ class Store final
     void abandon_progress() noexcept;
 
     hal::nvs::Region *region_{nullptr};
-    std::size_t stride_{RECORD_SIZE};
+    std::size_t stride_{0U}; // open() 里设成区的写粒度
     std::size_t capacity_{0U};
     std::size_t append_slot_{0U};
     std::uint32_t newest_sequence_{0U};
