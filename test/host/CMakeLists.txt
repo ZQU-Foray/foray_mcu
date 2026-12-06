@@ -373,6 +373,11 @@ host_test(crc32
     SOURCES unit/crc/crc32_test.cpp
     LINK utils_crc)
 
+# 录制缓冲：开始、抽样、录满、中途重来、没有缓冲时不录
+host_test(record
+    SOURCES unit/record/recorder_test.cpp
+    LINK middleware_record)
+
 # ---- 架构断言：通用电机头不得引用具体电机协议或驱动 ----
 # 能力只用关节 Joint，所以 joint.hpp 不能知道品牌。清单显式列出，
 # 任一文件缺失即报错，提醒搬迁时同步更新；文件改动后会自动重新配置。

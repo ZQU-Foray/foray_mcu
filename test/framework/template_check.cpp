@@ -6,6 +6,7 @@
 // 新增只有头文件的并发原语或 topic 相关模板时，在这里补上实例化。
 #include "hal/os/clock.hpp"
 #include "hal/os/queue.hpp"
+#include "middleware/record/recorder.hpp"
 #include "middleware/scheduler/task_runner.hpp"
 #include "middleware/topic/topic.hpp"
 #include "utils/concurrency/latest_value.hpp"
@@ -49,3 +50,4 @@ template class topic::Publisher<template_check::Message>;
 template class topic::Subscriber<template_check::Message>;
 template class hal::os::Queue<template_check::Message, 4U>;
 template class scheduler::TaskRunner<template_check::TASKS>;
+template class record::Recorder<template_check::Message>;

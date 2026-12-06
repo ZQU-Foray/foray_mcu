@@ -124,6 +124,10 @@ framework_library(middleware_param
     middleware/param/store.hpp)
 target_link_libraries(middleware_param PUBLIC hal hal_os PRIVATE utils_crc)
 
+# record：录制缓冲（只有头文件）。控制块与底盘的 Capture 相同；缓冲由组合根给，导出仍经调试器。
+framework_interface(middleware_record
+    middleware/record/recorder.hpp)
+
 # robolink：上位机链路协议 RoboLink v0.2 的帧层、槽位层、消息编解码与 MCU 端连接会话。本仓唯一组 RoboLink 帧、
 # 算链路 CRC 的地方（规则 11），由 tool/robolink/make_golden.py 独立生成的标准帧逐字节核对。只处理内存里的字节，
 # 不依赖 hal 与 hal/os。
