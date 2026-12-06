@@ -102,7 +102,7 @@ chassis::Chassis::Tunable pending_of(chassis::Chassis &capability)
 int main()
 {
     mock::reset();
-    const chassis::Chassis::Parameters CONFIG = parameters();
+    const chassis::Chassis::Parameters config = parameters();
     assert(bind_joints());
 
     // 上电：能力 init（参数组是 params.hpp 的值）→ 登记表 add → load（空区）
@@ -110,7 +110,7 @@ int main()
     chassis::Chassis capability;
     assert(capability.init(chassis::Chassis::Config{{&g_joints[0], &g_joints[1], &g_joints[2], &g_joints[3]},
                                                     {&g_joints[4], &g_joints[5], &g_joints[6], &g_joints[7]},
-                                                    CONFIG,
+                                                    config,
                                                     g_capture.data(),
                                                     g_capture.size()}));
     param::Registry registry;
@@ -142,7 +142,7 @@ int main()
     assert(region.erase_count() == 0U);           // 运行期不擦除
 
     // 模拟重启：参数组回到 params.hpp 的值，新建登记表从同一块区载入快照
-    capability.parameters().init(CONFIG.tunable);
+    capability.parameters().init(config.tunable);
     assert(capability.parameters().sequence() == 0U);
     param::Registry restarted;
     assert(restarted.init(param::Registry::Config{&region}));
@@ -160,10 +160,10 @@ int main()
     assert(capability.parameters().rejected_count() == 0U);
     const chassis::Chassis::Tunable loaded = pending_of(capability);
     assert(loaded.speed[0].kp == 0.25F);
-    assert(loaded.speed[1].kp == CONFIG.tunable.speed[1].kp);
-    assert(loaded.position[4].kp == CONFIG.tunable.position[4].kp);
-    assert(loaded.drive.maximum_speed_mps == CONFIG.tunable.drive.maximum_speed_mps);
-    assert(loaded.vehicle.enabled == CONFIG.tunable.vehicle.enabled);
+    assert(loaded.speed[1].kp == config.tunable.speed[1].kp);
+    assert(loaded.position[4].kp == config.tunable.position[4].kp);
+    assert(loaded.drive.maximum_speed_mps == config.tunable.drive.maximum_speed_mps);
+    assert(loaded.vehicle.enabled == config.tunable.vehicle.enabled);
 
     // 录制照旧：请求后下一拍就录一条
     capability.capture().request(2U, 1U);
