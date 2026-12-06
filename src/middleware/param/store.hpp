@@ -45,7 +45,7 @@ class Store final
     enum class OpenResult : std::uint8_t
     {
         OK = 0U,
-        UNAVAILABLE = 1U, // 没有区、区不可用或参数不对
+        UNAVAILABLE = 1U, // 没有区、区不可用、参数不对，或读不出来（这次上电不保存、不压缩）
         DAMAGED = 2U      // 日志中间有写坏的记录：保存之前要压缩
     };
 
@@ -67,7 +67,10 @@ class Store final
         void (*entry)(void *context, std::uint32_t key, std::uint32_t value) noexcept;
     };
 
-    /** 启动期：扫描日志，记下最新的有效快照与追加位置。 */
+    /**
+     * @brief 启动期：扫描日志，记下最新的有效快照与追加位置。
+     * @note 内容不对（不是擦除态，也不是合法的记录）算写坏了，要压缩；读不出来不算，这一区这次上电不可用。
+     */
     [[nodiscard]] OpenResult open(hal::nvs::Region *region) noexcept;
 
     [[nodiscard]] bool available() const noexcept

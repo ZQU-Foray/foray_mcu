@@ -1,6 +1,7 @@
 // param::Registry + param::Store 在 platform/mock 上的行为：快照的保存与重启后载入、
 // 只存与默认值不同的字段、恢复默认、写到一半被忽略、CRC 不对退回上一份并压缩、不认识的键、
-// 写满后拒绝与下次启动压缩、每轮最多写一条、遇忙重试、只保存已生效的值、写的途中作废、载入被拒。
+// 写满后拒绝与下次启动压缩、每轮最多写一条、遇忙重试、只保存已生效的值、写的途中作废、载入被拒、
+// 启动时读不出来不压缩。
 #include "middleware/param/registry.hpp"
 #include "mock_hal.hpp"
 #include "mock_os.hpp"
@@ -215,14 +216,16 @@ void incomplete_snapshot_is_ignored()
     first.cycle();
     assert(first.save() == SaveResult::SAVED);
 
-    // 第二份只写了 BEGIN 就"断电"
+    // 第二份只写了 BEGIN 与一条 ENTRIES 就"断电"（条目已经在 Flash 里，只差 END）
     Tunable other = DEFAULTS;
     other.gain = 9.0F;
     first.group.request(other);
     first.cycle();
     first.registry.request_save();
-    first.cycle();
+    first.cycle(); // BEGIN
+    first.cycle(); // ENTRIES
     assert(first.registry.report().saves == 1U);
+    assert(first.region.peek(4U * RECORD) == 0x02U); // 第 5 条是 ENTRIES
 
     System<4> second{region, FIELDS};
     assert(second.boot());
@@ -479,6 +482,43 @@ void rejected_reset_defaults_are_reported()
     assert(first.registry.report().load_rejected_groups == 1U);
 }
 
+void unreadable_region_is_not_erased()
+{
+    mock::reset();
+    mock::nvs::Region region;
+    System<4> first{region, FIELDS};
+    assert(first.boot());
+    Tunable changed = DEFAULTS;
+    changed.gain = 2.5F;
+    first.group.request(changed);
+    first.cycle();
+    assert(first.save() == SaveResult::SAVED);
+
+    // 下次上电时芯片一直不空闲（比如卡在编程里）：在区的最后一条写一下，让它之后"忙"十万次，
+    // 启动期的等待（50 ms）等不到。读不出来不是写坏了，不能压缩，否则会擦掉还能读的快照。
+    region.set_program_polls(100000U);
+    const std::array<std::uint8_t, RECORD> filler{};
+    assert(region.write(mock::nvs::REGION_SIZE - RECORD, filler.data(), filler.size()) == hal::nvs::Result::OK);
+    const std::size_t erases_before = region.erase_count();
+    System<4> second{region, FIELDS};
+    assert(second.boot()); // 存储不可用也不让启动失败
+    assert(!second.registry.report().storage_available);
+    assert(second.registry.report().compactions == 0U);
+    assert(region.erase_count() == erases_before);
+    assert(second.pending().gain == DEFAULTS.gain); // 这次上电用默认值
+    second.registry.request_save();
+    second.cycle();
+    assert(second.registry.report().last_save == SaveResult::UNAVAILABLE);
+
+    // 再下次上电芯片正常了：快照还在
+    region.set_program_polls(0U);
+    System<4> third{region, FIELDS};
+    assert(third.boot());
+    assert(third.registry.report().storage_available);
+    assert(third.registry.report().snapshot_sequence == 1U);
+    assert(third.take().gain == 2.5F);
+}
+
 } // namespace
 
 int main()
@@ -496,5 +536,6 @@ int main()
     save_is_abandoned_when_a_group_changes_midway();
     rejected_loaded_value_is_reported();
     rejected_reset_defaults_are_reported();
+    unreadable_region_is_not_erased();
     return 0;
 }

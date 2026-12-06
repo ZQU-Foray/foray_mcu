@@ -160,8 +160,12 @@ Store::OpenResult Store::open(hal::nvs::Region *region) noexcept
         std::array<std::uint8_t, RECORD_SIZE> record{};
         if (!boot_read(slot, record))
         {
-            damaged_ = true;
-            break;
+            // 读不出来（芯片不应答、一直不空闲）不是日志写坏了：这次上电不用这一区，也不压缩，
+            // 免得把还能读的快照整区擦掉
+            region_ = nullptr;
+            storage_available_ = false;
+            has_snapshot_ = false;
+            return OpenResult::UNAVAILABLE;
         }
         if (is_erased(record))
         {
@@ -232,6 +236,8 @@ void Store::load(const Sink &sink) noexcept
         std::array<std::uint8_t, RECORD_SIZE> record{};
         if (!boot_read(slot, record))
         {
+            // 扫描时读得出、这里读不出：已交出的条目留着，这次上电不再保存，也不压缩
+            storage_available_ = false;
             return;
         }
         if (record[0] != KIND_ENTRIES || get_u32(record.data() + 4U) != newest_sequence_)
