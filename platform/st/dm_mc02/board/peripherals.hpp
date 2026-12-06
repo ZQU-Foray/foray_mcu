@@ -159,25 +159,6 @@ class Port final : public hal::usb_cdc::Port
 namespace port::nvs
 {
 
-/** port/nvs.cpp：只有一块区，编号 0。 */
-class Region final : public hal::nvs::Region
-{
-  public:
-    constexpr explicit Region(std::uint8_t index) noexcept : index_{index} {}
-
-    [[nodiscard]] std::size_t size() const noexcept override;
-    [[nodiscard]] std::size_t write_granularity() const noexcept override;
-    [[nodiscard]] bool busy() const noexcept override;
-    [[nodiscard]] hal::nvs::Result
-    read(std::size_t offset, std::uint8_t *data, std::size_t length) const noexcept override;
-    [[nodiscard]] hal::nvs::Result
-    write(std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept override;
-    [[nodiscard]] hal::nvs::Result erase() noexcept override;
-
-  private:
-    std::uint8_t index_;
-};
-
 /**
  * @brief 外部 Flash（OCTOSPI2）上的一块区；index 是 external_flash.cpp 区表的序号。
  * @note 三个区共用一颗芯片，区表在实现文件里；诊断量是同文件的 port::nvs::g_external_flash。
