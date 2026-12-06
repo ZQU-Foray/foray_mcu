@@ -6,13 +6,6 @@
 namespace bringup
 {
 
-namespace
-{
-
-constexpr std::uint8_t ERASED_BYTE{0xFFU};
-
-} // namespace
-
 bool FlashCheck::init(const Config &config) noexcept
 {
     config_ = config;
