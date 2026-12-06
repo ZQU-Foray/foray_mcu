@@ -1,5 +1,5 @@
 // hal::nvs::Region 在 platform/mock 上的契约语义：大小与粒度、读写、只能写在擦除态上、
-// 对齐、越界、可用性与强制失败。
+// 对齐、越界、可用性、强制失败，以及"忙"（后台编程、别的调用占着芯片）与启动期的忙等。
 #include "hal/nvs.hpp"
 #include "mock_hal.hpp"
 #include "mock_os.hpp"
@@ -90,6 +90,85 @@ void erase_clears_the_region_and_failures_are_reported()
     assert(nvs.erase() == hal::nvs::Result::NOT_READY);
 }
 
+void fresh_region_is_idle()
+{
+    mock::nvs::Region region;
+    hal::nvs::Region &nvs = region; // 经接口调用
+    assert(!nvs.busy());
+    assert(region.busy_count() == 0U);
+}
+
+void programming_in_background_reports_busy()
+{
+    mock::nvs::Region region;
+    hal::nvs::Region &nvs = region; // 经接口调用
+    std::uint8_t data[GRANULARITY]{};
+    data[0] = 0x11U;
+    region.set_program_polls(2U);
+    // 写成功：数据交出去了，芯片接着忙两次
+    assert(nvs.write(0U, data, GRANULARITY) == hal::nvs::Result::OK);
+    assert(nvs.busy());
+    std::uint8_t readback[GRANULARITY]{};
+    assert(nvs.read(0U, readback, sizeof(readback)) == hal::nvs::Result::BUSY);
+    assert(region.busy_count() == 1U);
+    // 忙完就能读了
+    assert(!nvs.busy());
+    assert(nvs.read(0U, readback, sizeof(readback)) == hal::nvs::Result::OK);
+    assert(readback[0] == data[0]);
+    // 下一次写照样会忙
+    std::uint8_t second[GRANULARITY]{};
+    second[0] = 0x22U;
+    assert(nvs.write(GRANULARITY, second, GRANULARITY) == hal::nvs::Result::OK);
+    assert(nvs.busy());
+    // 编程中还剩次数时擦除：先等它完成再擦（不返回 BUSY）
+    assert(nvs.erase() == hal::nvs::Result::OK);
+    assert(!nvs.busy());
+    assert(region.is_erased(0U, mock::nvs::REGION_SIZE));
+}
+
+void forced_busy_returns_busy_and_changes_nothing()
+{
+    mock::nvs::Region region;
+    hal::nvs::Region &nvs = region; // 经接口调用
+    std::uint8_t data[GRANULARITY]{};
+    data[0] = 0x5AU;
+    region.force_busy(true);
+    assert(nvs.busy());
+    assert(nvs.write(0U, data, GRANULARITY) == hal::nvs::Result::BUSY);
+    assert(region.busy_count() == 1U);
+    assert(region.is_erased(0U, GRANULARITY)); // 什么都没写
+    assert(nvs.erase() == hal::nvs::Result::BUSY);
+    assert(region.busy_count() == 2U);
+    std::uint8_t readback[GRANULARITY]{};
+    assert(nvs.read(0U, readback, sizeof(readback)) == hal::nvs::Result::BUSY);
+    assert(region.busy_count() == 3U);
+    // 放开后照常
+    region.force_busy(false);
+    assert(!nvs.busy());
+    assert(nvs.write(0U, data, GRANULARITY) == hal::nvs::Result::OK);
+}
+
+void wait_until_idle_waits_for_programming_and_gives_up()
+{
+    mock::nvs::Region region;
+    hal::nvs::Region &nvs = region; // 经接口调用
+    std::uint8_t data[GRANULARITY]{};
+    // 编程中：等几次就落下
+    region.set_program_polls(5U);
+    assert(nvs.write(0U, data, GRANULARITY) == hal::nvs::Result::OK);
+    const hal::os::Microseconds before = hal::os::now_us();
+    assert(hal::nvs::wait_until_idle(nvs, hal::nvs::BOOT_WAIT_LIMIT_US));
+    assert(hal::os::now_us() - before == 5U); // 每次答"忙"推进 1 µs
+    assert(!nvs.busy());
+    // 一直忙：到上限返回 false，时钟推进了至少一个上限
+    region.force_busy(true);
+    const hal::os::Microseconds started = hal::os::now_us();
+    assert(!hal::nvs::wait_until_idle(nvs, hal::nvs::BOOT_WAIT_LIMIT_US));
+    assert(hal::os::now_us() - started >= hal::nvs::BOOT_WAIT_LIMIT_US);
+    region.force_busy(false);
+    assert(hal::nvs::wait_until_idle(nvs, hal::nvs::BOOT_WAIT_LIMIT_US));
+}
+
 } // namespace
 
 int main()
@@ -99,5 +178,9 @@ int main()
     write_requires_alignment_and_erased_area();
     bounds_and_arguments_are_checked();
     erase_clears_the_region_and_failures_are_reported();
+    fresh_region_is_idle();
+    programming_in_background_reports_busy();
+    forced_busy_returns_busy_and_changes_nothing();
+    wait_until_idle_waits_for_programming_and_gives_up();
     return 0;
 }

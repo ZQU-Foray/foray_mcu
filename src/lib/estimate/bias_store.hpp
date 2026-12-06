@@ -26,8 +26,11 @@ namespace estimate
  * b = k·T + c，求值时把温度夹在观测范围外最多 extrapolation_celsius；斜率超过上限时退回常数（护栏）。
  * 全部 float、无堆分配。
  *
- * 区写满时**不在运行期擦除**（擦一个 128 KB 扇区要 CPU 停 1–2 s，会打乱 1 kHz 控制环），
- * record() 直接返回 false；下次 init() 在启动期压缩（保留最新的 maximum_records 条重写）。
+ * 区写满时**不在运行期擦除**（擦整区会占住整颗芯片，会打乱 1 kHz 控制环），record() 返回 SKIPPED；
+ * 下次 init() 在启动期压缩（保留最新的 maximum_records 条重写）。
+ *
+ * 存储后端可能在后台编程：写返回 BUSY 时 record() 原样交回，什么状态都不动，调用方下一拍用同样的参数再试；
+ * 启动期（init() 与压缩）由调用方先等 busy() 落下。
  */
 class BiasStore final
 {
@@ -35,21 +38,43 @@ class BiasStore final
     static constexpr std::size_t RECORD_SIZE{32U};
     static constexpr std::size_t MAXIMUM_POINTS{16U};
 
+    /** 存储后端一次写的结果。 */
+    enum class StorageResult : std::uint8_t
+    {
+        OK = 0U,    // 数据已交给存储器
+        BUSY = 1U,  // 存储器忙：什么都没做，以后再试
+        FAILED = 2U // 其余失败
+    };
+
     /**
      * @brief 记录层的存储后端：一块可以整区擦除的块设备。
      *
      * 用函数指针而不是虚函数：没有分配、没有运行期分派，lib 也不依赖 hal（记录层只管算法，
      * Flash 由调用方接进来）。语义与 hal::nvs 相同：写只能写在擦除态上、按 granularity 对齐、
-     * erase() 是整区。context 由调用方解释（能力里放 hal::nvs::Region 的指针）。
+     * erase() 是整区；write() 返回 OK 时编程可能还在后台进行。context 由调用方解释
+     * （能力里放存储包装用的结构）。
      */
     struct Storage
     {
         void *context;
         std::size_t (*size)(void *context) noexcept;
         std::size_t (*granularity)(void *context) noexcept;
+        // 只在 init() 里用：调用方先等 busy() 落下
         bool (*read)(void *context, std::size_t offset, std::uint8_t *data, std::size_t length) noexcept;
-        bool (*write)(void *context, std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept;
+        StorageResult (*write)(void *context,
+                               std::size_t offset,
+                               const std::uint8_t *data,
+                               std::size_t length) noexcept;
         bool (*erase)(void *context) noexcept;
+    };
+
+    /** record() 的结果。 */
+    enum class RecordResult : std::uint8_t
+    {
+        WRITTEN = 0U, // 写进去了，模型已更新
+        BUSY = 1U,    // 存储器忙：什么都没变，以后用同样的参数再调一次
+        SKIPPED = 2U, // 不可用、温度越界或区满：这条不记，模型不变
+        FAILED = 3U   // 写入失败：available() 变为 false
     };
 
     /** 来自 profile 的参数。 */
@@ -115,9 +140,11 @@ class BiasStore final
      * @param temperature_celsius 这条记录对应的温度（必须有限且在配置范围内）
      * @param bias_rad_per_sec 静止窗口的均值
      * @param window_us 窗口长度，作为拟合权重（0 按 1 计）
-     * @return 设备不可用、区满（等下次启动压缩）或写入失败时返回 false，内存里的模型不变。
+     * @return WRITTEN：写进去了；BUSY：存储器忙，append_slot、sequence_、available 都没动，以后用同样的参数
+     *         再调一次；SKIPPED：设备不可用、温度越界或区满（等下次启动压缩），模型不变；
+     *         FAILED：写入失败，available() 变为 false。
      */
-    [[nodiscard]] bool
+    [[nodiscard]] RecordResult
     record(float temperature_celsius, const math::Vector3 &bias_rad_per_sec, std::uint32_t window_us) noexcept;
 
     [[nodiscard]] const Snapshot &snapshot() const noexcept
@@ -139,7 +166,7 @@ class BiasStore final
     void compact() noexcept;
     void fit() noexcept;
     void append_point(const Point &point) noexcept;
-    [[nodiscard]] bool write_point(std::size_t slot, const Point &point) noexcept;
+    [[nodiscard]] StorageResult write_point(std::size_t slot, const Point &point) noexcept;
     [[nodiscard]] bool read_record(std::size_t slot, Point &point) const noexcept;
     [[nodiscard]] bool slot_erased(std::size_t slot) const noexcept;
 

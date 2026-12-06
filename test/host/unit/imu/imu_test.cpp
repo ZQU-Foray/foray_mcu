@@ -5,6 +5,9 @@
 //            发布的角速度扣掉零偏，yaw 归零后保持在 0 附近；安装方向把传感器 z 轴换到云台 x 轴
 //   degraded 一直在转：快速窗口超时 → DEGRADED，yaw 零点同样在这一刻取
 //   heater   温度到不了目标（加热器坏 / 没接 24 V）：仍用快速零偏进 READY，精确标定一直等温度
+//   busy_runtime 写零偏记录时存储器忙：留着这条，下一拍重试；放开后写进去
+//   busy_boot    启动期要压缩、存储器忙：init() 边等边写，成功
+//   busy_boot_timeout 启动期一直忙：init() 等到上限后放弃，能力照常运行、不卡住
 //   reject   参数检查：没有加热器、安装方向无效、发布间隔为 0、快速窗口为 0
 #include "imu/imu.hpp"
 #include "lib/estimate/bias_store.hpp"
@@ -98,39 +101,77 @@ void setup_sensor()
     set_gyro(0, 0, 0);
 }
 
-// 记录层的存储后端：接到 mock 的 hal::nvs::Region 上（与能力里同一个适配方式）
+// 记录层的存储后端：接到 mock 的 hal::nvs::Region 上（与能力里同一个适配方式）。
+// 测试里的存储操作都是启动期的，waits 为 true：忙就等。
+imu::Imu::StorageAccess g_storage_access{&g_nvs, true};
+
+using StorageResult = estimate::BiasStore::StorageResult;
+using RecordResult = estimate::BiasStore::RecordResult;
+
+hal::nvs::Region &region_of(void *context) noexcept
+{
+    return *static_cast<imu::Imu::StorageAccess *>(context)->region;
+}
+
+bool ready_for_access(void *context) noexcept
+{
+    const auto &access = *static_cast<const imu::Imu::StorageAccess *>(context);
+    return !access.waits || hal::nvs::wait_until_idle(*access.region, hal::nvs::BOOT_WAIT_LIMIT_US);
+}
+
 std::size_t nvs_size(void *context) noexcept
 {
-    return static_cast<const hal::nvs::Region *>(context)->size();
+    return region_of(context).size();
 }
 
 std::size_t nvs_granularity(void *context) noexcept
 {
-    return static_cast<const hal::nvs::Region *>(context)->write_granularity();
+    return region_of(context).write_granularity();
 }
 
 bool nvs_read(void *context, std::size_t offset, std::uint8_t *data, std::size_t length) noexcept
 {
-    return static_cast<const hal::nvs::Region *>(context)->read(offset, data, length) == hal::nvs::Result::OK;
+    if (!ready_for_access(context))
+    {
+        return false;
+    }
+    return static_cast<const hal::nvs::Region &>(region_of(context)).read(offset, data, length) == hal::nvs::Result::OK;
 }
 
-bool nvs_write(void *context, std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept
+StorageResult nvs_write(void *context, std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept
 {
-    return static_cast<hal::nvs::Region *>(context)->write(offset, data, length) == hal::nvs::Result::OK;
+    if (!ready_for_access(context))
+    {
+        return StorageResult::FAILED;
+    }
+    switch (region_of(context).write(offset, data, length))
+    {
+    case hal::nvs::Result::OK:
+        return StorageResult::OK;
+    case hal::nvs::Result::BUSY:
+        return StorageResult::BUSY;
+    default:
+        return StorageResult::FAILED;
+    }
 }
 
 bool nvs_erase(void *context) noexcept
 {
-    return static_cast<hal::nvs::Region *>(context)->erase() == hal::nvs::Result::OK;
+    if (!ready_for_access(context))
+    {
+        return false;
+    }
+    return region_of(context).erase() == hal::nvs::Result::OK;
 }
 
 // 模拟"上一次上电留下了一条记录"
 bool prefill_bias(float temperature_celsius, const math::Vector3 &bias_rad_per_sec)
 {
     estimate::BiasStore store;
-    const estimate::BiasStore::Storage storage{&g_nvs, nvs_size, nvs_granularity, nvs_read, nvs_write, nvs_erase};
+    const estimate::BiasStore::Storage storage{
+        &g_storage_access, nvs_size, nvs_granularity, nvs_read, nvs_write, nvs_erase};
     return store.init(storage, estimate::BiasStore::Config{}) &&
-           store.record(temperature_celsius, bias_rad_per_sec, 5000000U);
+           store.record(temperature_celsius, bias_rad_per_sec, 5000000U) == RecordResult::WRITTEN;
 }
 
 imu::Imu::Parameters fast_parameters(const estimate::AxisMapping &mounting)
@@ -371,9 +412,10 @@ int scenario_stored()
     assert(prefill_bias(40.0F, low));
     {
         estimate::BiasStore store;
-        const estimate::BiasStore::Storage storage{&g_nvs, nvs_size, nvs_granularity, nvs_read, nvs_write, nvs_erase};
+        const estimate::BiasStore::Storage storage{
+            &g_storage_access, nvs_size, nvs_granularity, nvs_read, nvs_write, nvs_erase};
         assert(store.init(storage, estimate::BiasStore::Config{}));
-        assert(store.record(50.0F, high, 5000000U));
+        assert(store.record(50.0F, high, 5000000U) == RecordResult::WRITTEN);
     }
 
     // 温度跟踪默认是关的（Decision-20261125-04 复测后关闭），这个场景专门把它打开来测
@@ -462,6 +504,90 @@ int scenario_stored_moving()
     return 0;
 }
 
+int scenario_busy_runtime()
+{
+    setup_sensor();
+    imu::Imu capability;
+    assert(capability.init(imu::Imu::Config{
+        &g_sensor, &g_heater, &g_accel_pin, &g_gyro_pin, &g_nvs, fast_parameters(estimate::IDENTITY_AXIS_MAPPING)}));
+    bring_up(capability);
+
+    // 快窗口出结果、记录该写的那一拍之前，存储器被占着
+    const float bias_z = 17.0F * GYRO_LSB_RAD;
+    set_gyro(0, 0, 17);
+    g_nvs.force_busy(true);
+    run(capability, 800000U, [](std::uint32_t) {});
+    assert(capability.report().state == topics::imu::State::READY); // 零偏照常生效，只是记录没写
+    assert(std::fabs(capability.report().calibrated_bias_rad_per_sec.z - bias_z) < 1e-4F);
+    assert(capability.report().store_available);
+    assert(capability.report().store_written == 0U);
+    assert(capability.report().store_busy > 0U);     // 遇忙推迟过
+    assert(capability.report().store_dropped == 0U); // 还没到 3 s 的上限，没丢
+    assert(g_nvs.is_erased(0U, 1U));
+
+    // 放开之后下一拍就写进去
+    g_nvs.force_busy(false);
+    const std::uint32_t busy_before = capability.report().store_busy;
+    run(capability, 5000U, [](std::uint32_t) {});
+    assert(capability.report().store_written >= 1U);
+    assert(capability.report().store_busy == busy_before);
+    assert(!g_nvs.is_erased(0U, 1U));
+    assert(g_nvs.busy_count() > 0U);
+    std::puts("imu busy_runtime: 全部通过");
+    return 0;
+}
+
+int scenario_busy_boot()
+{
+    setup_sensor();
+    // 上一次上电留了四条记录，最后一条坏了：启动时扫描停在那里，要把前三条压缩重写
+    assert(prefill_bias(40.0F, math::Vector3{0.0F, 0.0F, 1e-3F}));
+    assert(prefill_bias(41.0F, math::Vector3{0.0F, 0.0F, 2e-3F}));
+    assert(prefill_bias(42.0F, math::Vector3{0.0F, 0.0F, 3e-3F}));
+    assert(prefill_bias(43.0F, math::Vector3{0.0F, 0.0F, 4e-3F}));
+    const std::size_t bad_crc = 3U * mock::nvs::WRITE_GRANULARITY + 30U;
+    g_nvs.poke(bad_crc, static_cast<std::uint8_t>(g_nvs.peek(bad_crc) ^ 0xFFU)); // 第 3 条的 CRC 翻掉
+    // 启动期每次写之前存储器会忙一阵（第二次复制开始才等得上，第一次写之后才置忙）
+    g_nvs.set_program_polls(3U);
+    const hal::os::Microseconds started = hal::os::now_us();
+
+    imu::Imu capability;
+    assert(capability.init(imu::Imu::Config{
+        &g_sensor, &g_heater, &g_accel_pin, &g_gyro_pin, &g_nvs, fast_parameters(estimate::IDENTITY_AXIS_MAPPING)}));
+    // init() 里忙等过（每次写前至少 3 次 busy()），扫描与压缩都完成了
+    assert(capability.report().store_available);
+    assert(capability.report().store_has_bias);
+    assert(capability.report().store_records == 3U); // 前三条好的压回去了
+    assert(hal::os::now_us() - started >= 3U);
+    assert(g_nvs.busy_count() == 0U); // busy() 的忙不算在 read/write/erase 的返回上
+    std::puts("imu busy_boot: 全部通过");
+    return 0;
+}
+
+int scenario_busy_boot_timeout()
+{
+    setup_sensor();
+    // 一直忙：init() 等到上限后放弃存储，能力照常运行
+    g_nvs.force_busy(true);
+    const hal::os::Microseconds started = hal::os::now_us();
+    imu::Imu capability;
+    assert(capability.init(imu::Imu::Config{
+        &g_sensor, &g_heater, &g_accel_pin, &g_gyro_pin, &g_nvs, fast_parameters(estimate::IDENTITY_AXIS_MAPPING)}));
+    assert(!capability.report().store_available);
+    const hal::os::Microseconds waited = hal::os::now_us() - started;
+    assert(waited >= hal::nvs::BOOT_WAIT_LIMIT_US);     // 等到了上限
+    assert(waited < 4U * hal::nvs::BOOT_WAIT_LIMIT_US); // 没有反复等
+
+    // 任务里照常跑：不再尝试写记录（区不可用）
+    set_gyro(0, 0, 17);
+    run(capability, 800000U, [](std::uint32_t) {});
+    assert(capability.report().state == topics::imu::State::READY);
+    assert(capability.report().store_written == 0U);
+    assert(capability.report().store_busy == 0U);
+    std::puts("imu busy_boot_timeout: 全部通过");
+    return 0;
+}
+
 int scenario_reject()
 {
     setup_sensor();
@@ -516,10 +642,25 @@ int main(int argc, char **argv)
     {
         return scenario_heater();
     }
+    if (argc == 2 && std::strcmp(argv[1], "busy_runtime") == 0)
+    {
+        return scenario_busy_runtime();
+    }
+    if (argc == 2 && std::strcmp(argv[1], "busy_boot") == 0)
+    {
+        return scenario_busy_boot();
+    }
+    if (argc == 2 && std::strcmp(argv[1], "busy_boot_timeout") == 0)
+    {
+        return scenario_busy_boot_timeout();
+    }
     if (argc == 2 && std::strcmp(argv[1], "reject") == 0)
     {
         return scenario_reject();
     }
-    std::fprintf(stderr, "用法：%s ready|degraded|stored|stored_moving|heater|reject\n", argv[0]);
+    std::fprintf(stderr,
+                 "用法：%s ready|degraded|stored|stored_moving|heater|busy_runtime|busy_boot|busy_boot_timeout|"
+                 "reject\n",
+                 argv[0]);
     return 2;
 }

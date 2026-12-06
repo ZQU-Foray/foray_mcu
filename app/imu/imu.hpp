@@ -92,6 +92,13 @@ class Imu final
         Parameters parameters;
     };
 
+    /** 存储包装函数用的两个字段：区指针与"现在是启动期还是任务里"。 */
+    struct StorageAccess
+    {
+        hal::nvs::Region *region{nullptr};
+        bool waits{false}; // true：启动期，忙就等；false：任务里，忙就告诉记录层
+    };
+
     /** 上电零偏的来源（READY 之后不再变化）。 */
     enum class BiasSource : std::uint8_t
     {
@@ -121,6 +128,8 @@ class Imu final
         std::size_t store_records;                     // 模型用到的记录条数
         std::size_t store_written;                     // 本次上电写了几条
         bool store_fit_is_line;                        // 模型是直线（否则是常数）
+        std::uint32_t store_busy;                      // 写零偏记录遇忙推迟的次数
+        std::uint32_t store_dropped;                   // 待写的记录等太久被丢掉的次数
         std::uint32_t calibration_restarts;            // 标定窗口因运动、温度重启的次数
         hal::os::Microseconds calibration_sampling_us; // 累计处于采样状态的时间
         math::Vector3 calibrated_bias_rad_per_sec;     // 标定结果（DEGRADED 时为 0）
@@ -152,8 +161,7 @@ class Imu final
 
     void handle_sample(const device::Bmi088SampleRecord &record, bool gyroscope) noexcept;
     void apply_bias(const math::Vector3 &bias_rad_per_sec) noexcept;
-    void
-    store_result(float temperature_celsius, const math::Vector3 &bias_rad_per_sec, std::uint32_t window_us) noexcept;
+    void store_result(const math::Vector3 &bias_rad_per_sec, std::uint32_t window_us) noexcept;
     void apply_bias_at_temperature(float temperature_celsius) noexcept;
     void settle(topics::imu::State state, hal::os::Microseconds now) noexcept;
     [[nodiscard]] topics::imu::Attitude make_attitude(const estimate::Vqf::State &estimate) const noexcept;
@@ -166,6 +174,7 @@ class Imu final
     estimate::GyroBiasCalibration calibration_{};
     estimate::GyroBiasCalibration quick_calibration_{};
     estimate::BiasStore store_{};
+    StorageAccess storage_access_{}; // 存储包装函数的 context：init() 里填区指针，之后只在启动期置一次 waits
     bool quick_applied_{false};   // 上电零偏已经定过（READY 或 DEGRADED）
     bool precise_applied_{false}; // 后台精确标定的结果已交给 VQF
 

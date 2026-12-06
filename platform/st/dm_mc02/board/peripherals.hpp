@@ -167,6 +167,7 @@ class Region final : public hal::nvs::Region
 
     [[nodiscard]] std::size_t size() const noexcept override;
     [[nodiscard]] std::size_t write_granularity() const noexcept override;
+    [[nodiscard]] bool busy() const noexcept override;
     [[nodiscard]] hal::nvs::Result
     read(std::size_t offset, std::uint8_t *data, std::size_t length) const noexcept override;
     [[nodiscard]] hal::nvs::Result

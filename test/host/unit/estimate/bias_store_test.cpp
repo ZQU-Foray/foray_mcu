@@ -1,5 +1,6 @@
 // estimate::BiasStore：日志式记录（追加、CRC、坏记录、区满压缩）、温度模型（常数 / 直线 / 外推夹紧 /
-// 权重 / 斜率护栏）、参数检查、设备不可用与写失败。存储后端用一个进程内的假块设备（带擦除与对齐语义）。
+// 权重 / 斜率护栏）、参数检查、设备不可用、写失败与写遇忙。存储后端用一个进程内的假块设备
+// （带擦除、对齐与"忙"的语义）。
 #include "lib/estimate/bias_store.hpp"
 
 #include <array>
@@ -16,11 +17,15 @@ namespace
 constexpr std::size_t REGION_SIZE{4096U};
 constexpr std::size_t GRANULARITY{32U};
 
+using RecordResult = estimate::BiasStore::RecordResult;
+using StorageResult = estimate::BiasStore::StorageResult;
+
 struct FakeStorage
 {
     std::array<std::uint8_t, REGION_SIZE> bytes{};
     std::size_t write_count{0U};
     std::size_t erase_count{0U};
+    std::size_t busy_writes{0U}; // 接下来这么多次写返回 BUSY（模拟后台编程），之后照常写
     bool fail_write{false};
     bool fail_erase{false};
     bool available{true};
@@ -47,24 +52,29 @@ bool device_read(void *context, std::size_t offset, std::uint8_t *data, std::siz
     return true;
 }
 
-bool device_write(void *context, std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept
+StorageResult device_write(void *context, std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept
 {
     auto &device = *static_cast<FakeStorage *>(context);
+    if (device.busy_writes > 0U)
+    {
+        --device.busy_writes;
+        return StorageResult::BUSY;
+    }
     if (device.fail_write || data == nullptr || length == 0U || offset > REGION_SIZE || length > REGION_SIZE - offset ||
         (offset % GRANULARITY) != 0U || (length % GRANULARITY) != 0U)
     {
-        return false;
+        return StorageResult::FAILED;
     }
     for (std::size_t index = 0U; index < length; ++index)
     {
         if (device.bytes[offset + index] != 0xFFU)
         {
-            return false;
+            return StorageResult::FAILED;
         }
     }
     std::memcpy(device.bytes.data() + offset, data, length);
     ++device.write_count;
-    return true;
+    return StorageResult::OK;
 }
 
 bool device_erase(void *context) noexcept
@@ -131,7 +141,7 @@ void one_record_gives_a_constant()
     fill_erased(device);
     estimate::BiasStore store;
     assert(store.init(storage_of(device), fast_config()));
-    assert(store.record(42.0F, BIAS_A, 500000U));
+    assert(store.record(42.0F, BIAS_A, 500000U) == RecordResult::WRITTEN);
     assert(store.has_bias() && !store.snapshot().fit_is_line);
     assert(close(store.newest_temperature_celsius(), 42.0F));
     assert(close(store.bias_at(42.0F), BIAS_A));
@@ -149,8 +159,8 @@ void two_temperatures_give_a_line_and_clamp()
     assert(store.init(storage_of(device), fast_config()));
     const math::Vector3 low{0.010F, -0.010F, 0.020F};
     const math::Vector3 high{0.020F, -0.020F, 0.030F};
-    assert(store.record(40.0F, low, 500000U));
-    assert(store.record(50.0F, high, 5000000U));
+    assert(store.record(40.0F, low, 500000U) == RecordResult::WRITTEN);
+    assert(store.record(50.0F, high, 5000000U) == RecordResult::WRITTEN);
     assert(store.snapshot().fit_is_line);
     const math::Vector3 middle = store.bias_at(45.0F);
     assert(close(middle, math::Vector3{0.015F, -0.015F, 0.025F}));
@@ -166,12 +176,14 @@ void weights_favour_the_longer_window()
     fill_erased(device);
     estimate::BiasStore store;
     assert(store.init(storage_of(device), fast_config()));
-    assert(store.record(42.0F, math::Vector3{0.010F, 0.0F, 0.0F}, 500000U));  // 快窗口：权重 500
-    assert(store.record(42.0F, math::Vector3{0.020F, 0.0F, 0.0F}, 5000000U)); // 精确：权重 5000
+    assert(store.record(42.0F, math::Vector3{0.010F, 0.0F, 0.0F}, 500000U) ==
+           RecordResult::WRITTEN); // 快窗口：权重 500
+    assert(store.record(42.0F, math::Vector3{0.020F, 0.0F, 0.0F}, 5000000U) ==
+           RecordResult::WRITTEN); // 精确：权重 5000
     assert(!store.snapshot().fit_is_line);
     assert(std::fabs(store.bias_at(42.0F).x - 0.0190909F) < 1e-5F);
     // 窗口为 0 按 1 ms 计，不让权重变成 0
-    assert(store.record(43.0F, math::Vector3{0.5F, 0.0F, 0.0F}, 0U));
+    assert(store.record(43.0F, math::Vector3{0.5F, 0.0F, 0.0F}, 0U) == RecordResult::WRITTEN);
     assert(store.snapshot().records == 3U);
 }
 
@@ -181,8 +193,9 @@ void steep_slope_falls_back_to_constant()
     fill_erased(device);
     estimate::BiasStore store;
     assert(store.init(storage_of(device), fast_config()));
-    assert(store.record(40.0F, math::Vector3{0.0F, 0.0F, 0.0F}, 1000000U));
-    assert(store.record(50.0F, math::Vector3{1.0F, 0.0F, 0.0F}, 1000000U)); // 0.1 rad/s/℃ > 上限 0.02
+    assert(store.record(40.0F, math::Vector3{0.0F, 0.0F, 0.0F}, 1000000U) == RecordResult::WRITTEN);
+    assert(store.record(50.0F, math::Vector3{1.0F, 0.0F, 0.0F}, 1000000U) ==
+           RecordResult::WRITTEN); // 0.1 rad/s/℃ > 上限 0.02
     assert(!store.snapshot().fit_is_line);
     assert(close(store.bias_at(45.0F), math::Vector3{0.5F, 0.0F, 0.0F}));
 }
@@ -193,9 +206,9 @@ void corrupt_record_stops_the_scan_and_compacts()
     fill_erased(device);
     estimate::BiasStore store;
     assert(store.init(storage_of(device), fast_config()));
-    assert(store.record(40.0F, BIAS_A, 1000000U));
-    assert(store.record(41.0F, BIAS_A, 1000000U));
-    assert(store.record(42.0F, BIAS_A, 1000000U));
+    assert(store.record(40.0F, BIAS_A, 1000000U) == RecordResult::WRITTEN);
+    assert(store.record(41.0F, BIAS_A, 1000000U) == RecordResult::WRITTEN);
+    assert(store.record(42.0F, BIAS_A, 1000000U) == RecordResult::WRITTEN);
     // 第 1 条（槽 1）的 CRC 位置翻一位
     device.bytes[GRANULARITY * 1U + 30U] ^= 0xFFU;
 
@@ -205,7 +218,7 @@ void corrupt_record_stops_the_scan_and_compacts()
     assert(reopened.snapshot().records == 1U); // 只留着槽 0 那条
     assert(close(reopened.newest_temperature_celsius(), 40.0F));
     assert(reopened.snapshot().append_slot == 1U);
-    assert(reopened.record(41.0F, BIAS_A, 1000000U)); // 压缩之后还能写
+    assert(reopened.record(41.0F, BIAS_A, 1000000U) == RecordResult::WRITTEN); // 压缩之后还能写
 }
 
 void full_region_compacts_at_open()
@@ -218,10 +231,11 @@ void full_region_compacts_at_open()
     for (std::size_t index = 0U; index < capacity; ++index)
     {
         const float temperature = 40.0F + static_cast<float>(index % 10U);
-        assert(store.record(temperature, math::Vector3{0.01F, 0.0F, 0.0F}, 1000000U));
+        assert(store.record(temperature, math::Vector3{0.01F, 0.0F, 0.0F}, 1000000U) == RecordResult::WRITTEN);
     }
     assert(store.snapshot().append_slot == capacity);
-    assert(!store.record(45.0F, math::Vector3{0.02F, 0.0F, 0.0F}, 1000000U)); // 区满：运行期不擦
+    assert(store.record(45.0F, math::Vector3{0.02F, 0.0F, 0.0F}, 1000000U) ==
+           RecordResult::SKIPPED); // 区满：运行期不擦
     const float newest = store.newest_temperature_celsius();
 
     estimate::BiasStore reopened;
@@ -230,7 +244,7 @@ void full_region_compacts_at_open()
     assert(reopened.snapshot().records == fast_config().maximum_records);
     assert(close(reopened.newest_temperature_celsius(), newest));
     assert(reopened.snapshot().append_slot == fast_config().maximum_records);
-    assert(reopened.record(45.0F, math::Vector3{0.02F, 0.0F, 0.0F}, 1000000U));
+    assert(reopened.record(45.0F, math::Vector3{0.02F, 0.0F, 0.0F}, 1000000U) == RecordResult::WRITTEN);
 }
 
 void interrupted_erase_is_recovered()
@@ -243,7 +257,7 @@ void interrupted_erase_is_recovered()
     assert(store.init(storage_of(device), fast_config()));
     assert(store.snapshot().compactions == 1U && device.erase_count == 1U);
     assert(!store.has_bias() && store.snapshot().append_slot == 0U);
-    assert(store.record(42.0F, BIAS_A, 1000000U));
+    assert(store.record(42.0F, BIAS_A, 1000000U) == RecordResult::WRITTEN);
 }
 
 void persistence_across_instances()
@@ -253,8 +267,8 @@ void persistence_across_instances()
     {
         estimate::BiasStore first;
         assert(first.init(storage_of(device), fast_config()));
-        assert(first.record(43.5F, BIAS_A, 5000000U));
-        assert(first.record(48.0F, math::Vector3{0.012F, -0.011F, 0.004F}, 5000000U));
+        assert(first.record(43.5F, BIAS_A, 5000000U) == RecordResult::WRITTEN);
+        assert(first.record(48.0F, math::Vector3{0.012F, -0.011F, 0.004F}, 5000000U) == RecordResult::WRITTEN);
     }
     estimate::BiasStore second;
     assert(second.init(storage_of(device), fast_config()));
@@ -262,6 +276,25 @@ void persistence_across_instances()
     assert(close(second.newest_temperature_celsius(), 48.0F));
     assert(close(second.bias_at(45.75F), math::Vector3{0.011F, -0.010F, 0.0035F}));
     assert(second.snapshot().written == 0U);
+}
+
+void busy_write_keeps_state_and_retries()
+{
+    FakeStorage device;
+    fill_erased(device);
+    estimate::BiasStore store;
+    assert(store.init(storage_of(device), fast_config()));
+    device.busy_writes = 1U;
+    assert(store.record(42.0F, BIAS_A, 1000000U) == RecordResult::BUSY);
+    // 忙的时候什么都没动：没有写进去、追加位置与序号不变、模型不变、设备仍然可用
+    assert(store.snapshot().written == 0U && store.snapshot().append_slot == 0U && store.snapshot().records == 0U);
+    assert(store.snapshot().sequence == 1U);
+    assert(!store.has_bias() && store.available());
+    assert(device.write_count == 0U);
+    // 用同样的参数再调一次就写进去了
+    assert(store.record(42.0F, BIAS_A, 1000000U) == RecordResult::WRITTEN);
+    assert(store.snapshot().written == 1U && device.write_count == 1U);
+    assert(close(store.bias_at(42.0F), BIAS_A));
 }
 
 void rejects_bad_config_and_bad_input()
@@ -283,9 +316,10 @@ void rejects_bad_config_and_bad_input()
     assert(!store.init(storage_of(device), config));
 
     assert(store.init(storage_of(device), fast_config()));
-    assert(!store.record(std::numeric_limits<float>::quiet_NaN(), BIAS_A, 1000000U));
-    assert(!store.record(200.0F, BIAS_A, 1000000U));
-    assert(!store.record(40.0F, math::Vector3{std::numeric_limits<float>::infinity(), 0.0F, 0.0F}, 1000000U));
+    assert(store.record(std::numeric_limits<float>::quiet_NaN(), BIAS_A, 1000000U) == RecordResult::SKIPPED);
+    assert(store.record(200.0F, BIAS_A, 1000000U) == RecordResult::SKIPPED);
+    assert(store.record(40.0F, math::Vector3{std::numeric_limits<float>::infinity(), 0.0F, 0.0F}, 1000000U) ==
+           RecordResult::SKIPPED);
     assert(!store.has_bias());
 }
 
@@ -297,13 +331,13 @@ void unavailable_or_failing_device_is_tolerated()
     estimate::BiasStore store;
     assert(store.init(storage_of(device), fast_config()));
     assert(!store.available() && !store.has_bias());
-    assert(!store.record(42.0F, BIAS_A, 1000000U));
+    assert(store.record(42.0F, BIAS_A, 1000000U) == RecordResult::SKIPPED);
 
     device.available = true;
     assert(store.init(storage_of(device), fast_config()));
     assert(store.available());
     device.fail_write = true;
-    assert(!store.record(42.0F, BIAS_A, 1000000U));
+    assert(store.record(42.0F, BIAS_A, 1000000U) == RecordResult::FAILED);
     assert(!store.available()); // 写失败之后不再尝试
     device.fail_write = false;
     device.fail_erase = true;
@@ -326,6 +360,7 @@ int main()
     full_region_compacts_at_open();
     interrupted_erase_is_recovered();
     persistence_across_instances();
+    busy_write_keeps_state_and_retries();
     rejects_bad_config_and_bad_input();
     unavailable_or_failing_device_is_tolerated();
     return 0;

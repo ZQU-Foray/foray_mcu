@@ -82,6 +82,12 @@ std::size_t Region::write_granularity() const noexcept
     return index_ == 0U ? WRITE_GRANULARITY : 0U;
 }
 
+bool Region::busy() const noexcept
+{
+    // 内部 Flash 是同步的：write()/erase() 返回时已经完成，永不"忙"
+    return false;
+}
+
 Result Region::read(std::size_t offset, std::uint8_t *data, std::size_t length) const noexcept
 {
     if (index_ != 0U)

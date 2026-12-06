@@ -1,6 +1,8 @@
 #ifndef HAL_NVS_HPP
 #define HAL_NVS_HPP
 
+#include "hal/os/clock.hpp"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -18,18 +20,24 @@ enum class Result : std::uint8_t
     NOT_ALIGNED = 3U,      // 写偏移或长度不是 write_granularity() 的整数倍
     NOT_ERASED = 4U,       // 要写的位置不是擦除态，必须先整区擦除
     UNSUPPORTED = 5U,      // 这块板没有实现这一区
-    ERROR = 6U             // Flash 操作失败（写保护、ECC、供电跌落等）
+    ERROR = 6U,            // Flash 操作失败（写保护、ECC、供电跌落等）
+    BUSY = 7U // 存储器正在编程或擦除，或另一个调用正在用这颗芯片：什么都没做，以后再试
 };
 
 /**
- * @brief 一块非易失存储区（抽象接口）：一块 Flash 区。
+ * @brief 一块非易失存储区（抽象接口）：一块可以反复擦写的 Flash 区。
  *
- * 语义按 Flash 来（不隐藏物理约束，上层的日志式记录要自己利用它们）：
- * - read()：任意偏移、任意长度，读的是 Flash 里的原始内容；任务与框架中断里都能调用，不阻塞；
- * - write()：只能往**擦除态**（0xFF）上写，偏移与长度都要按 write_granularity() 对齐（DM-MC02 为 32 B，
- *   H7 的 Flash word）；地址被占用时返回 NOT_ERASED，不会覆盖旧数据；
- * - erase()：整区擦除（一个扇区），任务里调用；DM-MC02 的 128 KB 扇区要 1–2 s，这期间 CPU 取指会停，
- *   所以只在启动期、还没有任务跑的时候调用。擦到一半掉电会让整区内容不可用（记录层用 CRC 兜住）。
+ * 语义按块设备来（不隐藏物理约束，上层的日志式记录要自己利用它们）：
+ * - read()：读的是 Flash 里的原始内容；经总线访问的存储器只能在任务里调用，忙时返回 BUSY；
+ * - write()：数据交给存储器就返回 OK，编程可能还在后台进行；只能往**擦除态**（0xFF）上写，
+ *   偏移与长度都要按 write_granularity() 对齐，地址被占用时返回 NOT_ERASED，不会覆盖旧数据；
+ *   一次写不跨 256 B 页：偏移与长度按 write_granularity() 对齐、长度不超过它，就不会跨；
+ * - erase()：整区擦除，阻塞到擦完，只在启动期调用。前一次编程还没完成时先等它；
+ * - busy()：存储器正在编程或擦除，或另一个调用正在用这颗芯片。不阻塞，任务与框架中断里都能调用；
+ *   为 true 时 read()/write() 返回 BUSY。
+ *
+ * 掉电时最后一次写可能不完整，记录层用 CRC 兜住（零偏记录与参数快照都是追加写 + CRC）。
+ * 内部 Flash 的实现同步完成，永不返回 BUSY；外部 Flash 的实现发出编程后立即返回，完成靠中断。
  *
  * 不能拷贝：能力与驱动在构造时拿引用，Config 里存指针。
  */
@@ -46,30 +54,40 @@ class Region
     [[nodiscard]] virtual std::size_t size() const noexcept = 0;
 
     /**
-     * @brief 最小可写对齐，字节数（DM-MC02 为 32）。
+     * @brief 最小可写对齐，字节数（内部 Flash 与外部 Flash 都是 32）。
      * @note 任务与框架中断里都能调用，不阻塞。
      */
     [[nodiscard]] virtual std::size_t write_granularity() const noexcept = 0;
 
     /**
-     * @brief 读原始内容。Flash 是内存映射的，读不阻塞，任务与框架中断里都能调用。
-     * @return 成功返回 OK；这块板没有这一区返回 UNSUPPORTED；
+     * @brief 存储器正在编程或擦除，或另一个调用正在用这颗芯片。
+     * @note 任务与框架中断里都能调用，不阻塞。为 true 时 read()/write() 返回 BUSY。
+     */
+    [[nodiscard]] virtual bool busy() const noexcept = 0;
+
+    /**
+     * @brief 读原始内容。
+     * @return 成功返回 OK；这块板没有这一区返回 UNSUPPORTED；存储器忙返回 BUSY；
      *         指针为空、长度为 0、offset + length 超出这一区返回 INVALID_ARGUMENT。
+     * @note 只在任务里调用（外部 Flash 要经总线传输）；存储器忙时返回 BUSY，调用方下一拍再试。
      */
     [[nodiscard]] virtual Result read(std::size_t offset, std::uint8_t *data, std::size_t length) const noexcept = 0;
 
     /**
      * @brief 把 data 写到 offset，要求 offset 与 length 按 write_granularity() 对齐、目标已经是擦除态。
-     * @return 成功返回 OK；对齐不符返回 NOT_ALIGNED；目标不是擦除态返回 NOT_ERASED；其余同 read()。
-     * @note 只在任务里调用。写一个 32 B 的 Flash word 约几十 µs，期间 CPU 取指会停；
-     *       不要在框架中断里调用，也不要在 DMA 正在读这块 Flash 时调用。
+     * @return 成功返回 OK（数据已交给存储器，编程可能还在后台进行）；对齐不符返回 NOT_ALIGNED；
+     *         目标不是擦除态返回 NOT_ERASED；存储器忙返回 BUSY；其余同 read()。
+     * @note 在任务里调用：返回 OK 时编程可能还没完成，芯片在编程期间整个区都读不了，busy() 仍为 true。
+     *       一次写不跨 256 B 页：偏移与长度按 write_granularity() 对齐、长度不超过它，就不会跨。
      */
     [[nodiscard]] virtual Result write(std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept = 0;
 
     /**
-     * @brief 把整区擦成 0xFF。
-     * @return 成功返回 OK；这块板没有这一区返回 UNSUPPORTED；其余失败返回 ERROR。
-     * @note 只在任务里调用，而且只在启动期（还没有任务与 DMA 在跑）调用：DM-MC02 上要 1–2 s。
+     * @brief 把整区擦成 0xFF，阻塞到擦完。
+     * @return 成功返回 OK；这块板没有这一区返回 UNSUPPORTED；另一个调用正在用这颗芯片返回 BUSY；
+     *         其余失败返回 ERROR。
+     * @note 只在启动期（还没有任务在跑）调用：外部 Flash 的 128 KB 区是两个 64 KB 块，约 0.3 s。
+     *       前一次编程还没完成时先等它；永远不返回 BUSY 表示"正在等编程完成"。
      */
     [[nodiscard]] virtual Result erase() noexcept = 0;
 
@@ -77,6 +95,27 @@ class Region
     constexpr Region() noexcept = default;
     ~Region() = default; // 非虚析构：对象不经基类删除；虚析构会把 operator delete 与 malloc 链接进固件
 };
+
+/** 启动期等一次编程的上限：手册的页编程最长约 3 ms，留余量。 */
+inline constexpr hal::os::Microseconds BOOT_WAIT_LIMIT_US{50000U};
+
+/**
+ * @brief 启动期用：忙等到 busy() 为 false，最多 limit_us。
+ * @return 等到了返回 true，超时返回 false。
+ * @note 只在 boot_init() 里（单线程）调用。任务里遇 BUSY 应下一拍再试，不要在这里转圈。
+ */
+[[nodiscard]] inline bool wait_until_idle(const Region &region, hal::os::Microseconds limit_us) noexcept
+{
+    const hal::os::Microseconds start = hal::os::now_us();
+    while (region.busy())
+    {
+        if (hal::os::has_elapsed(start, limit_us))
+        {
+            return false;
+        }
+    }
+    return true;
+}
 
 } // namespace hal::nvs
 

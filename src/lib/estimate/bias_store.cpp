@@ -156,7 +156,8 @@ void BiasStore::compact() noexcept
     std::size_t rewritten = 0U;
     for (std::size_t index = 0U; index < count_; ++index)
     {
-        if (!write_point(index, points_[index]))
+        // 启动期：调用方已经等过 busy()，写的结果不是 OK 就按失败处理
+        if (write_point(index, points_[index]) != StorageResult::OK)
         {
             snapshot_.available = false;
             break;
@@ -292,19 +293,18 @@ math::Vector3 BiasStore::bias_at(float temperature_celsius) const noexcept
         slope_.x * query + constant_bias_.x, slope_.y * query + constant_bias_.y, slope_.z * query + constant_bias_.z};
 }
 
-bool BiasStore::record(float temperature_celsius,
-                       const math::Vector3 &bias_rad_per_sec,
-                       std::uint32_t window_us) noexcept
+BiasStore::RecordResult
+BiasStore::record(float temperature_celsius, const math::Vector3 &bias_rad_per_sec, std::uint32_t window_us) noexcept
 {
     if (!snapshot_.available || !std::isfinite(temperature_celsius) || !finite(bias_rad_per_sec) ||
         temperature_celsius < config_.minimum_temperature_celsius ||
         temperature_celsius > config_.maximum_temperature_celsius)
     {
-        return false;
+        return RecordResult::SKIPPED;
     }
     if (snapshot_.append_slot >= snapshot_.capacity)
     {
-        return false; // 区满：不在运行期擦除，下次 init() 压缩
+        return RecordResult::SKIPPED; // 区满：不在运行期擦除，下次 init() 压缩
     }
     Point point{};
     point.temperature_celsius = temperature_celsius;
@@ -313,20 +313,25 @@ bool BiasStore::record(float temperature_celsius,
     const std::uint32_t weight = std::max<std::uint32_t>(1U, std::min<std::uint32_t>(65535U, milliseconds));
     point.weight = static_cast<std::uint16_t>(weight);
     point.sequence = sequence_;
-    if (!write_point(snapshot_.append_slot, point))
+    const StorageResult written = write_point(snapshot_.append_slot, point);
+    if (written == StorageResult::BUSY)
+    {
+        return RecordResult::BUSY; // 存储器忙：这一条以后再写，模型与序号都不动
+    }
+    if (written != StorageResult::OK)
     {
         snapshot_.available = false;
-        return false;
+        return RecordResult::FAILED;
     }
     ++snapshot_.append_slot;
     ++snapshot_.written;
     ++sequence_;
     append_point(point);
     fit();
-    return true;
+    return RecordResult::WRITTEN;
 }
 
-bool BiasStore::write_point(std::size_t slot, const Point &point) noexcept
+BiasStore::StorageResult BiasStore::write_point(std::size_t slot, const Point &point) noexcept
 {
     std::array<std::uint8_t, MAXIMUM_STRIDE> buffer{}; // 擦除态写 0 是允许的，多出来的对齐字节留 0
     put_u32(buffer.data() + 0U, MAGIC);

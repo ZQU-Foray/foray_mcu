@@ -142,8 +142,9 @@ inline constexpr std::size_t REGION_SIZE{4096U};
 inline constexpr std::size_t WRITE_GRANULARITY{32U};
 
 /**
- * hal::nvs::Region 的替身对象。新建时：擦除态（0xFF）、可用、写/擦结果正常、计数为 0。
+ * hal::nvs::Region 的替身对象。新建时：擦除态（0xFF）、可用、写/擦结果正常、不忙、计数为 0。
  * 参数检查与 DM-MC02 的 port 一致：只能写在擦除态上、按 32 B 对齐、擦除是整区。全部函数线程安全。
+ * 能模拟"存储器忙"（后台编程）与"别的调用占着芯片"，用来测重试路径。
  */
 class Region final : public hal::nvs::Region
 {
@@ -152,18 +153,32 @@ class Region final : public hal::nvs::Region
 
     [[nodiscard]] std::size_t size() const noexcept override;
     [[nodiscard]] std::size_t write_granularity() const noexcept override;
+    [[nodiscard]] bool busy() const noexcept override;
     [[nodiscard]] hal::nvs::Result
     read(std::size_t offset, std::uint8_t *data, std::size_t length) const noexcept override;
     [[nodiscard]] hal::nvs::Result
     write(std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept override;
     [[nodiscard]] hal::nvs::Result erase() noexcept override;
 
-    /** 设置区是否可用；不可用时 read()/write()/erase() 返回 NOT_READY。 */
+    /** 设置区是否可用；不可用时 read()/write()/erase() 返回 NOT_READY，busy() 为 false。 */
     void set_ready(bool ready) noexcept;
 
     /** 强制 write()/erase() 的返回值（OK = 正常执行；NOT_ERASED 只影响写检查之前）。 */
     void set_write_result(hal::nvs::Result result) noexcept;
     void set_erase_result(hal::nvs::Result result) noexcept;
+
+    /**
+     * @brief 之后每次成功的 write()，让接下来 polls 次 busy()/read()/write()/erase() 看到"忙"（模拟后台编程）。
+     * @note 默认 0：写完立即空闲。看到"忙"一次就消耗一次计数；erase() 例外，遇到"编程中"时清掉计数再擦，
+     *       相当于等它完成。
+     */
+    void set_program_polls(std::size_t polls) noexcept;
+
+    /** 一直忙（模拟别的调用占着芯片），直到 force_busy(false)。erase() 在这时返回 BUSY。 */
+    void force_busy(bool busy) noexcept;
+
+    /** read()、write()、erase() 返回过 BUSY 的次数。 */
+    [[nodiscard]] std::size_t busy_count() const noexcept;
 
     [[nodiscard]] std::size_t write_count() const noexcept;
     [[nodiscard]] std::size_t erase_count() const noexcept;
@@ -176,10 +191,17 @@ class Region final : public hal::nvs::Region
     [[nodiscard]] std::uint8_t peek(std::size_t offset) const noexcept;
 
   private:
+    /** 调用方持有 mutex_：答一次"忙"就消耗一次编程计数。 */
+    [[nodiscard]] bool consume_busy() const noexcept;
+
     mutable std::mutex mutex_;
     bool ready_{true};
     hal::nvs::Result write_result_{hal::nvs::Result::OK}; // OK：正常写；其他：直接返回它
     hal::nvs::Result erase_result_{hal::nvs::Result::OK};
+    std::size_t program_polls_{0U};        // 每次成功写之后要"忙"几次
+    mutable std::size_t program_left_{0U}; // 还剩几次（busy() 是 const，计数用 mutable）
+    bool forced_busy_{false};
+    mutable std::size_t busy_count_{0U};
     std::size_t write_count_{0U};
     std::size_t erase_count_{0U};
     std::array<std::uint8_t, REGION_SIZE> bytes_{};

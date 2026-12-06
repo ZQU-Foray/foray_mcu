@@ -16,30 +16,63 @@ constexpr float ACCEL_OUTPUT_RATE_HZ{1600.0F}; // Bmi088Accel 固定配置为 16
 // 快窗口出结果时温度寄存器可能还没更新（1.28 s 才更新一次）：等这么久还没有温度就丢掉这条记录
 constexpr hal::os::Microseconds PENDING_RECORD_TIMEOUT_US{3000000U};
 
-// estimate::BiasStore 的存储后端接到 hal::nvs::Region 上（记录层只管算法，不依赖 hal）
+// estimate::BiasStore 的存储后端接到 hal::nvs::Region 上（记录层只管算法，不依赖 hal）。
+// context 是 Imu::StorageAccess：启动期忙就等（wait_until_idle），任务里只把 BUSY 交回记录层。
+hal::nvs::Region &region_of(void *context) noexcept
+{
+    return *static_cast<imu::Imu::StorageAccess *>(context)->region;
+}
+
+bool ready_for_access(void *context) noexcept
+{
+    const auto &access = *static_cast<const imu::Imu::StorageAccess *>(context);
+    return !access.waits || hal::nvs::wait_until_idle(*access.region, hal::nvs::BOOT_WAIT_LIMIT_US);
+}
+
 std::size_t nvs_size(void *context) noexcept
 {
-    return static_cast<const hal::nvs::Region *>(context)->size();
+    return region_of(context).size();
 }
 
 std::size_t nvs_granularity(void *context) noexcept
 {
-    return static_cast<const hal::nvs::Region *>(context)->write_granularity();
+    return region_of(context).write_granularity();
 }
 
 bool nvs_read(void *context, std::size_t offset, std::uint8_t *data, std::size_t length) noexcept
 {
-    return static_cast<const hal::nvs::Region *>(context)->read(offset, data, length) == hal::nvs::Result::OK;
+    if (!ready_for_access(context))
+    {
+        return false;
+    }
+    return static_cast<const hal::nvs::Region &>(region_of(context)).read(offset, data, length) == hal::nvs::Result::OK;
 }
 
-bool nvs_write(void *context, std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept
+estimate::BiasStore::StorageResult
+nvs_write(void *context, std::size_t offset, const std::uint8_t *data, std::size_t length) noexcept
 {
-    return static_cast<hal::nvs::Region *>(context)->write(offset, data, length) == hal::nvs::Result::OK;
+    if (!ready_for_access(context))
+    {
+        return estimate::BiasStore::StorageResult::FAILED;
+    }
+    switch (region_of(context).write(offset, data, length))
+    {
+    case hal::nvs::Result::OK:
+        return estimate::BiasStore::StorageResult::OK;
+    case hal::nvs::Result::BUSY:
+        return estimate::BiasStore::StorageResult::BUSY;
+    default:
+        return estimate::BiasStore::StorageResult::FAILED;
+    }
 }
 
 bool nvs_erase(void *context) noexcept
 {
-    return static_cast<hal::nvs::Region *>(context)->erase() == hal::nvs::Result::OK;
+    if (!ready_for_access(context))
+    {
+        return false;
+    }
+    return region_of(context).erase() == hal::nvs::Result::OK;
 }
 
 } // namespace
@@ -64,12 +97,16 @@ bool Imu::init(const Config &config) noexcept
     {
         return false;
     }
-    // 零偏-温度记录：区满或中间有坏记录时在这里压缩（整区擦除），必须在只有启动代码跑的时候
-    const estimate::BiasStore::Storage storage{config_.nvs, nvs_size, nvs_granularity, nvs_read, nvs_write, nvs_erase};
+    // 零偏-温度记录：区满或中间有坏记录时在这里压缩（整区擦除），必须在只有启动代码跑的时候。
+    // 启动期遇忙就等（启动期是单线程，中断开着，外部 Flash 的编程完成靠中断）；init() 之后进任务，忙就推迟。
+    storage_access_ = StorageAccess{config.nvs, true};
+    const estimate::BiasStore::Storage storage{
+        &storage_access_, nvs_size, nvs_granularity, nvs_read, nvs_write, nvs_erase};
     if (!store_.init(storage, config.parameters.bias_store))
     {
         return false;
     }
+    storage_access_.waits = false;
     event_publisher_ = topics::imu::event.claim_publisher();
     attitude_publisher_ = topics::imu::attitude.claim_publisher();
     if (!event_publisher_ || !attitude_publisher_)
@@ -174,9 +211,7 @@ void Imu::step(hal::os::Microseconds now) noexcept
             apply_bias(quick.bias_rad_per_sec);
             report_.calibrated_bias_rad_per_sec = quick.bias_rad_per_sec;
             report_.bias_temperature_celsius = has_temperature_ ? temperature_celsius_ : 0.0F;
-            store_result(has_temperature_ ? temperature_celsius_ : 0.0F,
-                         quick.bias_rad_per_sec,
-                         config_.parameters.quick_calibration.window_us);
+            store_result(quick.bias_rad_per_sec, config_.parameters.quick_calibration.window_us);
             quick_applied_ = true;
             if (report_.state == topics::imu::State::SETTLING)
             {
@@ -207,9 +242,7 @@ void Imu::step(hal::os::Microseconds now) noexcept
         report_.bias_temperature_celsius = has_temperature_ ? temperature_celsius_ : 0.0F;
         precise_applied_ = true;
         report_.precise_applied = true;
-        store_result(has_temperature_ ? temperature_celsius_ : 0.0F,
-                     calibration.bias_rad_per_sec,
-                     config_.parameters.calibration.window_us);
+        store_result(calibration.bias_rad_per_sec, config_.parameters.calibration.window_us);
         if (report_.state == topics::imu::State::SETTLING)
         {
             // 精确标定比快速窗口还先出结果（参数极端时）：它来定 READY
@@ -219,17 +252,26 @@ void Imu::step(hal::os::Microseconds now) noexcept
         }
     }
 
-    // 5) 待写的记录：温度到了就写，太久没有温度就丢掉
+    // 5) 待写的记录：温度到了就写；存储器忙就留着，下一拍再写；太久没有温度或一直忙就丢掉
     if (pending_record_.active)
     {
         if (has_temperature_)
         {
-            (void)store_.record(temperature_celsius_, pending_record_.bias_rad_per_sec, pending_record_.window_us);
-            pending_record_.active = false;
+            const estimate::BiasStore::RecordResult result =
+                store_.record(temperature_celsius_, pending_record_.bias_rad_per_sec, pending_record_.window_us);
+            if (result == estimate::BiasStore::RecordResult::BUSY)
+            {
+                ++report_.store_busy; // 留着，下一拍再写
+            }
+            else
+            {
+                pending_record_.active = false;
+            }
         }
-        else if (hal::os::has_elapsed(pending_record_.queued_us, PENDING_RECORD_TIMEOUT_US, now))
+        if (pending_record_.active && hal::os::has_elapsed(pending_record_.queued_us, PENDING_RECORD_TIMEOUT_US, now))
         {
             pending_record_.active = false;
+            ++report_.store_dropped;
         }
     }
     report_.store_written = store_.snapshot().written;
@@ -308,19 +350,13 @@ void Imu::apply_bias_at_temperature(float temperature_celsius) noexcept
     report_.bias_temperature_celsius = temperature_celsius;
 }
 
-void Imu::store_result(float temperature_celsius,
-                       const math::Vector3 &bias_rad_per_sec,
-                       std::uint32_t window_us) noexcept
+void Imu::store_result(const math::Vector3 &bias_rad_per_sec, std::uint32_t window_us) noexcept
 {
     if (!store_.available())
     {
         return;
     }
-    if (has_temperature_ && std::isfinite(temperature_celsius))
-    {
-        (void)store_.record(temperature_celsius, bias_rad_per_sec, window_us);
-        return;
-    }
+    // 一律排进待写记录：同一拍的第 5 段就写（温度到了的话），遇忙下一拍再试
     pending_record_.active = true;
     pending_record_.bias_rad_per_sec = bias_rad_per_sec;
     pending_record_.window_us = window_us;
