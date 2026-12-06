@@ -11,7 +11,7 @@
   - 框架定位为通用电控中间件；
   - **先做阶段 G（框架优化）**；车到后上车优先，阶段 G 让路。
 - 分支：每步一个功能分支，验证后快进合入 `dev` 并推送，分支随即删除（Decision-20261103-05）。
-- 状态：G1、G2、G2b、G3 完成；G4 进行中（Decision-20261205-02，存储改用外部 Flash；负责人写代码，AI 写实施指引、收尾文档与验收）。
+- 状态：G1、G2、G2b、G3 完成；G4 进行中（Decision-20261205-02，存储改用外部 Flash；负责人写代码，AI 写实施指引、收尾文档与验收）：代码、文档与宿主验收完成，等台架验收。
 
 ## 阶段 G：框架优化（2026-12-04 起，Decision-20261204-02）
 
@@ -66,20 +66,24 @@
     - [x] 验收发现的 3 处已改（`4a7d11d`），小处一并改（`4b8ae0d`）
     - [x] 台架：两个节点固件回归；bringup 的 FreeRTOS 版与裸机版上板（见进度记录）
 - [ ] **G4 外部 Flash、参数服务与录制缓冲（板内部分）、脚手架**（Decision-20261205-02；负责人写代码，AI 写实施指引、收尾文档与验收）
-  - [ ] 1. `hal::nvs` 契约修订（`BUSY`、`busy()`、`read()` 只在任务里）、mock、IMU 遇忙重试（仍用内部 Flash，行为不变）
-  - [ ] 2. DM-MC02 外部 Flash（OCTOSPI2）的 `hal::nvs` 实现（先只给 `NVS_TEST`）、bringup 自检与判定
-  - [ ] 3. 零偏记录搬到外部 Flash，加 `NVS_PARAM`，删除内部 Flash 的实现与 `overlay.ld` 的扇区断言
-  - [ ] 4. `middleware_param`：字段表与编译期核对、`Group`、`Registry`、`Store`
-  - [ ] 5. `middleware_record`：`Recorder`
-  - [ ] 6. 云台改用参数组与录制缓冲（删 `Tuning`、`Capture`）
-  - [ ] 7. 底盘改用（同上；力矩、转速上限不再在线可调）
-  - [ ] 8. 新增能力的脚手架 `tool/scaffold/new_capability.py`
-  - [ ] 9. 文档收尾（AI）
+  - [x] 1. `hal::nvs` 契约修订（`BUSY`、`busy()`、`read()` 只在任务里）、mock、IMU 遇忙重试（仍用内部 Flash，行为不变）
+  - [x] 2. DM-MC02 外部 Flash（OCTOSPI2）的 `hal::nvs` 实现（先只给 `NVS_TEST`）、bringup 自检与判定
+  - [x] 3. 零偏记录搬到外部 Flash，加 `NVS_PARAM`，删除内部 Flash 的实现与 `overlay.ld` 的扇区断言
+  - [x] 4. `middleware_param`：字段表与编译期核对、`Group`、`Registry`、`Store`
+  - [x] 5. `middleware_record`：`Recorder`
+  - [x] 6. 云台改用参数组与录制缓冲（删 `Tuning`、`Capture`）
+  - [x] 7. 底盘改用（同上；力矩、转速上限不再在线可调）
+  - [x] 8. 新增能力的脚手架 `tool/scaffold/new_capability.py`
+  - [x] 9. 文档收尾（AI）
   - 验收：
     - 外部 Flash 自检通过；零偏记录存外部 Flash，复位后沿用；
     - 经调试器改参数、保存，复位与断电后保留，恢复默认可用；写 Flash 时各任务不错过周期，IMU 唤醒延迟不劣于 G3；
     - 台架上 EmberProbe 仍可用（新路径）；
     - 脚手架生成的能力能直接构建、通过检查。
+    - [x] 宿主测试、构建、静态检查、故意改坏、脚手架（见进度记录）
+    - [x] 固件对照（见进度记录）
+    - [x] 验收发现的 2 处已改（`5e871c1`、`9c4f439`），小处一并改（`6cd5f71`）
+    - [ ] 台架：外部 Flash 自检（bringup 的 FreeRTOS 版与裸机版）；零偏记录复位后沿用；改参数、保存、复位与断电后保留，恢复默认；写 Flash 时不错过周期、IMU 唤醒延迟；EmberProbe 新路径；参数任务的剩余栈
 - [ ] **G4b 参数通信口**：不接调试器读写参数（G4 的登记表接口）。协议开始前定：RoboLink v0.3 加参数消息，或别的；底盘走底盘板自己的 USB（负责人 2026-12-05）。
   - 验收：不接调试器能改参数，掉电后保留。
 - [ ] **G5 按厂商的板级适配**
@@ -162,4 +166,9 @@
 | 2026-12-05 | G3 | 改验收发现的问题（负责人让 AI 直接改）：`4a7d11d` 三处要改的（`Mutex::unlock()` 先放锁再断言；组合根不再放行 `os` 层；`BASE` 只能指向同一块板的 profile），`4b8ae0d` 小处（`timer.hpp` 要求静态存储、两处注释、FreeRTOS 实现去掉没用的 `<new>`、运行器宿主测试加 constexpr 实例）。没改的：mock 周期定时器先收齐再回调（只影响回调里 stop 的测试写法）、`abb5963` 提交信息里的测试数（不改历史） | 8 个固件、host-tests、host-sim、framework、framework-m0plus 0 告警；宿主测试 167/167；format、naming（7 个编译数据库）、arch_check scan、5 张依赖图、M0+ 原子检查、8 个固件的 callbacks 与 interfaces 全过。反例：组合根链接 `os_freertos_dm_mc02` 被依赖图拦下（改前的 arch_check 放行）；`BASE` 指向别的板时配置报错，同板的 `bringup_baremetal_dm_mc02` 照常配置 |
 | 2026-12-05 | G3 | 台架回归（`4b8ae0d` 的 arm-debug：bringup `.bin` sha256 前 16 位 `2fd377fb138cd8ba`、裸机 bringup `0983a2c899e53bf2`、云台 `6c675794d737c93d`、底盘 `4de3324d42062de5`；两板不接 24 V 与电机） | 烧录校验通过。**bringup（FreeRTOS，云台板）21/27**，与 G2b 相同（未过 6 项是达妙电机与 CAN1 发送，电机未上电）：陀螺 1987/s、加速度计 1596/s，heartbeat 998 轮/s、不错过周期，各任务栈正常。IMU 唤醒最大延迟与基线（`bbff97e`，`.bin` 与 G2b 相同）交替烧录、每次复位后测，各 3 次：G3 88 / 111 / 95 µs，基线 89 / 198 / 73 µs，超过 200 µs 的都是 0 次——单次最大值随启动相位波动，G3 不劣于改前。**裸机 bringup（云台板）16/22**：heartbeat 1000 轮/s、不错过周期，monitor 收到全部心跳，陀螺 1997/s、加速度计 1604/s，IMU 唤醒最大延迟 147 µs（协作式，只记录），超过 200 µs 的 0 次，CAN2/3、SBUS 正常，没停在故障处理函数；栈水位不采样、没有 USB，未过 6 项同上。**两节点**：链路 11/11（10 s 平均 486.1 帧/s，`--watch 20` 逐秒 486→500，第 6 s 起 498–500；超时与错误 0；往返最长 3359 µs；两板 board_link 任务 1000 轮/s、不错过周期）；注入 3/3（逐字段一致，安全门放开）；停住云台 1.5 s 4/4（安全门 48.1–51.4 ms 锁住、链路 45.7–49.0 ms 判离线，超时都是 50 ms；恢复后安全门仍锁住、链路重新在线）；注入已关 |
 | 2026-12-05 | — | CI 的 `lint-python` 自 G1 起在 `dev` 上一直失败（与 G3 无关） | ruff EXE001：5 个带 shebang 的脚本没有可执行位（`tool/referee/{replay,make_golden}.py`、`tool/debug/{link_check,board_link}_probe.py`、`tool/board_link/make_golden.py`）；本地 black 26.10 另有 5 个文件要重排（含 `tool/ci/arch_check.py`）。其余作业（lint-c、lint-naming、lint-arch、host-tests、framework、firmware）在 `dev` 上全绿。另开一步修 |
+| 2026-12-06 | G4 | 负责人照实施指引写代码，17 个提交：`21059bb` nvs 契约与 mock、IMU 遇忙重试，`9c7d8fc` 外部 Flash 实现与 bringup 自检，`a4ea0fe` 零偏记录搬到外部 Flash、删内部 Flash 的实现，`dbaf015` `middleware_param`，`175344d` `middleware_record`，`399044f` 云台，`8cb774b` 底盘，`3d260f0` 脚手架；其余 9 个是改名、格式、测试与小修（`483e82e` 至 `a4c4583`） | 交给验收 |
+| 2026-12-06 | G4 | AI 验收：构建与检查（`a4c4583` 加验收的修改，即 `6cd5f71`） | 8 个固件（4 个 profile × Debug/Release）、host-tests、host-sim、framework、framework-m0plus 0 告警；宿主测试 179/179；format、naming（arm-debug、arm-release、host-tests、framework 与云台、底盘的 arm-debug 6 个编译数据库）、arch_check scan、6 张依赖图（宿主、框架、4 个固件）、M0+ 原子检查、8 个固件的 callbacks 与 interfaces 全过；black 通过，pytest 11/11。ruff 只报 3 处 EXE002：工作区在 exFAT 上，所有文件都带可执行位，git 里是 100644，CI 不受影响。脚手架：在临时副本里生成一个能力（`power_limit`，接进底盘 profile），宿主测试与底盘固件构建、format、naming、arch_check 通过 |
+| 2026-12-06 | G4 | AI 验收：故意改坏 | 18 处都被拦下。编译 3 处：云台字段表删一项、两项同偏移报 `check_fields` 的 `static_assert`；`Group` 的构造去掉 `constexpr` 时宿主测试的 constexpr 实例编不过。测试 14 处：mock 的 `write()` 不看强制忙；`BiasStore` 遇忙置为不可用；IMU 遇忙清掉待写记录、启动期不等；`reject()` 不改回 `pending_`；载入时接受没有 END 的快照、不核对 CRC、启动时读不出来当作写坏；不等各组生效就保存、一轮写两条、写满时运行期擦除、键不含类型、`add()` 放过重名的组；`Recorder` 忽略抽样。pytest 1 处：脚手架遇到已有目录照写。其中"接受没有 END 的快照"原来的用例抓不到（只写到 BEGIN），改用例后抓到 |
+| 2026-12-06 | G4 | 固件对照（基准 `dev` 的 `0af8572`，arm-debug；bringup / 裸机 bringup / 云台 / 底盘） | `.init_array` 4 个固件都不变：参数组与录制缓冲常量初始化，`g_param` 在 `.bss`。bringup 两个：`.text` +7584 / +7568 B、`.rodata` +1016 B（外部 Flash 的实现与 HAL 的 OSPI 驱动、FlashCheck），`.data` +8 B，`.bss` +96 / +88 B。云台 / 底盘：`.text` +13848 / +14872 B（外部 Flash、两个服务、组合根的登记与参数任务）；`.rodata` +3872 / +7968 B（字段表与字段名，底盘 `TUNABLE_FIELDS` 1236 B）；`.data` +116 / +384 B（能力对象换成参数组与录制缓冲）；`.bss` +6336 B（`g_param` 4064 B，`g_runner` +2240 B：参数任务的栈 2 KB 与控制块）。DTCM 用到 113 / 111 KB（共 128 KB），Flash 约 360 KB（共 1 MB） |
+| 2026-12-06 | G4 | 验收发现的问题（AI 直接改，`5e871c1`、`9c4f439`、`6cd5f71`） | **改了 2 处**：① `param::Store::open()` 启动扫描时读不出来（芯片不应答、一直忙）记为写坏，下次启动整区擦除，没读到快照却把存过的参数擦掉；改为这次上电不可用、不保存、不压缩，加用例 `unreadable_region_is_not_erased`，故意改回由它抓到；② 参数任务的栈 256 字不够：写一条要经 Store、外部 Flash 的 `write()`（读回检查用 256 B 缓冲）与 HAL，按 `-fstack-usage` 逐层累加 arm-debug 约 1.22 KB，加上切换保存的上下文超过 1 KB；改为 512 字。**小处**：`flash_check.cpp` 没用到的常量；`incomplete_snapshot_is_ignored` 改成写出 ENTRIES 再断电。**没改的**：没接外部 Flash 的板启动时最多多等 2.5 s（等 WIP 清零后才判"芯片不在"）；登记表的键表与条目重复存键（约 1 KB RAM）；调试器改了 `pending_` 但没加 `sequence_` 时请求保存，没生效的值会被存进去（保存读 `pending_`，平时它等于生效的值）。与实施指引不同的写法：控制块是 `g_param.control`（公开成员，不带下划线）；字段名最长 48；参数任务栈 512 字；规则 11 的文本扫描放行 `src/middleware/param`（决策已补记） |
 | 2026-12-05 | — | 修 `lint-python`：`4df33de` 给 5 个带 shebang 的脚本加可执行位（本仓 `core.fileMode=false`，本地 ruff 看不出来）；`371d027` black 26.10 格式化 5 个文件（ruff 一直失败，black 这一步没跑到，期间积下的长行），登记进 `.git-blame-ignore-revs`（`0af8572`） | 全新 clone 里用与 CI 相同的 ruff 0.17.6、black 26.10.1 检查通过；三个标准帧生成器 `--check` 一致；`dev` 的 CI（run 47509264423）8 个作业全绿 |

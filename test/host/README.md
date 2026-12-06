@@ -38,18 +38,19 @@ CI 的 `host-tests` 作业（`.github/workflows/ci.yml`）在 GitHub Actions 的
 | `joint` | `unit/motor/joint_test.cpp` | `driver_motor` + `platform_mock`（关节：绑定检查、机构换算、出力门控、指令超时、时间戳晚于 now、安全门禁止、全组使能，Decision-20261102-03） |
 | `dm_motor` | `unit/motor/dm_motor_test.cpp` | `driver_motor_dm` + `platform_mock`（经 CanBus 收帧、经关节控制：启动核对的帧顺序、重发、各项不符、配置检查、清错与使能确认、指令超时、时间戳晚于本轮 now、使能失败、运行中故障与复位、离线、多圈位置与机构换算、阻抗的位置回绕、共用 MST_ID、同一 CanBus 上两组）。电机由 `unit/motor/dm_fake_motor.hpp` 按说明书的帧格式扮演 |
 | `bmi088_acquisition` | `unit/imu_acquisition/bmi088_acquisition_test.cpp` | `driver_bmi088` + `platform_mock`（SPI 应答函数扮演 BMI088：初始化、进行中的数据就绪、共享 SPI、合并、有界队列、提前完成、时基回绕、DMA 错误） |
-| `hal_gpio_pwm`、`hal_can`、`hal_spi`、`hal_uart`、`hal_usb_cdc` | `unit/hal/*_test.cpp` | `platform_mock`：hal 契约 v1 在替身上的语义（参数检查、结果优先级、通知时机、能力分级、Uart 与 UsbCdc 同形）。替身是驱动测试的依据 |
+| `hal_gpio_pwm`、`hal_can`、`hal_spi`、`hal_uart`、`hal_usb_cdc`、`hal_nvs` | `unit/hal/*_test.cpp` | `platform_mock`：hal 契约 v1 在替身上的语义（参数检查、结果优先级、通知时机、能力分级、Uart 与 UsbCdc 同形；nvs 的"忙"：后台编程、别的调用占着芯片、`wait_until_idle()` 等到与等不到，Decision-20261205-02）。替身是驱动测试的依据 |
 | `buzzer` | `unit/buzzer/buzzer_test.cpp` | `driver_buzzer` + `platform_mock` |
 | `ws2812` | `unit/ws2812/ws2812_test.cpp` | `driver_ws2812` + `platform_mock`（波形编码、亮度、出错重发、不支持异步时的阻塞回退） |
 | `heater_control` | `unit/control/heater_control_test.cpp` | `lib_control`（加热恒温控制接 DM-MC02 热模型仿真：加热器强度 ±25%、起点 25/37 ℃、4 种传感器相位下不过冲 0.25 ℃ 以上、16 s 内稳定；断电恢复；参数校验，Decision-20261101-05。热启动：热着复位、没 24 V 上电后来电不卡在目标下方；132 个场景的宽松扫描都稳到目标、过冲 ≤ 2.5 ℃，Decision-20261103-02） |
 | `gyro_bias_calibration` | `unit/estimate/gyro_bias_calibration_test.cpp` | `lib_estimate`（上电零偏标定，Decision-20261103-01：温度门控与稳定门控、静止窗口的结果、被碰、缓慢转动、加速度模长、超时预算跨窗口累计、温度出带暂停预算、时间戳回绕、终态、参数检查） |
-| `imu_ready` / `imu_degraded` / `imu_reject` | `unit/imu/imu_test.cpp` | `app_imu` + `platform_mock`（IMU 能力，BMI088 由 SPI 替身扮演、中断按 2 kHz 触发；每个 topic 只能有一个发布者，按参数分进程：静止时 SETTLING → READY，零偏交给 VQF、角速度扣零偏、yaw 归零后不漂、转动时 yaw 增量；一直晃时超时进入 DEGRADED，安装方向换轴；参数检查） |
+| `imu_ready` / `imu_degraded` / `imu_stored` / `imu_stored_moving` / `imu_heater` / `imu_busy_runtime` / `imu_busy_boot` / `imu_busy_boot_timeout` / `imu_reject` | `unit/imu/imu_test.cpp` | `app_imu` + `platform_mock`（IMU 能力，BMI088 由 SPI 替身扮演、中断按 2 kHz 触发；每个 topic 只能有一个发布者，按参数分进程：静止时 SETTLING → READY，零偏交给 VQF、角速度扣零偏、yaw 归零后不漂、转动时 yaw 增量；一直晃时超时进入 DEGRADED，安装方向换轴；参数检查；零偏记录遇忙：任务里留到下一拍、启动期等，等不到时不让启动失败，Decision-20261205-02） |
 | `pc_link` | `unit/pc_link/pc_link_test.cpp` | `app_pc_link` + `platform_mock`（上位机链路能力，USB 替身扮演主机：未打开串口不发、握手应答、完整状态、imu.attitude → GIMBAL_ATTITUDE、无效姿态清零、USB 忙时按最新值重组、控制快照发布到 pc_link.control、last_rx_control_seq、判活超时停发、重新握手不声明姿态、关串口） |
 | `axis_mapping` | `unit/estimate/axis_mapping_test.cpp` | `lib_estimate`（传感器 → 机体的轴映射） |
 | `hal_os_mock` | `unit/hal_os/mock_os_test.cpp` | `platform_mock`（hal_os 的宿主替身：时基由测试控制、换算辅助跨回绕、临界区嵌套与两线程互斥） |
 | `signal` | `unit/hal_os/signal_test.cpp` | `platform_mock`（`Signal`：通知不丢、多次合并、超时按测试推进的时间且跨回绕、跨线程唤醒、一个线程先后等多个、多个线程轮流等、先检查后等待的写法在 20 万次通知下不丢唤醒） |
 | `signal_misuse_notify_in_critical` / `signal_misuse_wait_in_critical` / `signal_misuse_two_waiters` | `unit/hal_os/signal_misuse_test.cpp` | `platform_mock` 的误用检查：每个场景都应打印原因并 `abort()`，按输出判定 |
 | `crc16` | `unit/crc/crc16_test.cpp` | `utils_crc`（CRC-16/MCRF4XX：标准校验值、与逐位实现对照、裁判系统帧尾的小端约定） |
+| `crc32` | `unit/crc/crc32_test.cpp` | `utils_crc`（CRC-32/ISO-HDLC：标准校验值；`crc32_update()` 分段计算与一次算相同；空缓冲的约定） |
 | `robolink_wire` | `unit/robolink/wire_test.cpp` | `middleware_robolink`（RoboLink v0.2 帧层与槽位层，Decision-20261103-01：对照 `test/data/robolink/golden_v0_2.txt` 逐字节组帧、逐条核对拒收原因；字节流解析的分块喂入、假同步、最长帧、末尾 0xD3、CRC 错整帧丢弃、缓冲区满） |
 | `robolink_session` | `unit/robolink/session_test.cpp` | `middleware_robolink`（MCU 端连接会话，测试扮演 PC：握手应答对照标准帧、忙时重发、完整状态、200 Hz 状态与姿态同帧、诊断尾部顺延姿态、保活、判活边界、重新握手序号归零、拒绝的 HELLO、控制快照、断开重连、每轮最多 8 帧、开机时长跨回绕、时刻稍早于上次发出） |
 | `robolink_messages` | `unit/robolink/messages_test.cpp` | `middleware_robolink`（8 条消息的载荷：解码标准帧逐字段核对，协议规定的拒收与改写，末尾追加字段按长度截断，编码长度） |
@@ -79,6 +80,14 @@ CI 的 `host-tests` 作业（`.github/workflows/ci.yml`）在 GitHub Actions 的
 | `chassis_drive` | `unit/chassis/drive_test.cpp` | `app_chassis`（`chassis::Drive`，纯计算，Decision-20261204-01：转到车体系与 180° 翻转、θ 外推（限 10 ms）与回绕、FOLLOW、SPIN/FREE 与钳位、平移合速度钳位、两轴斜坡、斜坡在云台系（θ 边走边转）、角速度斜坡、对位不走斜坡且轮速为 0、零速保持原样还回参考、多圈参考的就近展开、轮角速度、非法输入时输出与斜坡都不动、参数检查、retune 保留斜坡、里程计） |
 | `chassis_vehicle_straight` / `_lateral` / `_gimbal_frame` / `_spin` / `_spin_translate` / `_follow` / `_stop` / `_restart` / `_hold` / `_timeout` / `_drive_failed` / `_disabled` / `_no_command` / `_vehicle_off` / `_gate` / `_joint_fault` / `_wrap` / `_manual` / `_capture` / `_reject` | `unit/chassis/vehicle_test.cpp` + `unit/chassis/vehicle_sim.hpp` | `app_chassis` + `platform_mock`（底盘整车模式在宿主上闭环，Decision-20261204-01：8 个关节由测试经 JointLink 扮演驱动，车体是 `vehicle_sim.hpp` 的四舵轮 + 线性轮胎 + 刚体三自由度（double，10 个子步/ms），`command.chassis` 由测试每 2 ms 发布一次，θ = 云台 yaw − 车体 yaw。场景：直行与横移的稳态速度、ALIGN 期间轮力矩精确为 0、云台朝左时向前就是车往左、小陀螺、小陀螺加平移（加速度 1 m/s²，世界系位移与舵误差最大值）、跟随不超调、停车不出 RUN 且舵目标不变、再起步的轮速等于逆解值乘 cos 舵误差、舵受扰动后回到原角、指令超时 30 ms 的边界、停下后报告清零与恢复、指令换算不了时不进 ALIGN（关节不被使能一下又撤销）、指令 DISABLED、没有指令、总开关关着、安全门禁止、关节离线、舵角多 1000 圈、手动优先与退回、录制与报告一致、无效参数被拒。门限取自同一模型的 Python 仿真。每个 topic 只能有一个发布者，按场景分进程） |
 | `chassis_status` | `unit/chassis/status_test.cpp` | `app_chassis` + `platform_mock`（底盘的 `chassis.state`，Decision-20261203-04、Decision-20261204-01：缺关节或底盘报告的指针被拒、关节故障的位序（离线、报故障）、任一关节被禁止算安全门锁住、裁判系统在线跟着 `referee.link`、电流计在线的边界（49 ms 还算、50 ms 不算）；阶段取底盘的报告（手动发 DISABLED），vx、vy 取里程计，wz 在 IMU 有效、不在 SETTLING、20 ms 内收到过时取 IMU（19 ms 还用、20 ms 退回里程计）） |
+| `bias_store` | `unit/estimate/bias_store_test.cpp` | `lib_estimate`（零偏-温度记录，存储后端是测试自己的假块设备：空区、一个与两个温度的拟合与钳位、按窗口长度加权、斜率过大退回常数、写坏的记录停止扫描并压缩、写满时启动压缩、擦到一半的恢复、跨实例保留、写返回 BUSY 时 `record()` 原样交回什么都不动、配置与输入检查、存储不可用或出错时照常运行） |
+| `flash_check` | `unit/bringup/flash_check_test.cpp` | `app_bringup` + `platform_mock`（外部 Flash 自检 FlashCheck，Decision-20261205-02：擦写读回通过、写返回后仍在编程、读回不一致进 FAILED、擦除失败只记下照常启动、写失败、参数检查） |
+| `param_fields` | `unit/param/field_test.cpp` | `middleware_param`（字段表的编译期核对；"不该编过"的反例在 CMakeLists 的 `check_compiles`：漏一项、同偏移、不对齐、重名、大写） |
+| `param_group` | `unit/param/group_test.cpp` | `middleware_param` + `platform_mock`（参数组：`take()` 只在 `sequence_` 变了时拿到、接受与拒绝、拒绝前又有新修改时不改回；`constexpr` 实例） |
+| `param_registry` | `unit/param/registry_test.cpp` | `middleware_param` + `platform_mock`（登记表：组名非法、重名、超过上限、`load()` 之后 `add()`；FNV-1a 键冲突（`costarring` / `liquid`）；`find`、`get`、`set`、`commit` 的往返；没有存储时报不可用） |
+| `param_store` | `unit/param/store_test.cpp` | `middleware_param` + `platform_mock`（Flash 存储：保存与重启后载入、默认值改了没调过的字段跟着变、恢复默认、写到一半被忽略、CRC 不对退回上一份并压缩、不认识的键、写满拒绝与下次启动压缩、每轮最多写一条、遇忙重试、只保存已生效的值、写的途中作废、载入值被拒、启动时读不出来不压缩） |
+| `param_gimbal` / `param_chassis` | `unit/param/param_{gimbal,chassis}_test.cpp` | `app_gimbal` / `app_chassis` + `platform_mock`（组合流程：改参数 → 能力生效 → 保存 → 模拟重启 → 载入 → 第一拍生效） |
+| `record` | `unit/record/recorder_test.cpp` | `middleware_record`（录制缓冲：没请求不录、录满停、超过容量按容量、抽样、0 按 1、中途重来、没有缓冲时不录） |
 
 并发测试（`spsc_queue`、`latest_value`、`hal_os_mock`、`signal`、`topic`）可以加 `-fsanitize=thread` 在本地用 ThreadSanitizer 运行，CI 不跑。GCC 12 起会对 `LatestValue` 里的 `atomic_thread_fence` 报 `-Wtsan`，与 `-Werror` 一起用时加 `-Wno-tsan`。`spsc_queue`、`latest_value` 的回绕部分分别要读写 2^32 个字节、写 2^31 次，用 ThreadSanitizer 跑时先把轮数改小。ThreadSanitizer 程序启动即报 "unexpected memory mapping" 时（WSL 与 Ubuntu 24.04 都遇到过），用 `setarch $(uname -m) -R ./test_xxx` 运行。
 

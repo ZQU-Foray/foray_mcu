@@ -4261,6 +4261,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
   - 取代云台、底盘的在线调参块 `Tuning` 与录制块 `Capture`（Decision-20261204-02 第 4 条已定由服务取代）；
   - 底盘的可调范围收窄：关节力矩、转速上限不再能在线改，与云台"安全参数只从 `params.hpp` 来"一致（第 8 点）；
   - 架构 §2.3 的 middleware 依赖："传输类服务另可依赖 hal"扩为"传输与存储类服务"。
+  - 2026-12-06 验收时补充：规则 11 的文本扫描放行 `src/middleware/param` include `utils/crc/crc32.hpp`（实现时已改 `arch_check.py`）。参数快照用同一个 CRC-32 校验整份快照，不组帧、不碰链路协议，规则 11"组帧只在一处"的本意不变；架构 §5.2 的规则 11 一行同步改写。
 - **影响范围**：
   - 契约：`src/hal/nvs.hpp` 修订；`platform/mock` 的 nvs 替身能模拟"忙"；
   - 板：DM-MC02 新增外部 Flash（OCTOSPI2）的 `hal::nvs` 实现，删除内部 Flash 的实现与 `overlay.ld` 的扇区断言；`board.hpp` 的 `NVS_BIAS` 改到外部 Flash，新增 `NVS_PARAM`、`NVS_TEST`；

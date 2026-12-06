@@ -1,6 +1,6 @@
 # 架构判据与依赖规则（foray_mcu）
 
-> **版本**：v2.19（2026-12-05）。修订记录见文末附录。
+> **版本**：v2.20（2026-12-06）。修订记录见文末附录。
 > **权威来源**：[decision.md](../../decision.md) 中的 Accepted 条目，v2 起以 Decision-20261027-01 为准。[评审报告 v1.0](reviews/2026-10-25-foray_mcu-架构评审报告.md) 是历史记录，与本文件冲突的部分以本文件为准。
 > **修改流程**：新增或修改规则、例外、白名单，先在 decision.md 登记，再改本文件和对应的 CI 检查（§10）。
 
@@ -8,7 +8,7 @@
 
 - **写新代码前**：按 §2 判定位置，按 §3 的机制写，按 §5 核对依赖。
 - **评审 PR**：对照 §5 的规则表和 §7 的例外登记。违反规则又不在例外表里的改动，不合并。
-- **已定、未实施的方向**（Decision-20261204-02，按 [plan.md](../../plan.md) 阶段 G 实施）：参数与录制服务进 `src/middleware`（G4）；§3.7 的板级按厂商共用、`board.hpp` 从 `.ioc` 生成（G5）。这些步骤落地之前，本文件描述的是现状：新代码按现状写，由对应步骤统一改。进度只记在 plan.md。
+- **已定、未实施的方向**（Decision-20261204-02，按 [plan.md](../../plan.md) 阶段 G 实施）：参数的通信口（G4b，协议未定，§3.10）；§3.7 的板级按厂商共用、`board.hpp` 从 `.ioc` 生成（G5）。这些步骤落地之前，本文件描述的是现状：新代码按现状写，由对应步骤统一改。进度只记在 plan.md。
 
 ## 1. 原则与术语
 
@@ -50,6 +50,8 @@ foray_mcu/
 │   │   ├── scheduler/        任务运行器：按组合根的任务表运行任务；有线程的实现建线程，裸机上在主循环里轮询
 │   │   ├── topic/            topic 机制：最新值、单发布者、可在中断里发布、可阻塞等待
 │   │   ├── robolink/         上位机链路协议 RoboLink v0.2：组帧、解析、消息编解码、连接会话
+│   │   ├── param/            可调参数：字段表与编译期核对、参数组、登记表、Flash 快照存储（§3.10）
+│   │   ├── record/           录制缓冲：控制块 + 组合根给的缓冲，调试器导出（§3.10）
 │   │   └── fsm/              通用状态机
 │   ├── lib/                  领域算法：control（pid、slope、heater_control、state_feedback）、estimate（vqf、eso 等）、filter、kinematics、component
 │   ├── driver/               设备驱动与设备协议：can_bus（CAN 总线分发）、motor（joint；dji、dm）、bmi088、buzzer、ws2812、protocol/{dji,dm,sbus}
@@ -70,7 +72,7 @@ foray_mcu/
 │   ├── profiles/<兵种>_<角色>_<板>/   profile.cmake（选板、选角色、选能力、选 OS）+ params.hpp（constexpr 参数）
 │   └── assembly/             组合根：每个 profile 一个源文件
 ├── test/host/、test/data/    宿主测试、录制数据
-├── tool/                     烧录、调试、CI 检查；将来的 topic 清单生成器
+├── tool/                     烧录、调试、CI 检查、新增能力的脚手架（scaffold）；将来的 topic 清单生成器
 └── docs/
 ```
 
@@ -86,7 +88,7 @@ foray_mcu/
    - 没有领域含义、哪一层都可能用（数学、容器、并发原语、校验）→ `src/utils/`；
    - 领域算法（控制、估计、滤波、运动学、执行器骨架）→ `src/lib/`；
    - 设备驱动与设备协议 → `src/driver/`；
-   - 给能力用的运行期机制与服务（发布/订阅、状态机、任务调度；将来的调试遥测、参数存储、链路传输）→ `src/middleware/<名>/`。topic 只有机制，不含任何具体 topic。
+   - 给能力用的运行期机制与服务（发布/订阅、状态机、任务调度、可调参数、录制、链路协议；将来的调试遥测）→ `src/middleware/<名>/`。topic 只有机制，不含任何具体 topic。
 
    只有一个产品用的，留在 `app/`，不为尚未出现的项目预先抽象。
 6. **只为测试而存在？** → `test/`。**构建之外的工具**（烧录、调试、生成、检查）→ `tool/`。
@@ -99,7 +101,7 @@ foray_mcu/
 | `hal/os/` | 单调时基、临界区、信号；线程、互斥、队列、定时器（§3.2，后四个只给调度器，规则 20） | 标准库 | 同上 |
 | `boot/` | 启动入口声明（§3.3） | 标准库 | 同上 |
 | `utils/` | 数学（向量、四元数、矩阵）、CRC、并发原语（`concurrency`：SPSC 队列、最新值邮箱 seqlock）。每个子目录一个 target `utils_<名>` | 标准库 | 其他所有层（包括迁移期的构建开关 `legacy_build_options`） |
-| `middleware/` | 给能力用的运行期机制与服务：`topic`（§3.4）、`fsm`（通用状态机）、`robolink`（上位机链路协议，§3.9）、`scheduler`（任务运行器，§3.5）；将来按需加调试遥测、参数存储，新增先登记 | `utils`、`hal/os`、中间件内部（无环）；传输类服务另可依赖 `hal` | `driver`、`lib`、`app`、RTOS |
+| `middleware/` | 给能力用的运行期机制与服务：`topic`（§3.4）、`fsm`（通用状态机）、`robolink`（上位机链路协议，§3.9）、`scheduler`（任务运行器，§3.5）、`param`（参数组、登记表与 Flash 存储，§3.10）、`record`（录制缓冲，§3.10）；将来按需加调试遥测，新增先登记 | `utils`、`hal/os`、中间件内部（无环）；传输与存储类服务另可依赖 `hal`（现在只有 `param` 用 `hal::nvs`） | `driver`、`lib`、`app`、RTOS |
 | `lib/` | 领域算法；层内无环（`component` → `control`）；数学基础在 `utils/math` | 标准库、`utils`、`lib` 内部 | `hal`、`driver`、`middleware` |
 | `driver/` | 设备驱动与设备协议 | `hal`、`hal/os`、`lib`、`utils`、驱动内部 | `middleware`、`app`、RTOS |
 | `third_party/` | vendor 的外部生成头，固定版本 + sha256 | 标准库 | 手工修改 |
@@ -183,7 +185,7 @@ foray_mcu/
   | `hal::spi` | `Device` | 总线 + 片选 |
   | `hal::uart` | `Port` | 字节流 |
   | `hal::usb_cdc` | `Port` | 虚拟串口字节流 |
-  | `hal::nvs` | `Region` | 可整区擦除的 Flash 区 |
+  | `hal::nvs` | `Region` | 可整区擦除的 Flash 区；写不等待，忙时返回 `BUSY` |
 
   `hal::uart::Port` 与 `hal::usb_cdc::Port` 的读写成员函数同名同参数（`read`、`write`、`WriteResult`）：处理字节流的模板直接调用 `port.read(…)`。两者仍是两个接口，统一成一个字节流接口等 G4 再定。
 - **接口类的约束**（规则 19）：
@@ -195,7 +197,13 @@ foray_mcu/
   - **mock**：替身类（`mock::can::Bus`）带自己的状态，新建就是初始状态，测试之间不共享，没有 `reset()`。控制函数是替身的成员函数（`bus.inject(frame)`、`bus.pop_sent(frame)`）。SPI 的替身设备挂在一条替身总线（`mock::spi::Bus`）上，同总线的设备互相占用；
   - **host_sim**：`host_sim::usb_cdc::Port`（`platform/host_sim/host_usb_cdc.hpp`，PTY），组合点建一个对象注入 `PcLink`。
 - **运行开销**：每次调用经虚表多两次读内存；port 的函数本来就跨文件调用、不内联，差别只在这里。每个外设对象多一个虚表指针（DM-MC02 共 20 个对象），每个实现类一张虚表。
-- **`hal::nvs` 是块设备**（Decision-20261125-03）：一个对象 = 一块可整区擦除的 Flash 区，语义不隐藏物理约束——`read()` 任意偏移不阻塞，`write()` 只能写在擦除态上、按 `write_granularity()` 对齐，`erase()` 是整区、任务里调用、会停 CPU。日志式记录（`estimate::BiasStore`）建在它上面；`src/lib` 不直接依赖 `hal`，记录层的存储后端是函数指针（`BiasStore::Storage`），由能力接到 `hal::nvs::Region`。
+- **`hal::nvs` 是块设备**（Decision-20261125-03；G4 改成不等待，Decision-20261205-02）：一个对象 = 一块可整区擦除的 Flash 区，语义不隐藏物理约束：
+  - `write()` 只能写在擦除态上、按 `write_granularity()` 对齐、一次不跨 256 B 页；数据交给存储器就返回 `OK`，编程在后台完成；
+  - 存储器正在编程、擦除，或另一个调用正在用这颗芯片时，`busy()` 为 true，`read()`、`write()` 返回 `BUSY`（什么都没做，以后再试）。`busy()` 在任务与框架中断里都能调用；`read()` 只在任务里调用；
+  - `erase()` 整区、阻塞到擦完、只在启动期调用；
+  - 启动期（`boot_init()`，单线程、中断开着）可以用 `hal::nvs::wait_until_idle()` 忙等；任务里遇到 `BUSY` 下一拍再试，不等。几个区共用一颗芯片时，由实现在临界区里抢"正在用"标志，不用互斥量；
+  - 掉电时最后一次写可能不完整，记录层用 CRC 兜住。日志式记录（`estimate::BiasStore`、`param::Store`）建在它上面；`src/lib` 不直接依赖 `hal`，`BiasStore` 的存储后端是函数指针（`BiasStore::Storage`，写返回 `OK`、`BUSY`、`FAILED`），由能力接到 `hal::nvs::Region`；
+  - DM-MC02 的三个区都在外部 Flash（OCTOSPI2，8 MB）上，内部 Flash 只放程序：`NVS_BIAS`（`0x000000` 起 128 KB，零偏记录）、`NVS_PARAM`（`0x020000` 起 128 KB，参数快照）、`NVS_TEST`（`0x7F0000` 起 64 KB，bringup 自检）。实现只用间接模式与单线命令，发出页编程后由自动轮询的中断清掉"编程中"；读不到芯片时三个区都返回 `NOT_READY`，不让启动失败。烧录不碰外部 Flash，重刷固件不清记录。
 - **单例不是对象**：全板只有一份的函数是自由函数：`hal::init()`、`hal::os::now_us()`。hal/os 不用虚接口：OS 对象多（任务、`Signal`、topic 的等待槽），照 `hal::os::Signal` 的写法，具体类，由 FreeRTOS、裸机或 mock 在链接期提供实现（Decision-20261204-04 第 6 点）。
 - **设备不进契约**：契约头不枚举"这台车有哪些设备"。`board.hpp` 给出物理资源对象（`board::CAN_1`、`board::SPI_IMU_GYRO`）；整车用哪个资源、接哪个设备，由组合根注入驱动。
 - **能力分级**：每个函数注明必选还是可选。可选能力不支持时返回 `UNSUPPORTED`（或 `false`），板级用 `board.hpp` 的 `constexpr` 常量声明（如 `board::SPI_ASYNC`）。要求可选能力的驱动给出编译期常量（`device::Bmi088::REQUIRES_SPI_ASYNC`），组合根 `static_assert`；能回退的驱动在运行期回退（WS2812 遇到 `UNSUPPORTED` 改用阻塞发送）。
@@ -393,6 +401,35 @@ void boot_run(void);        // 默认任务：留给 assembly 的周期工作（
 - **核对**：`tool/robolink/make_golden.py` 只照协议文本生成标准帧 `test/data/robolink/golden_v0_2.txt`，宿主测试逐字节对照；`tool/robolink/pc_crosscheck.cpp` 用 PC 端的编解码核对同一批标准帧。改协议先改生成器。
 - **能力 `app/pc_link`**：用 `hal::usb_cdc` 收发，`imu.attitude` → `GIMBAL_ATTITUDE`，发布收到的控制快照 `pc_link.control`。第一版只记账，不执行控制快照。
 
+### 3.10 可调参数与录制（Decision-20261205-02）
+
+**可调参数**（`src/middleware/param`，target `middleware_param` → `hal`（nvs 契约）、`hal_os`、`utils_crc`）：
+- **能力这边**：
+  - 可调字段放进一个结构 `Tunable`，作为 `Parameters` 的一个成员。只放 `float`、`std::uint32_t`、`std::int32_t`（布尔用 0/1 的 `std::uint32_t`），可平凡拷贝、标准布局。安全参数（总限幅、力矩与转速上限、超时）不放进去，只从 `params.hpp` 来；
+  - 能力头里一张手写的字段表 `TUNABLE_FIELDS`：名字相对组名写（`yaw.angle.kp`、`speed[3].ki`），偏移用 `offsetof`（`std::array` 的元素用 `param::element_offset()`）。紧跟一句 `static_assert(param::check_fields<Tunable>(TUNABLE_FIELDS))`：每 4 字节恰好一项、偏移对齐、名字合法且不重复，漏写、重叠都编不过；字段的类型写对没有核对不了；
+  - `param::Group<Tunable>` 是能力的成员（构造是 `constexpr`，不产生全局构造）。`init(defaults)` 设默认值；能力每拍 `take(candidate)`（`sequence_` 变了才在临界区里拷出 `pending_`），整块检查后 `accept()`，或 `reject(当前生效的值)`（`rejected_count_` 加 1，`pending_` 改回）。整块生效、整块拒绝，与原来的 `Tuning` 相同；
+  - 能力只认识 `Group`，不认识登记表与组名。
+- **登记表** `param::Registry`（组合根的 `g_param`，最多 16 组、256 个字段）：
+  - 组合根在各能力 `init()` 之后调 `g_param.init({&board::NVS_PARAM})`、`add("<组名>", 能力.parameters())`、`load()`。组名由组合根给，同一能力的两个实例用不同的名字；
+  - 字段的键是"组名.字段名"加类型的 FNV-1a 32 位哈希，`add()` 时查重，冲突时 `boot_init()` 失败。字段改名、删掉或改了类型，旧值自动作废；
+  - `load()` 读最新的快照，把"默认值 + 存过的差异"写进各组的 `pending_` 并要求生效，能力在第一拍检查、生效；被拒绝时保持默认值，报告里记下是哪一组；
+  - 给通信口（G4b）留的接口：按名字查、按下标列、读、写、`commit(组)`、请求保存与恢复默认。
+- **存储** `param::Store`（登记表内部用）：
+  - 只存与默认值不同的字段：没调过的字段跟着 `params.hpp` 走；恢复默认就是存一份空快照；
+  - 32 B 一条，一次保存是一份快照（`BEGIN`、若干 `ENTRIES`、带整份 CRC-32 的 `END`），追加写、运行期不擦除；载入取最后一份完整的快照，写到一半的（掉电、作废）被忽略；
+  - 写满时保存返回 `FULL`，下次启动压缩（整区擦除、重写一份）；日志写坏时也在启动时压缩。启动期读不出来（芯片不应答、一直忙）不算写坏：这次上电不用这一区，也不压缩。
+- **参数任务**：任务表加一行最低优先级的 `param`（`every_ms(10)`，栈 512 字），调 `g_param.step(now)`：
+  - 处理保存与恢复默认的请求，每轮最多写一条 32 B，遇到 `BUSY` 下一轮再写；
+  - 保存的是已生效的值：各组都处理完最新的 `sequence_` 才开始写；写的途中有组要求生效，这一份作废、重来。
+- **调试器的用法**（G4b 之前）：改 `g_<能力>.parameters_.pending_.<字段>`，再把 `g_<能力>.parameters_.sequence_` 加 1，看 `applied_sequence_`、`rejected_count_`；保存把 `g_param.control.save_request` 加 1，恢复默认把 `g_param.control.reset_request` 加 1，结果看 `g_param.report_`。
+
+**录制缓冲**（`src/middleware/record`，只有头文件，target `middleware_record`）：
+- `record::Recorder<Sample>` 是能力的成员，缓冲由组合根给（`Config` 里的指针与容量）；能力每有一份新数据就 `push(sample)`；
+- 调试器写控制块 `control_.decimation`（每几次 `push()` 录一条）与 `control_.request`（条数）开始一段；`count`、`target`、`every`、`sequence` 由 `Recorder` 写；
+- 导出仍经调试器：按变量路径与 DWARF 读缓冲，CSV 的列名就是 `Sample` 的字段名。
+
+**新增能力的脚手架**：`tool/scaffold/new_capability.py <名字> [--tunable] [--topic <名字>] [--profile <profile>] [--dry-run]` 生成能力、宿主测试与 topic 的骨架，改 CMake、白名单与 profile 的接触点；组合根要加的几行由脚本打印，手工加（框架使用指南 §4）。
+
 ## 4. target 依赖图
 
 箭头指向被依赖方。
@@ -406,6 +443,8 @@ EXECUTABLE  firmware_<profile>
  │   ├─ STATIC    app_<capability>      app/<capability>
  │   │   ├─ INTERFACE app_topics        app/topics → middleware_topic
  │   │   ├─ 库       middleware_topic   src/middleware/topic → utils、hal_os
+ │   │   ├─ STATIC  middleware_param   src/middleware/param → hal、hal_os、utils_crc
+ │   │   ├─ INTERFACE middleware_record src/middleware/record（只有头文件）
  │   │   ├─ STATIC  driver_<device>     src/driver → hal、hal_os、lib、utils
  │   │   ├─ STATIC  lib_<pkg>           src/lib → utils
  │   │   ├─ STATIC  utils_<名>          src/utils（只依赖标准库；只有头文件的是 INTERFACE，如 utils_concurrency）
@@ -418,7 +457,7 @@ EXECUTABLE  firmware_<profile>
 宿主测试：test_<name> → 被测 target + platform_mock（裸机实现的测试链接 os_baremetal 与假的板级钩子，不链接 platform_mock）
 框架独立构建（preset framework、framework-m0plus，-DFRAMEWORK_ONLY=ON）：
   只配置 src/、platform/os（os_baremetal，另包成静态库 check_os_baremetal 给原子检查；宿主上另加 platform/mock）
-  与 check_templates（test/framework，实例化只有头文件的模板，含 Queue 与 TaskRunner），
+  与 check_templates（test/framework，实例化只有头文件的模板，含 Queue、TaskRunner 与 Recorder），
   不含 app/、config/、test/host 与板卡，不提供 RTOS 头
 ```
 
@@ -451,7 +490,7 @@ EXECUTABLE  firmware_<profile>
 | 8 | 禁止 `file(GLOB)` 收集源码；禁止全局 `include_directories()`；每个 target 显式声明 PRIVATE/PUBLIC/INTERFACE | 文本扫描 | 已执行 |
 | 9 | `app/`、`src/` 中不用 `#if` 做裁剪（头文件保护与 `__cplusplus` 除外） | 文本扫描 | 已执行（X-14 在 F2 第 5 步关闭，没有放行） |
 | 10 | RTOS 头只在 `platform/` 与生成区；`src/`、`app/`、`config/` 一律只经 `hal/os` | 依赖图（`os_freertos_<board>` 只给 platform 的 target）+ 文本扫描（`src/`、`app/`、`config/` 不得 include RTOS 头） | 已执行（F2 第 4 步，Decision-20261031-13；G3 收紧到组合根，Decision-20261205-01） |
-| 11 | 上位机链路协议 RoboLink 的组帧、链路 CRC 与消息编解码只在 `src/middleware/robolink` 一处，由独立生成的标准帧逐字节核对；其他代码不得自己组帧（Decision-20261103-01，取代"只用 vendor 的 `lower_link.hpp`"） | 文本扫描（`utils/crc/crc32.hpp` 只能由 `src/middleware/robolink` 与测试 include）+ 宿主测试对照标准帧 | 已执行（阶段 A，2026-11-03） |
+| 11 | 上位机链路协议 RoboLink 的组帧、链路 CRC 与消息编解码只在 `src/middleware/robolink` 一处，由独立生成的标准帧逐字节核对；其他代码不得自己组帧（Decision-20261103-01，取代"只用 vendor 的 `lower_link.hpp`"） | 文本扫描（`utils/crc/crc32.hpp` 只能由 `src/middleware/robolink`、`src/middleware/param` 与测试 include；`param` 用同一个 CRC-32 校验参数快照，不组帧，Decision-20261205-02）+ 宿主测试对照标准帧 | 已执行（阶段 A，2026-11-03；G4 放行 `param`） |
 | 12 | `app`、`src`、`platform`、`config` 的一级目录有白名单（§5.4），新增先登记 | 文本扫描 | 已执行 |
 | 13 | 不用 `std::atomic` 的读改写（`fetch_*`、`exchange`、`compare_exchange_*`）；并发只用 `utils` 原语与 topic | 文本扫描 + Cortex-M0+ 库调用检查（整个框架） | 已执行（F1；X-08、X-17 在 F2、F3 关闭，没有放行） |
 | 14 | 框架与能力开启 `-Wdouble-promotion`，豁免清单见 X-06 | 编译选项（`framework_library`、`utils_library`、`app_library`） | 已执行（F3，Decision-20261101-02） |
@@ -469,6 +508,7 @@ EXECUTABLE  firmware_<profile>
 | `lint-python`、`lint-c`、`lint-naming` | ruff/black；clang-format 18.1.8；clang-tidy 18.1.8 命名 | F1 起命名检查加上 framework 的编译数据库 |
 | `lint-arch` | `arch_check.py scan` | F1 已加入规则 13、17；F2 加入规则 1（`board.hpp`）、4、7、10、16（C 链接位置）；G2 加入规则 19；G2b 改写规则 19，规则 1 扩到 `peripherals.hpp`；G3 收紧规则 10，加入规则 20 |
 | `host-tests` | host-tests preset 的 ctest；宿主依赖图 | 不变 |
+| `test-python` | `pytest`（现在是脚手架的测试 `tool/scaffold/test_new_capability.py`） | G4 起有测试可跑 |
 | `framework` | 只取出框架文件（`git archive`，含 `platform/os` 与 `platform/mock`），在副本里：framework preset 构建 + `graph --mode framework`；framework-m0plus 构建 + `atomics` | F1 新增（Decision-20261031-06）；X-17 关闭后 M0+ 编译全部框架（Decision-20261101-02）；G3 起裸机实现 `os_baremetal` 一起编译与检查 |
 | `firmware` | arm-debug、arm-release 构建（bringup、云台、底盘与裸机 bringup 四个 profile）；固件依赖图；HAL 回调与接口类符号检查（`arch_check.py callbacks`、`interfaces`）；段大小报告（`symbols.py report`，写入作业摘要） | F2 第 1 步：与 P1 存档的符号对照退役，加入回调检查与段大小报告（Decision-20261031-08）；G2b 加入 `interfaces`（规则 19）；G3 加入裸机 bringup（`bringup_baremetal_dm_mc02`） |
 
@@ -488,7 +528,7 @@ EXECUTABLE  firmware_<profile>
 - 生成区的其他变更只能通过重新生成，并先在 decision.md 登记。
 - 再生成可复现：CI 用 sha256 清单校验；有装 CubeMX 的 runner 时再加 regenerate-diff。
 - 板级 CMake 的再生成防护保留：USB OTG HS 内部 DMA 必须开启；USB port 必须含 PA11/PA12 复用配置。
-- 链接脚本：生成的 `.ld` 不改，自定义段放 `platform/<厂商>/<board>/board/overlay.ld`，作为第二个 `-T` 追加（Q9，Decision-20261106-02）；不用 `INSERT`（`INSERT` 会把它之前的全部链接脚本语句搬到目标段之后：overlay 排在生成脚本后面时，连生成脚本带 `.dma_buffer` 一起被搬走，目标段反而找不到；overlay 提前又因 `RAM_D1` 先引用后声明而告警），追加的 `SECTIONS` 按内存区域放置。现在只有 `st/dm_mc02` 一个 overlay：`.axi_bss`（大块静态缓冲，不给 DMA 用，`NOLOAD`、启动时不清零），自带 `ASSERT` 防止压到中断栈；另有一条 `ASSERT` 保证程序镜像（`_sidata + SIZEOF(.data)`）不越过 `0x080E0000`——最后一个 Flash 扇区留给 `hal::nvs`（Decision-20261125-03）。
+- 链接脚本：生成的 `.ld` 不改，自定义段放 `platform/<厂商>/<board>/board/overlay.ld`，作为第二个 `-T` 追加（Q9，Decision-20261106-02）；不用 `INSERT`（`INSERT` 会把它之前的全部链接脚本语句搬到目标段之后：overlay 排在生成脚本后面时，连生成脚本带 `.dma_buffer` 一起被搬走，目标段反而找不到；overlay 提前又因 `RAM_D1` 先引用后声明而告警），追加的 `SECTIONS` 按内存区域放置。现在只有 `st/dm_mc02` 一个 overlay：`.axi_bss`（大块静态缓冲，不给 DMA 用，`NOLOAD`、启动时不清零），自带 `ASSERT` 防止压到中断栈。原来保护最后一个内部 Flash 扇区（`hal::nvs`）的 `ASSERT` 在 G4 删掉：数据都搬到外部 Flash，镜像上限回到整片 1 MB（Decision-20261205-02）。
 - vendor 生成头：`src/third_party/foray_interfaces/` 固定版本并记录 sha256，CI 校验，不手改（预留：RoboLink 没有生成器，见规则 11）。
 - 层级声明：`.foray-layer` 为 `layer: MCU`、`depends_on_layers: [X2]`，对 X2（`foray_interfaces`）只消费 vendor 的生成头。
 
@@ -586,6 +626,7 @@ EXECUTABLE  firmware_<profile>
 
 ## 附录 修订记录
 
+- v2.20（2026-12-06）：G4 落地，§3.1 的 `hal::nvs` 改为不等待（`BUSY`、`busy()`），DM-MC02 的数据搬到外部 Flash；新增 §3.10 可调参数、录制缓冲与脚手架；§2 的 middleware 加 `param`、`record`，"传输类服务另可依赖 hal"扩为"传输与存储类服务"；§4 依赖图、§5.2 规则 11（放行 `param` 用 CRC-32）、§5.3 加 `test-python`、§6 删内部 Flash 扇区的断言（Decision-20261205-02）。
 - v2.19（2026-12-05）：G3 落地，§3.2 加入线程、互斥、队列、定时器，实现分成板级 port 与 `platform/os` 两部分；§3.5 任务运行器移入 `src/middleware/scheduler`，加裸机路径；§3.3 写明 OS 对象的初始化时机；§3.6 profile 加 `OS`、`BASE`；§2、§4 去掉 `app/common`，加 `platform/os`；§5.2 收紧规则 10、加规则 20；§5.3、§5.4、§8.2 同步（Decision-20261205-01）。
 - v2.18（2026-12-04）：G2b 落地，§3.1 改为抽象接口类 + 平台实现类 + 对象注入，§1.1 原则 5 与 §9.1 写明接口类是"热路径不用虚函数"的例外，§3.5、§3.7 改为对象注入与替身对象，§5.2 规则 1 扩到 `peripherals.hpp`、规则 3 改措辞、规则 19 改写，§5.3 加 `interfaces` 检查（Decision-20261204-04）。
 - v2.17（2026-12-04）：G2 落地，§3.1 改为命名空间 + 自由函数 + 不透明句柄，§5.2 加规则 19（Decision-20261204-03）。

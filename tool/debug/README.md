@@ -64,49 +64,45 @@ python3 tool/debug/imu_capture_decode.py axi_after.bin --base 0x24000000 \
 在线调参、看波形、触发录制、把录制缓冲导出成 CSV 用 EmberProbe（`bakesheep.emberprobe` 0.9.1，
 经 SWD、不停核），比本目录的轮询工具更适合这几件事；本目录的工具留着写日志、脚本化与冷启动记录。
 
-**在线调参**（PID 点亮时就能用）：
+**在线调参**（PID 点亮时就能用；参数组的机制见架构 §3.10）：
 
-1. 侧栏"ELF 全部变量"搜 `tuning_`，把要调的项（如 `g_gimbal.tuning_.pitch.angle.kp`）与
-   `g_gimbal.tuning_.sequence` 加进写入列表；
+1. 侧栏"ELF 全部变量"搜 `parameters_`，把要调的项（如 `g_gimbal.parameters_.pending_.pitch.angle.kp`）与
+   `g_gimbal.parameters_.sequence_` 加进写入列表；
 2. 波形窗口加 `g_gimbal.report_` 里的 `pitch_rad`、`pitch_target_rad`、`pitch_torque_newton_meter`、
    `pitch_diagnostics.compensation_newton_meter`，采样 100–200 Hz；
-3. 改数值，再把 `sequence` 加 1；`applied_sequence` 跟上、`rejected_count` 没涨就是生效了
-   （被拒时块里的值会改回当前生效的）；
-4. 调完读 `g_gimbal.tuning_`，把值抄回 `params.hpp`。
+3. 改数值，再把 `sequence_` 加 1；`applied_sequence_` 跟上、`rejected_count_` 没涨就是生效了
+   （被拒时 `pending_` 会改回当前生效的值）；
+4. 调好了要保存：把 `g_param.control.save_request` 加 1，看 `g_param.report_.last_save` 变成 1（已保存）。
+   保存的是与 `params.hpp` 不同的字段，存在外部 Flash，复位、断电、重刷固件都还在；
+   恢复默认：`g_param.control.reset_request` 加 1。改好的值最终仍要抄回 `params.hpp`。
 
 **录制**（一段 4 s、1 kHz；一条 40 字节）：
 
-1. 写 `g_gimbal.capture_.request = 4000`；
-2. 等 `g_gimbal.capture_.count` 到 4000；
+1. 写 `g_gimbal.capture_.control_.request = 4000`（要抽样先写 `control_.decimation`）；
+2. 等 `g_gimbal.capture_.control_.count` 到 4000；
 3. 按 `g_gimbal_capture[0:99]`、`[100:199]`……分片导出到 `build/capture/<段名>/`（一次最多读 4096 字节，
    一片约 100 条；4000 条约 40 片）；
 4. `tool/control/identify_axis.py build/capture/<段名> --axis pitch` 辨识。
 
-**电机台架**（`infantry_chassis_dm_mc02`，见[台架记录](../../docs/ai/decisions/2026-11-26-电机台架/README.md)）：
-
-1. 写 `g_bench.command_.enable = 1`，`mode[0]/mode[1]`（0 力矩 / 1 转速 / 2 位置），
-   `target[0]/target[1]`，最后 `g_bench.command_.sequence += 1`；
-2. 读 `g_bench.report_.axes[0]` 的 `status`、`position_rad`、`velocity_rad_per_second`、
-   `torque_newton_meter`、`output_newton_meter`、`temperature_celsius`、`feedback_count`；
-3. 调参：写 `g_bench.tuning_.parameters.speed.kp` 等，再 `g_bench.tuning_.sequence += 1`；
-   `applied_sequence` 跟上、`rejected_count` 没涨就是生效；
-4. 停：`g_bench.command_.enable = 0` 再 `sequence += 1`。
-
-默认不使能；关节指令超时 3 ms；总力矩 2 N·m。`report_.axes[i].status` 的取值见台架记录 §4。
+**电机台架**：`g_bench` 已由底盘能力取代（Decision-20261128-01），用下面的底盘一节；
+历史记录见[台架记录](../../docs/ai/decisions/2026-11-26-电机台架/README.md)。
 
 **底盘**（`infantry_chassis_dm_mc02`，`g_chassis`，Decision-20261128-01、Decision-20261204-01；关节 0–3 轮、4–7 舵，左上、左下、右下、右上）：
 
 1. 逐关节手动：写 `g_chassis.command_.mode[i]`（0 力矩 / 1 转速 / 2 位置）、`target[i]`、`enable = 1`，
    最后 `g_chassis.command_.sequence += 1`；`report_.applied_sequence` 跟上、`rejected_count` 没涨就是生效。
    停：`enable = 0` 再 `sequence += 1`。手动开着时整车模式让路（`report_.phase` 为 3）；
-2. 整车模式：profile 默认关着（`parameters.vehicle.enabled = 0`）。开：写
-   `g_chassis.tuning_.parameters.vehicle.enabled = 1`，再 `tuning_.sequence += 1`。指令来自 `command.chassis`
+2. 整车模式：profile 默认关着（`tunable.vehicle.enabled = 0`）。开：写
+   `g_chassis.parameters_.pending_.vehicle.enabled = 1`，再 `parameters_.sequence_ += 1`。指令来自 `command.chassis`
    （遥控或 `board_link_probe.py --inject`）。看 `report_.phase`（0 DISABLED、1 ALIGN、2 RUN）、
    `report_.vehicle.reason`（为什么不出力：1 总开关关着、2 手动、3 没有指令、4 指令超时、5 指令 DISABLED、
    6 安全门、7 关节故障、8 关节不可用、9 使能失败、10 换算失败、11 下发失败）、`stop_reason`、
    `report_.odometry`；
-3. 录制（1 kHz，每条 148 B，最多 1024 条）：先写 `g_chassis.capture_.decimation`（每几拍一条，0 按 1），
-   再写 `capture_.request`（条数）；等 `capture_.count` 到 `target`，按 `g_chassis_capture[0:24]`、
+3. 调参：可调的是 `g_chassis.parameters_.pending_` 里的增益、`default_dt_seconds`、`drive`、`vehicle`，
+   改完 `parameters_.sequence_ += 1`；关节力矩、转速上限是安全参数，只从 `params.hpp` 来（G4 起不再能在线改）。
+   保存与恢复默认同云台（`g_param.control`）；
+4. 录制（1 kHz，每条 148 B，最多 1024 条）：先写 `g_chassis.capture_.control_.decimation`（每几拍一条，0 按 1），
+   再写 `capture_.control_.request`（条数）；等 `control_.count` 到 `control_.target`，按 `g_chassis_capture[0:24]`、
    `[25:49]`……分片导出（一次最多 4096 字节，约 27 条）。
 
 底盘的安全门要云台板放开（见上面板间链路一节）。
@@ -117,9 +113,9 @@ python3 tool/debug/imu_capture_decode.py axi_after.bin --base 0x24000000 \
   CAN 指令会断、加热 PWM 可能卡在高电平；
 - 一个探针同一时刻只能有一个 OpenOCD：用本目录的 `*_probe.py` 或 `tool/flash` 之前，先在 EmberProbe
   里停止采样；反过来也一样；
-- 名字有歧义时写成 `infantry_gimbal_dm_mc02.cpp::g_gimbal.tuning_.sequence` 这种带文件名的形式；
+- 名字有歧义时写成 `infantry_gimbal_dm_mc02.cpp::g_gimbal.parameters_.sequence_` 这种带文件名的形式；
 - ELF 必须与板上固件一致（用 EmberProbe 烧录一次，读写结果会标 `match`）；Release 从 2026-11-06 起
-  带调试信息（`-Os -g3`），EmberProbe 能展开 `g_gimbal.report_`、`g_gimbal.tuning_`；
+  带调试信息（`-Os -g3`），EmberProbe 能展开 `g_gimbal.report_`、`g_gimbal.parameters_`；
 - 一次读取最多 4096 字节、大数组按切片读（`LIVE_READ_BUDGET_EXCEEDED` 就是这个限制）；
 - 写入前先在对话里确认变量、旧值、新值；超时的写入算"结果未知"，先读回再决定，不自动重发；
 - `.axi_bss` 是 `NOLOAD`、启动时不清零：录制只读自己写过的部分；以后开 D-cache 要用 MPU 把这一段

@@ -22,10 +22,10 @@ foray_mcu/
 ├── src/                      框架（include 根：#include "hal/can.hpp"）
 │   ├── CMakeLists.txt        框架的全部 target：hal、hal_os、boot、utils_*、middleware_*、lib_*、driver_*（框架库带 -Wdouble-promotion）
 │   ├── README.md             迁移源 Libraries/README.md（正文为旧路径，F1 更新）
-│   ├── hal/                  硬件契约（每类外设一个抽象接口类：can、gpio、nvs、pwm、spi、uart、usb_cdc；callback.hpp、init.hpp）；os/ 为 OS 契约（clock、critical_section、signal；thread、mutex、queue、timer 只给调度器，规则 20，G3）。nvs 是块设备契约（Decision-20261125-03）
+│   ├── hal/                  硬件契约（每类外设一个抽象接口类：can、gpio、nvs、pwm、spi、uart、usb_cdc；callback.hpp、init.hpp）；os/ 为 OS 契约（clock、critical_section、signal；thread、mutex、queue、timer 只给调度器，规则 20，G3）。nvs 是块设备契约（Decision-20261125-03；G4 改成不等待：`BUSY`、`busy()`、`wait_until_idle()`，Decision-20261205-02）
 │   ├── boot/                 boot.h：生成区唯一调用的启动入口（F2）
 │   ├── utils/                math、crc（F1 第 1 步由 lib 移入）、concurrency（spsc_queue、latest_value，F1 第 2 步）
-│   ├── middleware/           fsm（F1 第 1 步由 lib 移入）、topic（topic.hpp，F1 第 4 步）、robolink（上位机链路协议，阶段 A）、scheduler（任务运行器 task_runner.hpp，G3 由 app/common 移入）
+│   ├── middleware/           fsm（F1 第 1 步由 lib 移入）、topic（topic.hpp，F1 第 4 步）、robolink（上位机链路协议，阶段 A）、scheduler（任务运行器 task_runner.hpp，G3 由 app/common 移入）、param（可调参数：field.hpp 字段表与编译期核对、group.hpp 参数组、registry 登记表、store Flash 快照存储）与 record（录制缓冲 recorder.hpp，只有头文件）（G4，Decision-20261205-02）
 │   ├── lib/                  control（pid、slope、heater_control、state_feedback）、estimate（vqf、四元数 EKF、零偏标定、bias_store、eso）、filter、kinematics（omni/mecanum 的 Kinematics、四舵轮的 Swerve）、component（目录名即命名空间名）
 │   └── driver/               can_bus（CAN 总线分发）、motor（joint.hpp 关节；dji/、dm/ 品牌驱动与型号常量，Decision-20261102-03）、bmi088、buzzer、ws2812、protocol/{dji,dm,sbus}（构造时拿 hal 接口的引用，G2b）、protocol/referee（裁判系统帧层、命令表与接收解码，Decision-20261126-01）、protocol/power_meter（电流计分电板帧层与解码，Decision-20261128-04）、protocol/board_link（板间链路帧层：定界与组帧，Decision-20261202-02）
 ├── app/                      产品（include 根：#include "topics/bringup.hpp"）；固件与宿主构建都加入
@@ -35,14 +35,14 @@ foray_mcu/
 │   ├── pc_link/              上位机链路能力 PcLink：RoboLink v0.2 经 USB，姿态上传、控制快照发布到 pc_link.control（Decision-20261103-01）；快照的角加速度前馈见 Decision-20261126-02
 │   ├── referee/              裁判系统常规链路能力 Referee：帧层定界、20 条命令解码、快照与派生量、0x0303/0x0206 去重、链路判活，发布 referee.* 9 个 topic（先只收，Decision-20261126-01）
 │   ├── actuator/             安全门 SafetyGate：按 safety.stop 集中禁止关节出力（Decision-20261102-03）；PowerOutputs：板上可控 24 V 输出，从 bringup 移入（Decision-20261105-01）
-│   ├── chassis/              底盘能力 Chassis：4 轮（M3508，CAN1）+ 4 舵（GM6020，CAN2）。整车速度模式：command.chassis → Drive（drive.*：钳位、云台系斜坡、按 θ 转到车体系、Swerve 逆解）→ 轮速度环、舵角度环 + 舵速前馈，状态机 DISABLED → ALIGN → RUN；逐关节手动模式与在线调参（Decision-20261128-01）；录制、轮速里程计（Decision-20261204-01）；Status 发布 chassis.state（阶段、实测速度，wz 优先用 IMU，Decision-20261203-04、Decision-20261204-01）
+│   ├── chassis/              底盘能力 Chassis：4 轮（M3508，CAN1）+ 4 舵（GM6020，CAN2）。整车速度模式：command.chassis → Drive（drive.*：钳位、云台系斜坡、按 θ 转到车体系、Swerve 逆解）→ 轮速度环、舵角度环 + 舵速前馈，状态机 DISABLED → ALIGN → RUN；逐关节手动模式与在线调参（Decision-20261128-01；G4 起是 param::Group，力矩与转速上限不再在线可调，Decision-20261205-02）；录制、轮速里程计（Decision-20261204-01）；Status 发布 chassis.state（阶段、实测速度，wz 优先用 IMU，Decision-20261203-04、Decision-20261204-01）
 │   ├── power_meter/          电流计分电板 PowerMeter：USART1 私有协议 → power.measurement（4 轮功率/电压/电流、有效位、总功率；通道映射在 profile）（Decision-20261128-04）
 │   ├── board_link/           板间链路（RS485，USART2）：协议 v1 的消息与附加组、组轮换、云台端 GimbalEnd 与底盘端 ChassisEnd（收发，不接 topic；Decision-20261202-02）；接 topic 的两端 GimbalNode、ChassisNode（含调试器注入，Decision-20261203-04）
-│   ├── gimbal/               云台能力 Gimbal：IMU 闭环双轴串级、力矩模式、DISABLED/ENABLING/HOLD/TRACK、安全门（Decision-20261105-01）；axis_loop.hpp 是单轴控制律；调试接口：录制与在线调参（Decision-20261106-01）
+│   ├── gimbal/               云台能力 Gimbal：IMU 闭环双轴串级、力矩模式、DISABLED/ENABLING/HOLD/TRACK、安全门（Decision-20261105-01）；axis_loop.hpp 是单轴控制律；调试接口：录制与在线调参（Decision-20261106-01；G4 起是 record::Recorder 与 param::Group，Decision-20261205-02）
 │   ├── remote/               遥控能力 Remote：SBUS → 统一的操作输入 remote.input（Decision-20261105-03）
 │   ├── command/              仲裁 Arbiter：操作输入 → 功能（RUN/AUTO_AIM/FIRE/SPIN/FREE）与安全；发布 safety.stop、command.gimbal 与 command.chassis（Decision-20261105-03、Decision-20261203-03）
 │   ├── host_sim/             宿主下位机的组合点（host-sim preset）：main.cpp 组装 app/pc_link 与 platform/host_sim，可执行目标 firmware_sim 在根 CMakeLists（Decision-20261113-01）
-│   └── bringup/              框架验证用的能力：Heartbeat、Monitor（F2）；ImuCheck、CanCheck、SbusCheck、UsbReport、Indicator（外设检查，Decision-20261101-03）；DmCheck（CAN1 上的达妙电机，Decision-20261102-02）；LinkCheck（板间 RS485 一问一答的自检，Decision-20261202-02 L1）
+│   └── bringup/              框架验证用的能力：Heartbeat、Monitor（F2）；ImuCheck、CanCheck、SbusCheck、UsbReport、Indicator（外设检查，Decision-20261101-03）；DmCheck（CAN1 上的达妙电机，Decision-20261102-02）；LinkCheck（板间 RS485 一问一答的自检，Decision-20261202-02 L1）；FlashCheck（外部 Flash 擦写读回，Decision-20261205-02）
 ├── config/
 │   ├── CMakeLists.txt        profile_<名称>、assembly_<名称>：组合根 assembly/<profile>.cpp，链接 CAPABILITIES 与 DRIVERS（组合根直接构造、能力不链接的驱动）；按 profile 的 OS 链接一份 OS 实现；有 BASE 时组合根与 params.hpp 用被继承的 profile 的（G3）
 │   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；infantry_gimbal_dm_mc02.cpp（云台节点：IMU + 链路 + 遥控 + 仲裁 + 云台，Decision-20261105-01）；infantry_chassis_dm_mc02.cpp（底盘节点：CAN1 的 4 台 M3508 + CAN2 的 4 台 GM6020 + 底盘能力与录制 + IMU + 裁判系统 + 电流计 + 板间链路与安全门，Decision-20261126-04、20261128-01、20261128-04、20261203-04、20261204-01）
@@ -50,10 +50,10 @@ foray_mcu/
 ├── platform/                 厂商 / 板两级（Decision-20261101-04）
 │   ├── st/dm_mc02/           DM-MC02：board.cmake（板标识 dm_mc02、支持的 OS）+ CMakeLists.txt（mx_generated、rtos、usb、port、board、os_freertos；经 add_os_freertos 生成 os_freertos_impl）
 │   │   ├── cubemx/           CubeMX 生成物：Core、Drivers、Middlewares、USB_DEVICE、.ioc、启动文件、链接脚本（冻结）
-│   │   ├── port/             hal 接口与 hal/os 契约的 C++ 实现（每个外设一个 .cpp，实现 peripherals.hpp 声明的类）、port.hpp（外设初始化、中断通知）；nvs.cpp 用最后一个 Flash 扇区（Decision-20261125-03）；os/ 是 hal/os 与芯片相关的部分（TIM2 时基、BASEPRI 临界区、OS 实现的两个板级钩子）；UsbCdc.h 被 USB 生成桩按名字 include（Q8 方案①：生成桩归板级实现）
+│   │   ├── port/             hal 接口与 hal/os 契约的 C++ 实现（每个外设一个 .cpp，实现 peripherals.hpp 声明的类）、port.hpp（外设初始化、中断通知）；external_flash.cpp 是外部 Flash（OCTOSPI2）上的 hal::nvs 实现与诊断量 g_external_flash（G4 起内部 Flash 不存数据，Decision-20261205-02）；os/ 是 hal/os 与芯片相关的部分（TIM2 时基、BASEPRI 临界区、OS 实现的两个板级钩子）；UsbCdc.h 被 USB 生成桩按名字 include（Q8 方案①：生成桩归板级实现）
 │   │   └── board/            board.hpp：物理资源对象、外设个数、能力常量；peripherals.hpp：hal 接口实现类的声明（两个头只给组合根与 port）；overlay.ld：自定义段 .axi_bss 与"镜像不进 NVS 扇区"的链接期断言（Decision-20261106-02、20261125-03）
 │   ├── os/                   OS 契约按 OS 的实现，与芯片无关（G3）：CMakeLists.txt（os_baremetal；add_os_freertos(<板>) 生成 os_freertos_impl_<板>）、os_port.hpp（板级钩子的声明）、freertos/（静态创建，Signal 由 port 移来）、baremetal/（单线程协作式）
-│   ├── mock/                 platform_mock：hal 与 hal_os 的宿主替身（mock_hal.hpp 是各外设的替身类，测试建对象注入被测代码、注入输入、检查输出；mock_os.hpp 由测试推进时间；mock::nvs::Region 是 2 × 4 KB 的假 Flash 区；线程、互斥、队列、定时器的替身在 mock_os_objects.cpp）
+│   ├── mock/                 platform_mock：hal 与 hal_os 的宿主替身（mock_hal.hpp 是各外设的替身类，测试建对象注入被测代码、注入输入、检查输出；mock_os.hpp 由测试推进时间；mock::nvs::Region 是 4 KB 的假 Flash 区，能模拟"忙"（后台编程、别的调用占着芯片）；线程、互斥、队列、定时器的替身在 mock_os_objects.cpp）
 │   └── host_sim/             hal 与 hal_os 的宿主真实实现（host-sim preset）：时基、递归锁临界区、条件变量信号；host_usb_cdc.hpp 的 host_sim::usb_cdc::Port 落在 PTY 上（Decision-20261113-01）
 ├── legacy/                   迁移源的 README 与既有架构图（源码已在 P2、P2.5 全部搬出）
 │   ├── .docs/images/         既有架构图
@@ -72,6 +72,7 @@ foray_mcu/
 ├── tool/board_link/          板间链路标准帧生成（make_golden.py；Decision-20261202-02）
 ├── tool/flash/openocd/       OpenOCD 配置（DM-MC02 + CMSIS-DAP）
 ├── tool/ci/                  format.py（格式）、naming.py（命名）、symbols.py（符号对照与段大小报告）、arch_check.py（依赖图、文本扫描、M0+ 原子与 HAL 回调检查）
+├── tool/scaffold/            新增能力的脚手架 new_capability.py 与它的 pytest（Decision-20261205-02）
 └── docs/
     ├── assets/controller_code-架构图.png                    迁移源架构图（人工绘制，PNG 内嵌 5 页）
     └── ai/                      AI 撰写的文档（Decision-20261026-03）
@@ -117,7 +118,7 @@ foray_mcu/
 │   │   └── os/                   OS 契约：临界区、单调时基、信号；线程、互斥、队列、定时器（G3；实现在 platform/os，能力不用）
 │   ├── boot/                     启动入口 boot.h：boot_init / boot_init_rtos / boot_run（F2）
 │   ├── utils/                    无领域含义的基础件：math、crc、concurrency（spsc_queue、latest_value）
-│   ├── middleware/               给能力用的运行期机制与服务：topic、fsm、robolink、scheduler；参数与录制服务（阶段 G4）
+│   ├── middleware/               给能力用的运行期机制与服务：topic、fsm、robolink、scheduler、param、record
 │   │   ├── scheduler/            任务运行器：按组合根的任务表运行任务，有线程的实现建线程、裸机上轮询（G3）
 │   │   ├── topic/                topic 机制：最新值、单发布者、中断发布、阻塞等待
 │   │   ├── robolink/             上位机链路协议 RoboLink v0.2：wire（组帧、解析）、messages（8 条消息）、session（连接会话）
@@ -153,6 +154,7 @@ foray_mcu/
 │   ├── robolink/                上位机链路的 PC 端探测与标准帧生成
 │   ├── flash/                    OpenOCD 配置
 │   ├── debug/                    SWD 读取、数据解码
+│   ├── scaffold/                 新增能力的脚手架
 │   └── ci/                       格式、命名、依赖图与文本扫描、M0+ 原子库调用、（F2 起）HAL 回调符号检查
 ├── docs/
 │   ├── <人写的文档>              人工撰写的设计文档、手册、指南（F4 的使用指南放这里）
@@ -173,7 +175,7 @@ foray_mcu/
 | 决策 | `decision.md`；证据与上板记录在 `docs/ai/decisions/` |
 | 怎样新增外设、驱动、topic、能力、profile、板 | `docs/ai/guide/框架使用指南.md` |
 | 硬件契约 / OS 契约 / 启动入口 | `src/hal/`、`src/hal/os/`、`src/boot/` |
-| 基础件 / topic 机制 / 状态机 / 上位机链路协议 / 任务运行器 | `src/utils/`、`src/middleware/{topic,fsm,robolink,scheduler}/` |
+| 基础件 / topic 机制 / 状态机 / 上位机链路协议 / 任务运行器 / 可调参数 / 录制缓冲 | `src/utils/`、`src/middleware/{topic,fsm,robolink,scheduler,param,record}/` |
 | 领域算法 / 设备驱动与协议 | `src/lib/`、`src/driver/` |
 | 板级（生成区、port、board） | `platform/<厂商>/<板>/{cubemx,port,board}`（生成区冻结） |
 | OS 契约的实现（FreeRTOS、裸机） | `platform/os/{freertos,baremetal}/` |
