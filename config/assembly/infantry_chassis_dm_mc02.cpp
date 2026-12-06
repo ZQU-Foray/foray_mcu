@@ -181,8 +181,9 @@ constexpr std::array<scheduler::TaskSpec, 6> TASKS{{
     {"power_meter", 512U, 22U, scheduler::every_ms(2U), {power_meter_step}},
     {"board_link", 768U, 26U, scheduler::every_ms(1U), {board_link_step}},
     {"imu", 1024U, 28U, scheduler::on_topic(topics::imu::event, 1U), {imu_step}},
-    // 参数任务最低（FreeRTOS 定时器是 2）：每轮最多写一条 32 B，遇忙下一轮
-    {"param", 256U, 10U, scheduler::every_ms(10U), {param_step}},
+    // 参数任务最低（FreeRTOS 定时器是 2）：每轮最多写一条 32 B，遇忙下一轮。
+    // 栈 512 字：写一条要经 Store、外部 Flash 的 write()（读回检查用 256 B 缓冲）与 HAL，-O0 下约 1.3 KB
+    {"param", 512U, 10U, scheduler::every_ms(10U), {param_step}},
 }};
 
 scheduler::TaskRunner<TASKS> g_runner;
