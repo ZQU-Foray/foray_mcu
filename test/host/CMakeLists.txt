@@ -266,6 +266,10 @@ host_test(bringup_imu
 host_test(bringup_io
     SOURCES unit/bringup/io_checks_test.cpp
     LINK app_bringup platform_mock)
+# 外部 Flash 自检：mock 的 4 KB 区，能模拟后台编程（写返回后仍忙）与读回不一致
+host_test(flash_check
+    SOURCES unit/bringup/flash_check_test.cpp
+    LINK app_bringup platform_mock)
 # 安全门：关节由测试经 JointLink 扮演驱动
 host_test(safety_gate
     SOURCES unit/actuator/safety_gate_test.cpp

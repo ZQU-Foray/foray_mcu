@@ -36,6 +36,8 @@ ITEMS = [
     ("can_3", ANON.format("g_can_3") + ".report_"),
     ("sbus", ANON.format("g_sbus") + ".report_"),
     ("usb", ANON.format("g_usb_report") + ".report_"),
+    ("flash", ANON.format("g_flash_check") + ".report_"),
+    ("flash_chip", "'port::nvs::g_external_flash'"),
     ("topic.heartbeat", "'topics::bringup::heartbeat'.publish_count_"),
     ("topic.imu_event", "'topics::bringup::imu_event'.publish_count_"),
     ("topic.imu", "'topics::bringup::imu'.publish_count_"),
@@ -61,6 +63,19 @@ DM_STAGES = [
     "失败",
 ]
 DM_COMMUNICATION_LOST = 0xD
+# bringup::FlashCheck::Stage 的取值顺序
+FLASH_STAGES = ["写入", "核对", "通过", "失败"]
+# hal::nvs::Result 的取值顺序
+NVS_RESULTS = [
+    "OK",
+    "NOT_READY",
+    "INVALID_ARGUMENT",
+    "NOT_ALIGNED",
+    "NOT_ERASED",
+    "UNSUPPORTED",
+    "ERROR",
+    "BUSY",
+]
 TIM2_CNT = 0x40000024
 DWT_PCSR = 0xE000101C
 PC_SAMPLES = 16
@@ -500,6 +515,80 @@ def judge(decoded, pcs, handlers, baremetal: bool) -> list[tuple[bool, str]]:
                 ),
             )
         )
+    # 外部 Flash（OCTOSPI2）：芯片识别、写保护、自检（擦写读回）、不等待、用时、错误与超时
+    manufacturer = second["flash_chip.jedec_manufacturer"]
+    type_byte = second["flash_chip.jedec_type"]
+    capacity = second["flash_chip.jedec_capacity"]
+    checks.append(
+        (
+            bool(second["flash_chip.ready"]) and capacity >= 0x17,
+            (
+                f"外部 Flash 识别到：JEDEC ID {manufacturer:02X} {type_byte:02X} {capacity:02X}"
+                f"（W25Q64JV 是 EF 40 17），容量 2^{capacity} 字节"
+            ),
+        )
+    )
+    status_1 = second["flash_chip.status_1"]
+    status_2 = second["flash_chip.status_2"]
+    protected = (status_1 >> 2) & 0x1F
+    checks.append(
+        (
+            protected == 0,
+            (
+                f"外部 Flash 没有写保护：状态 1 = 0x{status_1:02X}，块保护位 2–6 为 0x{protected:02X}"
+                f"（应为 0），QE = {(status_2 >> 1) & 1}（只打印：单线命令也要求它为 1，或 /WP、/HOLD 有上拉）"
+            ),
+        )
+    )
+    stage = second["flash.stage"]
+    stage_name = FLASH_STAGES[stage] if 0 <= stage < len(FLASH_STAGES) else str(stage)
+    erase_result = second["flash.erase_result"]
+    first_error = second["flash.first_error"]
+    checks.append(
+        (
+            stage == FLASH_STAGES.index("通过")
+            and second["flash.written"] == 64
+            and second["flash.verified"] == 64
+            and second["flash.mismatches"] == 0
+            and first_error == 0,
+            (
+                f"外部 Flash 自检：{stage_name}，整区擦除 {NVS_RESULTS[erase_result] if 0 <= erase_result < len(NVS_RESULTS) else erase_result}，"
+                f"写 {second['flash.written']} 条、读回一致 {second['flash.verified']} 条、"
+                f"不一致 {second['flash.mismatches']} 条，第一个失败 {NVS_RESULTS[first_error] if 0 <= first_error < len(NVS_RESULTS) else first_error}"
+            ),
+        )
+    )
+    checks.append(
+        (
+            second["flash.returned_while_programming"] > 0,
+            (
+                f"外部 Flash 写不等待：write() 返回时芯片还在编程 {second['flash.returned_while_programming']} 次"
+                f"（0 次说明写变成了同步的），写时遇到忙 {second['flash.busy_seen']} 次"
+            ),
+        )
+    )
+    checks.append(
+        (
+            second["flash_chip.max_program_us"] <= 3000
+            and second["flash_chip.max_erase_us"] <= 2000000,
+            (
+                f"外部 Flash 用时：页编程 典型 {second['flash_chip.last_program_us']} µs、"
+                f"最大 {second['flash_chip.max_program_us']} µs（手册 ≤ 3000）；"
+                f"块擦除 典型 {second['flash_chip.last_erase_us']} µs、"
+                f"最大 {second['flash_chip.max_erase_us']} µs（手册 ≤ 2000000）"
+            ),
+        )
+    )
+    checks.append(
+        (
+            second["flash_chip.errors"] == 0 and second["flash_chip.timeouts"] == 0,
+            (
+                f"外部 Flash 没有错误与超时：错误 {second['flash_chip.errors']} 次、"
+                f"超时 {second['flash_chip.timeouts']} 次；页编程 {second['flash_chip.programs']} 次、"
+                f"块擦除 {second['flash_chip.block_erases']} 次"
+            ),
+        )
+    )
     bad = [
         pc
         for pc in pcs

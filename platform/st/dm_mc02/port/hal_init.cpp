@@ -11,7 +11,8 @@ namespace hal
 
 bool init() noexcept
 {
-    return port::os::start_clock() && port::init_pwm() && port::init_can() && port::init_spi() && port::init_uart();
+    return port::os::start_clock() && port::init_pwm() && port::init_can() && port::init_spi() && port::init_uart() &&
+           port::init_external_flash();
 }
 
 } // namespace hal

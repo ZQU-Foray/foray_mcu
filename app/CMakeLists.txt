@@ -160,6 +160,8 @@ app_library(app_bringup
     bringup/can_check.hpp
     bringup/dm_check.cpp
     bringup/dm_check.hpp
+    bringup/flash_check.cpp
+    bringup/flash_check.hpp
     bringup/heartbeat.cpp
     bringup/heartbeat.hpp
     bringup/imu_check.cpp

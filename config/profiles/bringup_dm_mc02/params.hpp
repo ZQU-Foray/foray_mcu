@@ -6,6 +6,7 @@
 
 #include "actuator/power_outputs.hpp"
 #include "bringup/dm_check.hpp"
+#include "bringup/flash_check.hpp"
 #include "bringup/imu_check.hpp"
 #include "bringup/indicator.hpp"
 #include "bringup/link_check.hpp"
@@ -46,6 +47,9 @@ inline constexpr device::Bmi088Heater::Config HEATER = []
     p.model.sensor_time_constant_s = 0.95F;
     return p;
 }();
+
+// 外部 Flash 自检：写 64 条 32 B（2 KB），域是 64 KB 的 NVS_TEST
+inline constexpr bringup::FlashCheck::Parameters FLASH_CHECK{64U};
 
 // 上电打开板上两路 24 V 输出：接在上面的电机（GM6020、DM-J4310）随之上电
 inline constexpr actuator::PowerOutputs::Parameters POWER_OUTPUTS = []

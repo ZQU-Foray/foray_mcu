@@ -174,6 +174,7 @@ target_include_directories(os_freertos_${BOARD_ID} INTERFACE
 # UsbCdc.h 是 USB 生成桩调用的 C 接口（Q8 方案①），被生成代码按名字 include，保持原文件名。
 add_library(port_${BOARD_ID} OBJECT
     port/can.cpp
+    port/external_flash.cpp
     port/gpio.cpp
     port/hal_init.cpp
     port/nvs.cpp

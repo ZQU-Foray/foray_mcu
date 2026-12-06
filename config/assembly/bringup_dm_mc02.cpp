@@ -5,6 +5,7 @@
 #include "boot/boot.h"
 #include "bringup/can_check.hpp"
 #include "bringup/dm_check.hpp"
+#include "bringup/flash_check.hpp"
 #include "bringup/heartbeat.hpp"
 #include "bringup/imu_check.hpp"
 #include "bringup/indicator.hpp"
@@ -73,6 +74,8 @@ bringup::UsbReport g_usb_report{board::USB_CDC};
 bringup::Indicator g_indicator;
 // 板间 RS485 自检：两块板烧同一个固件，用调试器把其中一块设为发起端（见 bringup/link_check.hpp）
 bringup::LinkCheck g_link_check;
+// 外部 Flash 自检：启动时擦除测试区，io 任务里写 64 条再读回核对
+bringup::FlashCheck g_flash_check;
 
 // 任务表里的 step：每个只调一个能力的 step(now)
 void heartbeat_step(hal::os::Microseconds now)
@@ -121,6 +124,11 @@ void link_step(hal::os::Microseconds now)
     g_link_check.step(now);
 }
 
+void flash_step(hal::os::Microseconds now)
+{
+    g_flash_check.step(now);
+}
+
 // 优先级：IMU 最高（数据就绪 2 kHz，按中断发布的 topic 触发；1 ms 超时让驱动的初始化按时间推进）；
 // 读者（monitor）高于写者（heartbeat），覆盖 topic 读写竞态的情形；其余外设检查 5 ms 一轮。
 // CubeMX 的默认任务是 24，只调 boot_run。达妙检查 1 ms 一轮（驱动每轮收发一次），排在最后，前四个任务的序号不变。
@@ -129,7 +137,7 @@ constexpr std::array<scheduler::TaskSpec, 6> TASKS{{
     {"imu", 1024U, 28U, scheduler::on_topic(topics::bringup::imu_event, 1U), {imu_step}},
     {"monitor", 256U, 26U, scheduler::on_topic(topics::bringup::heartbeat), {monitor_step}},
     {"heartbeat", 256U, 25U, scheduler::every_ms(1U), {heartbeat_step}},
-    {"io", 768U, 20U, scheduler::every_ms(5U), {can_step, sbus_step, usb_report_step, indicator_step}},
+    {"io", 768U, 20U, scheduler::every_ms(5U), {can_step, sbus_step, usb_report_step, indicator_step, flash_step}},
     {"dm", 512U, 23U, scheduler::every_ms(1U), {dm_step}},
     {"link", 512U, 22U, scheduler::every_ms(1U), {link_step}},
 }};
@@ -151,7 +159,8 @@ bool boot_init(void)
            g_dm_check.init(bringup::DmCheck::Config{&g_can_1, &g_dm_motor, &g_dm_joint, params::DM_CHECK}) &&
            g_can_2.init() && g_can_3.init() && g_sbus.init() && g_usb_report.init(params::USB_REPORT) &&
            g_indicator.init(bringup::Indicator::Config{&g_buzzer, &g_led, params::INDICATOR}) &&
-           g_link_check.init(bringup::LinkCheck::Config{&board::UART_LINK, params::LINK_CHECK}) && g_runner.init();
+           g_link_check.init(bringup::LinkCheck::Config{&board::UART_LINK, params::LINK_CHECK}) &&
+           g_flash_check.init(bringup::FlashCheck::Config{&board::NVS_TEST, params::FLASH_CHECK}) && g_runner.init();
 }
 
 bool boot_init_rtos(void)

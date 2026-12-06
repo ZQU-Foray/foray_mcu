@@ -24,6 +24,12 @@ namespace port
 [[nodiscard]] bool init_uart() noexcept;
 
 /**
+ * @brief 外部 Flash（OCTOSPI2）：软复位芯片，读 JEDEC ID 与三个状态寄存器，填 g_external_flash。
+ * @return 总是 true：读不到芯片不算启动失败，三个区都返回 NOT_READY，用它们的能力照常运行。
+ */
+[[nodiscard]] bool init_external_flash() noexcept;
+
+/**
  * @brief 中断通知：任务登记回调，中断取出并调用（代替旧 PortKit 的 Notifier）。
  *
  * 登记在临界区内写入回调与上下文，屏蔽了框架中断，中断里读到的总是一对完整的值。
