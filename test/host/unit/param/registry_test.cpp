@@ -32,8 +32,19 @@ void rejects_bad_group_names_and_duplicates()
     assert(registry.init(param::Registry::Config{nullptr}));
     param::Group<Gains> first{GAINS_FIELDS};
     first.init(Gains{1.0F, 2.0F});
-    param::Group<Gains> second{GAINS_FIELDS};
-    second.init(Gains{3.0F, 4.0F});
+    // 第二组用另一张字段表：键与第一组不同，重名只能靠组名检查挡住（靠键冲突挡不算）
+    struct Speeds
+    {
+        float x;
+        float y;
+    };
+    constexpr std::array<param::Field, 2> SPEED_FIELDS{{
+        {"x", param::FieldType::FLOAT, offsetof(Speeds, x)},
+        {"y", param::FieldType::FLOAT, offsetof(Speeds, y)},
+    }};
+    static_assert(param::check_fields<Speeds>(SPEED_FIELDS), "字段表要覆盖 Speeds 的每个字段");
+    param::Group<Speeds> second{SPEED_FIELDS};
+    second.init(Speeds{3.0F, 4.0F});
 
     assert(!registry.add(nullptr, first));
     assert(!registry.add("", first));
