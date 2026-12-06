@@ -294,6 +294,11 @@ void Registry::apply_reset() noexcept
         GroupView &view = groups_[index];
         std::memcpy(view.pending, view.defaults, view.size);
         ++*view.sequence;
+        // 恢复默认之后被拒也记进 load_rejected_groups（与载入值被拒同一个位，校准用）
+        LoadMark &mark = load_marks_[index];
+        mark.active = true;
+        mark.sequence = *view.sequence;
+        mark.rejected = *view.rejected_count;
     }
 }
 

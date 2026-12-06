@@ -456,6 +456,29 @@ void rejected_loaded_value_is_reported()
     assert(second.pending().gain == DEFAULTS.gain); // pending 被改回当前生效的值
 }
 
+void rejected_reset_defaults_are_reported()
+{
+    mock::reset();
+    mock::nvs::Region region;
+    System<4> first{region, FIELDS};
+    assert(first.boot());
+    Tunable changed = DEFAULTS;
+    changed.gain = 2.5F;
+    first.group.request(changed);
+    first.cycle();
+    assert(first.save() == SaveResult::SAVED);
+
+    // 恢复默认，但能力拒绝这份默认值（参数检查不过时就是这样）
+    first.registry.request_reset();
+    first.registry.step(hal::os::now_us()); // 参数任务把默认值写进 pending_ 并要求生效
+    Tunable candidate{};
+    assert(first.group.take(candidate));
+    assert(candidate.gain == DEFAULTS.gain);
+    first.group.reject(changed); // 当前生效的值是改过的那份
+    first.registry.step(hal::os::now_us());
+    assert(first.registry.report().load_rejected_groups == 1U);
+}
+
 } // namespace
 
 int main()
@@ -472,5 +495,6 @@ int main()
     save_waits_for_the_capability();
     save_is_abandoned_when_a_group_changes_midway();
     rejected_loaded_value_is_reported();
+    rejected_reset_defaults_are_reported();
     return 0;
 }
