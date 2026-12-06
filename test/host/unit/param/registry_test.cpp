@@ -193,8 +193,8 @@ void finds_and_round_trips_fields()
     registry.request_save();
     registry.request_save();
     registry.request_reset();
-    assert(registry.control_.save_request == 2U);
-    assert(registry.control_.reset_request == 1U);
+    assert(registry.control.save_request == 2U);
+    assert(registry.control.reset_request == 1U);
 }
 
 void unavailable_storage_reports_unavailable()

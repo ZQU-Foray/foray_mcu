@@ -25,7 +25,7 @@ namespace param
  * - 给通信口（G4b）留的接口：按名字查字段、按下标列字段、读、写、`commit(组)`、请求保存/恢复默认。
  *
  * 调试器（EmberProbe）的路径：改 `g_xxx.parameters_.pending_.…` 再把 `g_xxx.parameters_.sequence_` 加 1；
- * 要保存就把 `g_param.control_.save_request` 加 1。
+ * 要保存就把 `g_param.control.save_request` 加 1。
  */
 class Registry final
 {
@@ -108,8 +108,8 @@ class Registry final
         return report_;
     }
 
-    /** 调试器路径：g_param.control_.save_request 加 1。 */
-    Control control_{};
+    /** 调试器路径：g_param.control.save_request 加 1。 */
+    Control control{};
 
   private:
     struct FieldEntry

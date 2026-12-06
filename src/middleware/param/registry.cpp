@@ -116,7 +116,7 @@ bool Registry::init(const Config &config) noexcept
     save_enabled_ = true;
     save_seen_ = 0U;
     reset_seen_ = 0U;
-    control_ = Control{};
+    control = Control{};
     return true;
 }
 
@@ -302,14 +302,14 @@ void Registry::step(hal::os::Microseconds) noexcept
     check_load_rejections();
 
     // 恢复默认：每个组回到 params.hpp 的值并要求生效，再记一次保存（保存出来是空快照）
-    const std::uint32_t reset = control_.reset_request;
+    const std::uint32_t reset = control.reset_request;
     if (reset != reset_seen_)
     {
         reset_seen_ = reset;
         apply_reset();
         save_pending_ = true;
     }
-    const std::uint32_t save = control_.save_request;
+    const std::uint32_t save = control.save_request;
     if (save != save_seen_)
     {
         save_seen_ = save;
@@ -428,13 +428,13 @@ bool Registry::commit(std::size_t group_index) noexcept
 void Registry::request_save() noexcept
 {
     const hal::os::CriticalSection lock;
-    ++control_.save_request;
+    ++control.save_request;
 }
 
 void Registry::request_reset() noexcept
 {
     const hal::os::CriticalSection lock;
-    ++control_.reset_request;
+    ++control.reset_request;
 }
 
 void Registry::update_report() noexcept

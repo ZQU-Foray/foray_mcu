@@ -141,9 +141,9 @@ void without_buffer_nothing_is_recorded()
 void control_is_constexpr_initialized()
 {
     // 作全局对象的成员时常量初始化：构造必须 constexpr，否则多出全局构造
-    constexpr record::Recorder<Sample> recorder{};
-    static_assert(recorder.capacity() == 0U, "容量默认 0");
-    static_assert(recorder.control().decimation == 1U, "默认每次 push 都录");
+    constexpr record::Recorder<Sample> RECORDER{};
+    static_assert(RECORDER.capacity() == 0U, "容量默认 0");
+    static_assert(RECORDER.control().decimation == 1U, "默认每次 push 都录");
 }
 
 } // namespace
