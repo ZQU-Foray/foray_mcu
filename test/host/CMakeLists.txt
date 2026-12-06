@@ -382,6 +382,8 @@ host_test(record
     SOURCES unit/record/recorder_test.cpp
     LINK middleware_record)
 
+# ---- 新能力加在这一行之前（tool/scaffold/new_capability.py 按它定位） ----
+
 # ---- 架构断言：通用电机头不得引用具体电机协议或驱动 ----
 # 能力只用关节 Joint，所以 joint.hpp 不能知道品牌。清单显式列出，
 # 任一文件缺失即报错，提醒搬迁时同步更新；文件改动后会自动重新配置。

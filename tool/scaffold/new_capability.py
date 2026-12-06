@@ -1,4 +1,5 @@
-#!/usr/bin/env python3
+# ruff: noqa: EXE002, RUF100
+# 部分工作区把文件标成可执行（git 索引未必跟随）；脚本按 python3 调用，放行 EXE002。
 """新增能力的脚手架：生成能力、宿主测试、topic 与各接触点的改动。
 
 用法：
@@ -11,7 +12,8 @@
 
 修改接触点（找不到锚点就报错退出，什么都不改）：
     app/CMakeLists.txt、tool/ci/arch_check.py、test/host/CMakeLists.txt
-    --topic 再改 app/CMakeLists.txt 的 app_topics 文件列表与 app/topics/all.hpp
+    --topic 再改 app/CMakeLists.txt 的 app_topics 文件列表、app/topics/all.hpp
+        与 test/host/unit/bringup/bringup_test.cpp 的 ALL 计数
     --profile 再改 config/profiles/<profile>/{profile.cmake,params.hpp}
 
 组合根（config/assembly/<profile>.cpp）不改，最后打印要加的代码。
@@ -217,8 +219,8 @@ struct Tunable
 };
 
 /** 字段表：名字相对组名写，偏移是字段在 Tunable 里的字节偏移；加字段时同步加一项。 */
-inline constexpr std::array<param::Field, 1> TUNABLE_FIELDS{{
-    {"gain", param::FieldType::FLOAT, offsetof(Tunable, gain)}}};
+inline constexpr std::array<param::Field, 1> TUNABLE_FIELDS{
+    {{"gain", param::FieldType::FLOAT, offsetof(Tunable, gain)}}};
 
 /**
  * @brief 能力骨架。
@@ -279,7 +281,7 @@ namespace $name
 
 bool $class::init(const Config &config) noexcept
 {
-    // 骨架：在这里检查 config.parameters，参数不合法时返回 false。
+    // 骨架：Parameters 还没有字段；加了字段后在这里检查，不合法时返回 false。
     parameters_ = config.parameters;
     report_ = Report{};
     return true;
@@ -409,7 +411,7 @@ HOST_CMAKE_TEMPLATE = Template(
     """# $name：$class 能力（由 tool/scaffold/new_capability.py 生成）。
 host_test($name
     SOURCES unit/$name/${name}_test.cpp
-    LINK app_$name)
+    LINK $links)
 """
 )
 
@@ -608,6 +610,8 @@ ALL_PATTERN = re.compile(
     re.DOTALL,
 )
 ALL_ITEM_PATTERN = re.compile(r"&[A-Za-z_][A-Za-z0-9_:]*")
+# bringup 的宿主测试按个数核对 topics::ALL 是否列全：新增 topic 时它也要 +1
+ALL_SIZE_PATTERN = re.compile(r"topics::ALL\.size\(\) == (\d+)U")
 COLUMN_LIMIT = 120
 ALL_INDENT = "    "
 
@@ -679,6 +683,17 @@ def format_all_items(items: list[str]) -> str:
     return "\n".join(lines)
 
 
+def bump_all_size_assertion(text: str, path: Path) -> str:
+    """把 bringup 宿主测试里 topics::ALL.size() == N U 的 N 加 1（找不到或不止一处就报错）。"""
+    matches = list(ALL_SIZE_PATTERN.finditer(text))
+    if len(matches) != 1:
+        raise ScaffoldError(
+            f"{path} 里应该恰好有一处 topics::ALL.size() == …（实际 {len(matches)} 处）"
+        )
+    match = matches[0]
+    return text[: match.start(1)] + str(int(match.group(1)) + 1) + text[match.end(1) :]
+
+
 def add_all_entry(text: str, topic: str, path: Path) -> str:
     """往 topics::ALL 末尾加 &<topic>::sample，并把数组长度 +1。"""
     match = ALL_PATTERN.search(text)
@@ -732,8 +747,10 @@ def app_cmake_block(name: str, cls: str, tunable: bool) -> str:
     )
 
 
-def host_cmake_block(name: str, cls: str) -> str:
-    return HOST_CMAKE_TEMPLATE.substitute({"name": name, "class": cls})
+def host_cmake_block(name: str, cls: str, tunable: bool) -> str:
+    # 可调参数组用 hal::os 的临界区：测试要链接 platform_mock 提供实现
+    links = f"app_{name} platform_mock" if tunable else f"app_{name}"
+    return HOST_CMAKE_TEMPLATE.substitute({"name": name, "class": cls, "links": links})
 
 
 def profile_params_block(name: str, cls: str) -> str:
@@ -871,7 +888,7 @@ def build_plan(root: Path, args: argparse.Namespace) -> Plan:
             insert_before_anchor(
                 read_text(host_cmake_path),
                 ANCHOR,
-                host_cmake_block(name, cls),
+                host_cmake_block(name, cls, args.tunable),
                 host_cmake_path,
             ),
         )
@@ -884,6 +901,17 @@ def build_plan(root: Path, args: argparse.Namespace) -> Plan:
         all_text = insert_quoted_include(all_text, f"topics/{args.topic}.hpp")
         all_text = add_all_entry(all_text, args.topic, all_path)
         plan.changed_files.append(ChangedFile(all_path, all_text))
+        bringup_test_path = (
+            root / "test" / "host" / "unit" / "bringup" / "bringup_test.cpp"
+        )
+        plan.changed_files.append(
+            ChangedFile(
+                bringup_test_path,
+                bump_all_size_assertion(
+                    read_text(bringup_test_path), bringup_test_path
+                ),
+            )
+        )
 
     # profile：能力清单与参数。
     if args.profile is not None:

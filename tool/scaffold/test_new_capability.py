@@ -1,5 +1,5 @@
-# ruff: noqa: EXE002
-# 部分工作区把文件标成可执行；pytest 模块没有 shebang，放行 EXE002。
+# ruff: noqa: EXE002, RUF100
+# 部分工作区把文件标成可执行（git 索引未必跟随）；pytest 模块没有 shebang，放行 EXE002。
 """tool/scaffold/new_capability.py 的 pytest。
 
 用 tmp_path 建一个最小的假仓库（从真仓库拷接触点文件，相对路径不变），
@@ -30,6 +30,7 @@ FILES = (
     "test/host/CMakeLists.txt",
     "tool/ci/arch_check.py",
     "app/topics/all.hpp",
+    "test/host/unit/bringup/bringup_test.cpp",
     f"config/profiles/{PROFILE}/profile.cmake",
     f"config/profiles/{PROFILE}/params.hpp",
 )
@@ -130,7 +131,7 @@ def test_generates_files_and_contact_points(fake_root: Path) -> None:
     host_prefix = before_anchor(fake_root / "test/host/CMakeLists.txt")
     assert f"host_test({CAPABILITY}" in host_prefix
     assert f"SOURCES unit/{CAPABILITY}/{CAPABILITY}_test.cpp" in host_prefix
-    assert f"LINK app_{CAPABILITY})" in host_prefix
+    assert f"LINK app_{CAPABILITY}" in host_prefix
 
     # arch_check.py：WHITELIST["app"] 里多了一项。
     arch_text = read(fake_root / "tool/ci/arch_check.py")
@@ -210,6 +211,10 @@ def test_topic_adds_header_and_all_entry(fake_root: Path) -> None:
     # app_topics 的文件列表里也加了。
     assert "topics/test_topic.hpp" in app_topics_block(fake_root / "app/CMakeLists.txt")
 
+    # bringup 的宿主测试按个数核对 ALL：计数也要 +1，否则全量宿主测试会挂。
+    bringup_test = read(fake_root / "test/host/unit/bringup/bringup_test.cpp")
+    assert f"topics::ALL.size() == {before_count + 1}U" in bringup_test
+
 
 def test_profile_adds_capability_and_parameters(fake_root: Path) -> None:
     result = run(fake_root, CAPABILITY, "--profile", PROFILE)
@@ -255,8 +260,10 @@ def test_tunable_generates_param_group(fake_root: Path) -> None:
     assert f"request({CAPABILITY}::Tunable{{2.0F}})" in test_text
     assert "applied_sequence() == capability.parameters().sequence()" in test_text
 
-    # 链接加了 middleware_param，组合根的打印里有 g_param.add。
+    # 链接加了 middleware_param；可调参数组用 hal::os 的临界区，宿主测试要链接 platform_mock。
     assert "middleware_param" in before_anchor(fake_root / "app/CMakeLists.txt")
+    host_prefix = before_anchor(fake_root / "test/host/CMakeLists.txt")
+    assert f"LINK app_{CAPABILITY} platform_mock" in host_prefix
     assert f'g_param.add("{CAPABILITY}", g_{CAPABILITY}.parameters())' in result.stdout
 
 

@@ -210,3 +210,5 @@ target_link_libraries(app_gimbal PUBLIC
     hal_os
     utils_math
     lib_control)
+
+# ---- 新能力加在这一行之前（tool/scaffold/new_capability.py 按它定位） ----
