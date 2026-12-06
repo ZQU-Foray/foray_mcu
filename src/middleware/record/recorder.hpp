@@ -76,9 +76,8 @@ class Recorder final
         if (requested != 0U)
         {
             // 开始新的一段：target 不超过容量，从第一条开始，sequence 加 1 让工具认出是新的一份
-            const std::uint32_t capacity = capacity_ < static_cast<std::size_t>(0xFFFFFFFFU)
-                                               ? static_cast<std::uint32_t>(capacity_)
-                                               : 0xFFFFFFFFU;
+            const std::uint32_t capacity =
+                capacity_ < static_cast<std::size_t>(0xFFFFFFFFU) ? static_cast<std::uint32_t>(capacity_) : 0xFFFFFFFFU;
             control_.target = requested < capacity ? requested : capacity;
             control_.count = 0U;
             control_.every = control_.decimation == 0U ? 1U : control_.decimation;

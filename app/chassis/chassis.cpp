@@ -553,8 +553,7 @@ bool Chassis::parameters_valid(const Parameters &parameters) const noexcept
     {
         return false;
     }
-    if (parameters.tunable.vehicle.command_timeout_us == 0U ||
-        parameters.tunable.vehicle.command_timeout_us > 1000000U)
+    if (parameters.tunable.vehicle.command_timeout_us == 0U || parameters.tunable.vehicle.command_timeout_us > 1000000U)
     {
         return false;
     }

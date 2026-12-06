@@ -92,9 +92,9 @@ bool Gimbal::init(const Config &config) noexcept
     const Parameters &parameters = config.parameters;
     if (!axis_valid(parameters.yaw) || !axis_valid(parameters.pitch) ||
         !std::isfinite(parameters.tunable.pitch_gravity_newton_meter) ||
-        !std::isfinite(parameters.torque_limit_newton_meter) ||
-        parameters.torque_limit_newton_meter <= 0.0F || parameters.attitude_timeout_us == 0U ||
-        parameters.enable_timeout_us == 0U || parameters.command_timeout_us == 0U)
+        !std::isfinite(parameters.torque_limit_newton_meter) || parameters.torque_limit_newton_meter <= 0.0F ||
+        parameters.attitude_timeout_us == 0U || parameters.enable_timeout_us == 0U ||
+        parameters.command_timeout_us == 0U)
     {
         return false;
     }
