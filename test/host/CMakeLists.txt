@@ -376,6 +376,10 @@ host_test(crc32
 host_test(param_gimbal
     SOURCES unit/param/param_gimbal_test.cpp
     LINK app_gimbal platform_mock)
+# 同上，底盘：103 项字段表、真的 chassis::Chassis、录制缓冲照旧
+host_test(param_chassis
+    SOURCES unit/param/param_chassis_test.cpp
+    LINK app_chassis platform_mock)
 
 # 录制缓冲：开始、抽样、录满、中途重来、没有缓冲时不录
 host_test(record

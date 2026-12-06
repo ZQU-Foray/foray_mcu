@@ -213,7 +213,9 @@ bool boot_init(void)
                                                          &g_chassis.report()}) &&
            g_power_meter.init(power_meter::PowerMeter::Config{&board::UART_METER, params::POWER_METER}) &&
            g_referee.init(params::REFEREE) &&
-           g_board_link.init(board_link::ChassisNode::Config{&board::UART_LINK, params::BOARD_LINK}) && g_runner.init();
+           g_board_link.init(board_link::ChassisNode::Config{&board::UART_LINK, params::BOARD_LINK}) &&
+           g_param.init(param::Registry::Config{&board::NVS_PARAM}) && g_param.add("chassis", g_chassis.parameters()) &&
+           g_param.load() && g_runner.init();
 }
 
 bool boot_init_rtos(void)
