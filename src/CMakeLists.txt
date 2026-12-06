@@ -113,6 +113,17 @@ framework_interface(middleware_scheduler
     middleware/scheduler/task_runner.hpp)
 target_link_libraries(middleware_scheduler INTERFACE hal_os middleware_topic)
 
+# param：参数组、登记表与 Flash 存储（32 B 一条的快照、只存与默认值不同的字段、运行期追加、
+# 启动期压缩）。依赖 hal（nvs 契约）、hal_os（临界区）与 utils_crc（快照的 CRC-32）。
+framework_library(middleware_param
+    middleware/param/field.hpp
+    middleware/param/group.hpp
+    middleware/param/registry.cpp
+    middleware/param/registry.hpp
+    middleware/param/store.cpp
+    middleware/param/store.hpp)
+target_link_libraries(middleware_param PUBLIC hal hal_os PRIVATE utils_crc)
+
 # robolink：上位机链路协议 RoboLink v0.2 的帧层、槽位层、消息编解码与 MCU 端连接会话。本仓唯一组 RoboLink 帧、
 # 算链路 CRC 的地方（规则 11），由 tool/robolink/make_golden.py 独立生成的标准帧逐字节核对。只处理内存里的字节，
 # 不依赖 hal 与 hal/os。

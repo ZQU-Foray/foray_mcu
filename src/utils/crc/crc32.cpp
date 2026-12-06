@@ -27,19 +27,27 @@ constexpr auto TABLE = []
 
 } // namespace
 
+uint32_t crc32_update(uint32_t state, const uint8_t *data, size_t len)
+{
+    if (data == nullptr && len != 0U)
+    {
+        return state;
+    }
+    while (len--)
+    {
+        state = TABLE[(state ^ *data++) & 0xFFU] ^ (state >> 8);
+    }
+    return state;
+}
+
 uint32_t crc32_calc(const uint8_t *data, size_t len)
 {
-    uint32_t crc = 0xFFFFFFFFU; // init = 0xFFFFFFFF
     if (data == nullptr && len != 0U)
     {
         return 0U;
     }
-
-    while (len--)
-    {
-        crc = TABLE[(crc ^ *data++) & 0xFFU] ^ (crc >> 8);
-    }
-    return crc ^ 0xFFFFFFFFU; // xorout = 0xFFFFFFFF
+    // init = 0xFFFFFFFF，最后再异或 xorout = 0xFFFFFFFF
+    return crc32_update(CRC32_INITIAL, data, len) ^ 0xFFFFFFFFU;
 }
 
 } // namespace crc

@@ -354,6 +354,25 @@ host_test(axis_loop
     SOURCES unit/gimbal/axis_loop_test.cpp
     LINK app_gimbal)
 
+# ---- 参数服务（middleware_param）：字段表、组、登记表、Flash 存储 ----
+host_test(param_fields
+    SOURCES unit/param/field_test.cpp
+    LINK middleware_param)
+host_test(param_group
+    SOURCES unit/param/group_test.cpp
+    LINK middleware_param platform_mock)
+host_test(param_registry
+    SOURCES unit/param/registry_test.cpp
+    LINK middleware_param platform_mock)
+# 保存、掉电重启、写满压缩、不认识的键、遇忙、作废、载入被拒（mock 的 4 KB 区）
+host_test(param_store
+    SOURCES unit/param/store_test.cpp
+    LINK middleware_param platform_mock)
+# CRC-32/ISO-HDLC：标准 check 值与分段计算
+host_test(crc32
+    SOURCES unit/crc/crc32_test.cpp
+    LINK utils_crc)
+
 # ---- 架构断言：通用电机头不得引用具体电机协议或驱动 ----
 # 能力只用关节 Joint，所以 joint.hpp 不能知道品牌。清单显式列出，
 # 任一文件缺失即报错，提醒搬迁时同步更新；文件改动后会自动重新配置。
@@ -406,3 +425,54 @@ check_topic_message(TOPIC_OVERSIZED_COMPILES FALSE
     "struct Message { std::array<std::uint8_t, topic::MAX_MESSAGE_SIZE + 1U> bytes; };")
 check_topic_message(TOPIC_NON_TRIVIAL_COMPILES FALSE
     "struct Message { Message() = default; Message(const Message &) {} std::uint32_t value; };")
+
+# ---- 编译期断言：参数字段表（src/middleware/param/field.hpp） ----
+# 每一项都应该是"编不过"：漏字段、两项同偏移、偏移不对齐、名字重复、名字带大写。
+set(PARAM_FIELD_INCLUDE
+    "#include <middleware/param/field.hpp>\n#include <array>\n#include <cstddef>\n#include <cstdint>")
+set(PARAM_FIELD_SAMPLE
+    "struct Sample { float first; float second; };")
+check_compiles(PARAM_FIELDS_MISSING_COMPILES FALSE
+    "${PARAM_FIELD_INCLUDE}
+${PARAM_FIELD_SAMPLE}
+constexpr std::array<param::Field, 1> FIELDS{{
+    {\"first\", param::FieldType::FLOAT, offsetof(Sample, first)},
+}};
+static_assert(param::check_fields<Sample>(FIELDS), \"字段表要覆盖每个字段\");
+int main() {}")
+check_compiles(PARAM_FIELDS_SAME_OFFSET_COMPILES FALSE
+    "${PARAM_FIELD_INCLUDE}
+${PARAM_FIELD_SAMPLE}
+constexpr std::array<param::Field, 2> FIELDS{{
+    {\"first\", param::FieldType::FLOAT, offsetof(Sample, first)},
+    {\"second\", param::FieldType::FLOAT, offsetof(Sample, first)},
+}};
+static_assert(param::check_fields<Sample>(FIELDS), \"偏移不能重复\");
+int main() {}")
+check_compiles(PARAM_FIELDS_UNALIGNED_COMPILES FALSE
+    "${PARAM_FIELD_INCLUDE}
+${PARAM_FIELD_SAMPLE}
+constexpr std::array<param::Field, 2> FIELDS{{
+    {\"first\", param::FieldType::FLOAT, 0U},
+    {\"second\", param::FieldType::FLOAT, 2U},
+}};
+static_assert(param::check_fields<Sample>(FIELDS), \"偏移要按 4 字节对齐\");
+int main() {}")
+check_compiles(PARAM_FIELDS_DUPLICATE_NAME_COMPILES FALSE
+    "${PARAM_FIELD_INCLUDE}
+${PARAM_FIELD_SAMPLE}
+constexpr std::array<param::Field, 2> FIELDS{{
+    {\"first\", param::FieldType::FLOAT, offsetof(Sample, first)},
+    {\"first\", param::FieldType::FLOAT, offsetof(Sample, second)},
+}};
+static_assert(param::check_fields<Sample>(FIELDS), \"名字不能重复\");
+int main() {}")
+check_compiles(PARAM_FIELDS_UPPERCASE_COMPILES FALSE
+    "${PARAM_FIELD_INCLUDE}
+${PARAM_FIELD_SAMPLE}
+constexpr std::array<param::Field, 2> FIELDS{{
+    {\"First\", param::FieldType::FLOAT, offsetof(Sample, first)},
+    {\"second\", param::FieldType::FLOAT, offsetof(Sample, second)},
+}};
+static_assert(param::check_fields<Sample>(FIELDS), \"名字只能用小写字母、数字与 _ . [ ]\");
+int main() {}")
