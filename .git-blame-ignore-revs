@@ -53,3 +53,6 @@ d6cacf83672c0d5b95e4fea616cf619b188ce90f
 
 # 5 个 Python 脚本补 black 格式化（style: 371d027）
 371d027578779df731d0c8c3fdbff713c6eeb0c8
+
+# 底盘参数表与参数/录制服务的 clang-format（style: 9a605b8）
+9a605b8e6bce477f7340ec01d0f18f506df8aeed
