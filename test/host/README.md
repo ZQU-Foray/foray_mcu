@@ -46,6 +46,8 @@ CI 的 `host-tests` 作业（`.github/workflows/ci.yml`）在 GitHub Actions 的
 | `imu_ready` / `imu_degraded` / `imu_stored` / `imu_stored_moving` / `imu_heater` / `imu_busy_runtime` / `imu_busy_boot` / `imu_busy_boot_timeout` / `imu_reject` | `unit/imu/imu_test.cpp` | `app_imu` + `platform_mock`（IMU 能力，BMI088 由 SPI 替身扮演、中断按 2 kHz 触发；每个 topic 只能有一个发布者，按参数分进程：静止时 SETTLING → READY，零偏交给 VQF、角速度扣零偏、yaw 归零后不漂、转动时 yaw 增量；一直晃时超时进入 DEGRADED，安装方向换轴；参数检查；零偏记录遇忙：任务里留到下一拍、启动期等，等不到时不让启动失败，Decision-20261205-02） |
 | `pc_link` | `unit/pc_link/pc_link_test.cpp` | `app_pc_link` + `platform_mock`（上位机链路能力，USB 替身扮演主机：未打开串口不发、握手应答、完整状态、imu.attitude → GIMBAL_ATTITUDE、无效姿态清零、USB 忙时按最新值重组、控制快照发布到 pc_link.control、last_rx_control_seq、判活超时停发、重新握手不声明姿态、关串口） |
 | `axis_mapping` | `unit/estimate/axis_mapping_test.cpp` | `lib_estimate`（传感器 → 机体的轴映射） |
+| `vqf` | `unit/estimate/vqf_test.cpp` | `lib_estimate`（姿态解算：已知真值的合成轨迹，陀螺 1000、2000 Hz，静止与运动；快照续算、参数检查） |
+| `butterworth_low_pass` | `unit/filter/butterworth_low_pass_test.cpp` | `lib_filter`（二阶低通：与双精度差分方程逐点对照、小阶跃没有死区、初始化平均、直通、快照、参数检查） |
 | `hal_os_mock` | `unit/hal_os/mock_os_test.cpp` | `platform_mock`（hal_os 的宿主替身：时基由测试控制、换算辅助跨回绕、临界区嵌套与两线程互斥） |
 | `signal` | `unit/hal_os/signal_test.cpp` | `platform_mock`（`Signal`：通知不丢、多次合并、超时按测试推进的时间且跨回绕、跨线程唤醒、一个线程先后等多个、多个线程轮流等、先检查后等待的写法在 20 万次通知下不丢唤醒） |
 | `signal_misuse_notify_in_critical` / `signal_misuse_wait_in_critical` / `signal_misuse_two_waiters` | `unit/hal_os/signal_misuse_test.cpp` | `platform_mock` 的误用检查：每个场景都应打印原因并 `abort()`，按输出判定 |

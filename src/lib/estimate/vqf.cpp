@@ -11,7 +11,7 @@ namespace estimate
 namespace
 {
 
-constexpr double EPSILON{static_cast<double>(std::numeric_limits<float>::epsilon())};
+constexpr float EPSILON{std::numeric_limits<float>::epsilon()};
 
 /**
  * @brief 把 3×3 旋转矩阵写入扁平矩阵。
@@ -22,15 +22,15 @@ void set_rotation_matrix(const math::Quaternion &attitude, math::Matrix3 &rotati
     const float x = attitude.x;
     const float y = attitude.y;
     const float z = attitude.z;
-    rotation.value[0] = static_cast<double>(1.0F - 2.0F * y * y - 2.0F * z * z);
-    rotation.value[1] = static_cast<double>(2.0F * (y * x - w * z));
-    rotation.value[2] = static_cast<double>(2.0F * (w * y + z * x));
-    rotation.value[3] = static_cast<double>(2.0F * (w * z + y * x));
-    rotation.value[4] = static_cast<double>(1.0F - 2.0F * x * x - 2.0F * z * z);
-    rotation.value[5] = static_cast<double>(2.0F * (y * z - x * w));
-    rotation.value[6] = static_cast<double>(2.0F * (z * x - w * y));
-    rotation.value[7] = static_cast<double>(2.0F * (w * x + z * y));
-    rotation.value[8] = static_cast<double>(1.0F - 2.0F * x * x - 2.0F * y * y);
+    rotation.value[0] = 1.0F - 2.0F * y * y - 2.0F * z * z;
+    rotation.value[1] = 2.0F * (y * x - w * z);
+    rotation.value[2] = 2.0F * (w * y + z * x);
+    rotation.value[3] = 2.0F * (w * z + y * x);
+    rotation.value[4] = 1.0F - 2.0F * x * x - 2.0F * z * z;
+    rotation.value[5] = 2.0F * (y * z - x * w);
+    rotation.value[6] = 2.0F * (z * x - w * y);
+    rotation.value[7] = 2.0F * (w * x + z * y);
+    rotation.value[8] = 1.0F - 2.0F * x * x - 2.0F * y * y;
 }
 
 bool same_config(const Vqf::Config &first, const Vqf::Config &second) noexcept
@@ -75,12 +75,12 @@ bool Vqf::init(const Config &config, float gyro_period_seconds, float accel_peri
         return false;
     }
 
-    gyro_period_ = static_cast<double>(gyro_period_seconds);
-    accel_period_ = static_cast<double>(accel_period_seconds);
-    rest_min_ = static_cast<double>(config.rest_min_seconds);
-    bias_clip_ = static_cast<double>(config.bias_clip_rad_per_sec);
-    rest_threshold_gyr_ = static_cast<double>(config.rest_threshold_gyr_rad_per_sec);
-    rest_threshold_acc_ = static_cast<double>(config.rest_threshold_acc_meters_per_sec2);
+    gyro_period_ = gyro_period_seconds;
+    accel_period_ = accel_period_seconds;
+    rest_min_ = config.rest_min_seconds;
+    bias_clip_ = config.bias_clip_rad_per_sec;
+    rest_threshold_gyr_ = config.rest_threshold_gyr_rad_per_sec;
+    rest_threshold_acc_ = config.rest_threshold_acc_meters_per_sec2;
     rest_bias_est_enabled_ = config.rest_bias_est_enabled;
     motion_bias_est_enabled_ = config.motion_bias_est_enabled;
 
@@ -98,15 +98,24 @@ bool Vqf::init(const Config &config, float gyro_period_seconds, float accel_peri
     config_ = config;
     // 零偏协方差与过程/量测噪声
     // 该单位约定不影响零偏估计值（增益对 P、V、W 的整体缩放不变），只影响不确定度输出。
-    bias_p0_ = math::square(static_cast<double>(config.bias_sigma_init_deg_per_sec) * 100.0);
-    bias_v_ = math::square(0.1 * 100.0) * accel_period_ / static_cast<double>(config.bias_forgetting_time_seconds);
-    const double p_motion = math::square(static_cast<double>(config.bias_sigma_motion_deg_per_sec) * 100.0);
+    bias_p0_ = math::square(config.bias_sigma_init_deg_per_sec * 100.0F);
+    bias_v_ = math::square(0.1F * 100.0F) * accel_period_ / config.bias_forgetting_time_seconds;
+    const float p_motion = math::square(config.bias_sigma_motion_deg_per_sec * 100.0F);
     bias_motion_w_ = math::square(p_motion) / bias_v_ + p_motion;
-    bias_vertical_w_ = bias_motion_w_ / (static_cast<double>(config.bias_vertical_forgetting_factor) > 1.0e-10
-                                             ? static_cast<double>(config.bias_vertical_forgetting_factor)
-                                             : 1.0e-10);
-    const double p_rest = math::square(static_cast<double>(config.bias_sigma_rest_deg_per_sec) * 100.0);
+    bias_vertical_w_ =
+        bias_motion_w_ /
+        (config.bias_vertical_forgetting_factor > 1.0e-10F ? config.bias_vertical_forgetting_factor : 1.0e-10F);
+    const float p_rest = math::square(config.bias_sigma_rest_deg_per_sec * 100.0F);
     bias_rest_w_ = math::square(p_rest) / bias_v_ + p_rest;
+
+    // 新息协方差求逆要算行列式。它的上界（对角元之积）必须在单精度范围内，否则增益会变成 0 或 NaN。
+    const float motion_bound = math::square(bias_motion_w_ + bias_p0_) * (bias_vertical_w_ + bias_p0_);
+    const float rest_bound = math::square(bias_rest_w_ + bias_p0_) * (bias_rest_w_ + bias_p0_);
+    if (!std::isfinite(motion_bound) || !std::isfinite(rest_bound))
+    {
+        initialized_ = false;
+        return false;
+    }
 
     initialized_ = true;
     reset();
@@ -127,9 +136,9 @@ void Vqf::reset() noexcept
     motion_bias_projection_low_pass_.reset();
 
     rest_detected_ = false;
-    rest_t_ = 0.0;
-    rest_squared_deviations_[0] = 0.0;
-    rest_squared_deviations_[1] = 0.0;
+    rest_t_ = 0.0F;
+    rest_squared_deviations_[0] = 0.0F;
+    rest_squared_deviations_[1] = 0.0F;
     rest_last_gyro_lp_ = math::Vector3{};
     rest_last_accel_lp_ = math::Vector3{};
     rest_gyro_low_pass_.reset();
@@ -155,16 +164,13 @@ void Vqf::update_gyroscope(const math::Vector3 &gyro_rad_per_sec) noexcept
         rest_gyro_low_pass_.filter(gyro, gyro_lp);
         rest_last_gyro_lp_ = math::Vector3{gyro_lp[0], gyro_lp[1], gyro_lp[2]};
 
-        rest_squared_deviations_[0] = math::square(static_cast<double>(gyro[0]) - static_cast<double>(gyro_lp[0])) +
-                                      math::square(static_cast<double>(gyro[1]) - static_cast<double>(gyro_lp[1])) +
-                                      math::square(static_cast<double>(gyro[2]) - static_cast<double>(gyro_lp[2]));
+        rest_squared_deviations_[0] = math::square(gyro[0] - gyro_lp[0]) + math::square(gyro[1] - gyro_lp[1]) +
+                                      math::square(gyro[2] - gyro_lp[2]);
 
-        if (rest_squared_deviations_[0] >= math::square(rest_threshold_gyr_) ||
-            std::fabs(static_cast<double>(gyro_lp[0])) > bias_clip_ ||
-            std::fabs(static_cast<double>(gyro_lp[1])) > bias_clip_ ||
-            std::fabs(static_cast<double>(gyro_lp[2])) > bias_clip_)
+        if (rest_squared_deviations_[0] >= math::square(rest_threshold_gyr_) || std::fabs(gyro_lp[0]) > bias_clip_ ||
+            std::fabs(gyro_lp[1]) > bias_clip_ || std::fabs(gyro_lp[2]) > bias_clip_)
         {
-            rest_t_ = 0.0;
+            rest_t_ = 0.0F;
             rest_detected_ = false;
         }
     }
@@ -172,16 +178,13 @@ void Vqf::update_gyroscope(const math::Vector3 &gyro_rad_per_sec) noexcept
     // 去除估计零偏后做角速度积分。
     const math::Vector3 gyro_no_bias{
         gyro_rad_per_sec.x - gyro_bias_.x, gyro_rad_per_sec.y - gyro_bias_.y, gyro_rad_per_sec.z - gyro_bias_.z};
-    const double gyro_norm = static_cast<double>(math::norm(gyro_no_bias));
+    const float gyro_norm = math::norm(gyro_no_bias);
     if (gyro_norm > EPSILON)
     {
-        const double angle = gyro_norm * gyro_period_;
-        const double cosine = std::cos(angle / 2.0);
-        const double sine = std::sin(angle / 2.0) / gyro_norm;
-        const math::Quaternion step{static_cast<float>(cosine),
-                                    static_cast<float>(sine * static_cast<double>(gyro_no_bias.x)),
-                                    static_cast<float>(sine * static_cast<double>(gyro_no_bias.y)),
-                                    static_cast<float>(sine * static_cast<double>(gyro_no_bias.z))};
+        const float angle = gyro_norm * gyro_period_;
+        const float cosine = std::cos(angle / 2.0F);
+        const float sine = std::sin(angle / 2.0F) / gyro_norm;
+        const math::Quaternion step{cosine, sine * gyro_no_bias.x, sine * gyro_no_bias.y, sine * gyro_no_bias.z};
         gyro_quat_ = math::multiply(gyro_quat_, step);
         (void)math::normalize(gyro_quat_);
     }
@@ -210,13 +213,12 @@ void Vqf::update_accelerometer(const math::Vector3 &accel_meters_per_sec2) noexc
         rest_accel_low_pass_.filter(accel, accel_lp);
         rest_last_accel_lp_ = math::Vector3{accel_lp[0], accel_lp[1], accel_lp[2]};
 
-        rest_squared_deviations_[1] = math::square(static_cast<double>(accel[0]) - static_cast<double>(accel_lp[0])) +
-                                      math::square(static_cast<double>(accel[1]) - static_cast<double>(accel_lp[1])) +
-                                      math::square(static_cast<double>(accel[2]) - static_cast<double>(accel_lp[2]));
+        rest_squared_deviations_[1] = math::square(accel[0] - accel_lp[0]) + math::square(accel[1] - accel_lp[1]) +
+                                      math::square(accel[2] - accel_lp[2]);
 
         if (rest_squared_deviations_[1] >= math::square(rest_threshold_acc_))
         {
-            rest_t_ = 0.0;
+            rest_t_ = 0.0F;
             rest_detected_ = false;
         }
         else
@@ -262,10 +264,7 @@ void Vqf::update_accelerometer(const math::Vector3 &accel_meters_per_sec2) noexc
 
     // 诊断量：本次倾角修正的转角。每个加速度计样本一次 acos（约 0.1% CPU 量级），
     // 上游把它除以采样周期当作"修正角速度"，这里只暴露转角，换算交给调用方。
-    const double accel_earth_z =
-        static_cast<double>(accel_earth.z) > 1.0
-            ? 1.0
-            : (static_cast<double>(accel_earth.z) < -1.0 ? -1.0 : static_cast<double>(accel_earth.z));
+    const float accel_earth_z = accel_earth.z > 1.0F ? 1.0F : (accel_earth.z < -1.0F ? -1.0F : accel_earth.z);
     last_accel_correction_radians_ = std::acos(accel_earth_z);
 
     if (!rest_bias_est_enabled_ && !motion_bias_est_enabled_)
@@ -278,47 +277,34 @@ void Vqf::update_accelerometer(const math::Vector3 &accel_meters_per_sec2) noexc
     set_rotation_matrix(get_quaternion(), rotation);
 
     // R·b 的 x/y 分量（z 分量不参与水平修正）。
-    double bias_projection[2]{
+    const float bias_projection[2]{
         rotation.value[0] * gyro_bias_.x + rotation.value[1] * gyro_bias_.y + rotation.value[2] * gyro_bias_.z,
         rotation.value[3] * gyro_bias_.x + rotation.value[4] * gyro_bias_.y + rotation.value[5] * gyro_bias_.z};
 
-    float rotation_lp[9];
-    float bias_projection_lp[2];
-    for (std::size_t index = 0U; index < 9U; ++index)
-    {
-        rotation_lp[index] = static_cast<float>(rotation.value[index]);
-    }
-    bias_projection_lp[0] = static_cast<float>(bias_projection[0]);
-    bias_projection_lp[1] = static_cast<float>(bias_projection[1]);
-    motion_bias_rotation_low_pass_.filter(rotation_lp);
-    motion_bias_projection_low_pass_.filter(bias_projection_lp);
+    // 两者一起低通（就地）。
+    math::Matrix3 rotation_low_passed = rotation;
+    float bias_projection_low_passed[2]{bias_projection[0], bias_projection[1]};
+    motion_bias_rotation_low_pass_.filter(rotation_low_passed.value);
+    motion_bias_projection_low_pass_.filter(bias_projection_low_passed);
 
-    math::Matrix3 rotation_low_passed{};
-    for (std::size_t index = 0U; index < 9U; ++index)
-    {
-        rotation_low_passed.value[index] = static_cast<double>(rotation_lp[index]);
-    }
-    double bias_projection_low_passed[2]{static_cast<double>(bias_projection_lp[0]),
-                                         static_cast<double>(bias_projection_lp[1])};
-
-    double innovation[3]{};
-    double variance[3]{};
+    float innovation[3]{};
+    float variance[3]{};
     if (rest_detected_ && rest_bias_est_enabled_)
     {
-        innovation[0] = static_cast<double>(rest_last_gyro_lp_.x) - gyro_bias_.x;
-        innovation[1] = static_cast<double>(rest_last_gyro_lp_.y) - gyro_bias_.y;
-        innovation[2] = static_cast<double>(rest_last_gyro_lp_.z) - gyro_bias_.z;
-        rotation_low_passed = math::scaled_identity(1.0);
+        innovation[0] = rest_last_gyro_lp_.x - gyro_bias_.x;
+        innovation[1] = rest_last_gyro_lp_.y - gyro_bias_.y;
+        innovation[2] = rest_last_gyro_lp_.z - gyro_bias_.z;
+        rotation_low_passed = math::scaled_identity(1.0F);
         variance[0] = bias_rest_w_;
         variance[1] = bias_rest_w_;
         variance[2] = bias_rest_w_;
     }
     else if (motion_bias_est_enabled_)
     {
-        innovation[0] = -static_cast<double>(accel_earth.y) / accel_period_ + bias_projection_low_passed[0] -
+        innovation[0] = -accel_earth.y / accel_period_ + bias_projection_low_passed[0] -
                         rotation_low_passed.value[0] * gyro_bias_.x - rotation_low_passed.value[1] * gyro_bias_.y -
                         rotation_low_passed.value[2] * gyro_bias_.z;
-        innovation[1] = static_cast<double>(accel_earth.x) / accel_period_ + bias_projection_low_passed[1] -
+        innovation[1] = accel_earth.x / accel_period_ + bias_projection_low_passed[1] -
                         rotation_low_passed.value[3] * gyro_bias_.x - rotation_low_passed.value[4] * gyro_bias_.y -
                         rotation_low_passed.value[5] * gyro_bias_.z;
         innovation[2] = -rotation_low_passed.value[6] * gyro_bias_.x - rotation_low_passed.value[7] * gyro_bias_.y -
@@ -329,7 +315,7 @@ void Vqf::update_accelerometer(const math::Vector3 &accel_meters_per_sec2) noexc
     }
     else
     {
-        variance[0] = -1.0; // 两个更新都关闭：只做协方差增长，不做量测更新
+        variance[0] = -1.0F; // 两个更新都关闭：只做协方差增长，不做量测更新
     }
 
     // 预测步：协方差只增不减，涨到初值上限为止。
@@ -346,7 +332,7 @@ void Vqf::update_accelerometer(const math::Vector3 &accel_meters_per_sec2) noexc
         bias_covariance_.value[8] += bias_v_;
     }
 
-    if (variance[0] >= 0.0)
+    if (variance[0] >= 0.0F)
     {
         // 新息限幅：等价 2 deg/s，同时限制首次倾角修正带来的冲击。
         for (std::size_t index = 0U; index < 3U; ++index)
@@ -368,12 +354,9 @@ void Vqf::update_accelerometer(const math::Vector3 &accel_meters_per_sec2) noexc
             math::multiply_transposed_first(rotation_low_passed, innovation_covariance); // R^T inv(...)
         const math::Matrix3 gain = math::multiply(bias_covariance_, gain_base);          // P R^T inv(...)
 
-        gyro_bias_.x += static_cast<float>(gain.value[0] * innovation[0] + gain.value[1] * innovation[1] +
-                                           gain.value[2] * innovation[2]);
-        gyro_bias_.y += static_cast<float>(gain.value[3] * innovation[0] + gain.value[4] * innovation[1] +
-                                           gain.value[5] * innovation[2]);
-        gyro_bias_.z += static_cast<float>(gain.value[6] * innovation[0] + gain.value[7] * innovation[1] +
-                                           gain.value[8] * innovation[2]);
+        gyro_bias_.x += gain.value[0] * innovation[0] + gain.value[1] * innovation[1] + gain.value[2] * innovation[2];
+        gyro_bias_.y += gain.value[3] * innovation[0] + gain.value[4] * innovation[1] + gain.value[5] * innovation[2];
+        gyro_bias_.z += gain.value[6] * innovation[0] + gain.value[7] * innovation[1] + gain.value[8] * innovation[2];
 
         // P = P - K R P
         const math::Matrix3 update = math::multiply(math::multiply(gain, rotation_low_passed), bias_covariance_);
@@ -382,14 +365,12 @@ void Vqf::update_accelerometer(const math::Vector3 &accel_meters_per_sec2) noexc
             bias_covariance_.value[index] -= update.value[index];
         }
 
-        double bias_array[3]{
-            static_cast<double>(gyro_bias_.x), static_cast<double>(gyro_bias_.y), static_cast<double>(gyro_bias_.z)};
+        float bias_array[3]{gyro_bias_.x, gyro_bias_.y, gyro_bias_.z};
         for (std::size_t index = 0U; index < 3U; ++index)
         {
             bias_array[index] = math::limit(bias_array[index], -bias_clip_, bias_clip_);
         }
-        gyro_bias_ = math::Vector3{
-            static_cast<float>(bias_array[0]), static_cast<float>(bias_array[1]), static_cast<float>(bias_array[2])};
+        gyro_bias_ = math::Vector3{bias_array[0], bias_array[1], bias_array[2]};
     }
 }
 
@@ -407,19 +388,19 @@ math::Quaternion Vqf::get_quaternion() const noexcept
 Vqf::RestObservables Vqf::get_rest_observables() const noexcept
 {
     // 因此 1.0 正好是判据边界，便于直接与阈值对照。
-    const auto ratio = [](double squared_deviation, double threshold) noexcept
+    const auto ratio = [](float squared_deviation, float threshold) noexcept
     {
-        if (!(threshold > 0.0))
+        if (!(threshold > 0.0F))
         {
             return std::numeric_limits<float>::infinity(); // 阈值为 0：永判为运动，如实上报
         }
-        return static_cast<float>(std::sqrt(squared_deviation) / threshold);
+        return std::sqrt(squared_deviation) / threshold;
     };
 
     RestObservables observables{};
     observables.gyroscope_deviation_ratio = ratio(rest_squared_deviations_[0], rest_threshold_gyr_);
     observables.accelerometer_deviation_ratio = ratio(rest_squared_deviations_[1], rest_threshold_acc_);
-    observables.accumulated_rest_seconds = static_cast<float>(rest_t_);
+    observables.accumulated_rest_seconds = rest_t_;
     observables.rest_detected = rest_detected_;
     return observables;
 }
@@ -436,8 +417,7 @@ void Vqf::set_bias_estimate(const math::Vector3 &bias_rad_per_sec, float uncerta
     // σ ≤ 0 或非有限 → 只改零偏，保留现有协方差
     if (std::isfinite(uncertainty_rad_per_sec) && uncertainty_rad_per_sec > 0.0F)
     {
-        const double scaled =
-            static_cast<double>(uncertainty_rad_per_sec) * 180.0 * 100.0 / static_cast<double>(math::PI);
+        const float scaled = uncertainty_rad_per_sec * 180.0F * 100.0F / math::PI;
         bias_covariance_ = math::scaled_identity(math::square(scaled));
     }
 }
@@ -529,15 +509,14 @@ Vqf::State Vqf::get_state() const noexcept
 
     // 零偏不确定度：用最大绝对行和作为最大特征值的上界（Gershgorin）
     // 从 0.01 deg/s 换算到 rad/s。
-    const double row1 = std::fabs(bias_covariance_.value[0]) + std::fabs(bias_covariance_.value[1]) +
-                        std::fabs(bias_covariance_.value[2]);
-    const double row2 = std::fabs(bias_covariance_.value[3]) + std::fabs(bias_covariance_.value[4]) +
-                        std::fabs(bias_covariance_.value[5]);
-    const double row3 = std::fabs(bias_covariance_.value[6]) + std::fabs(bias_covariance_.value[7]) +
-                        std::fabs(bias_covariance_.value[8]);
-    const double bound = std::min(std::max(std::max(row1, row2), row3), bias_p0_);
-    state.bias_uncertainty_rad_per_sec =
-        static_cast<float>(std::sqrt(bound) * static_cast<double>(math::PI) / 100.0 / 180.0);
+    const float row1 = std::fabs(bias_covariance_.value[0]) + std::fabs(bias_covariance_.value[1]) +
+                       std::fabs(bias_covariance_.value[2]);
+    const float row2 = std::fabs(bias_covariance_.value[3]) + std::fabs(bias_covariance_.value[4]) +
+                       std::fabs(bias_covariance_.value[5]);
+    const float row3 = std::fabs(bias_covariance_.value[6]) + std::fabs(bias_covariance_.value[7]) +
+                       std::fabs(bias_covariance_.value[8]);
+    const float bound = std::min(std::max(std::max(row1, row2), row3), bias_p0_);
+    state.bias_uncertainty_rad_per_sec = std::sqrt(bound) * math::PI / 100.0F / 180.0F;
     return state;
 }
 

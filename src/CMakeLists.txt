@@ -4,7 +4,7 @@
 # 以 src/ 为 include 根：#include "hal/can.hpp"、"driver/bmi088/bmi088.hpp"。
 
 # framework_library(<名称> <源文件与头文件>...)：框架的 STATIC 库，带严格告警与 -Wdouble-promotion
-#   （规则 14：float 被隐式提升为 double 时报错，Cortex-M4F 上 double 是软件库调用；豁免见例外 X-06）。
+#   （规则 14：float 被隐式提升为 double 时报错，没有双精度 FPU 的核上 double 是软件库调用）。
 #   头文件也列出来，表明它属于哪个 target。
 function(framework_library name)
     add_library(${name} STATIC ${ARGN})
@@ -176,8 +176,6 @@ framework_library(lib_estimate
     lib/estimate/vqf.cpp
     lib/estimate/vqf.hpp)
 target_link_libraries(lib_estimate PUBLIC utils_math utils_crc lib_filter)
-# 规则 14 的豁免（例外 X-06）：VQF 有意用 double 保精度，只在这个文件关掉 -Wdouble-promotion。
-set_source_files_properties(lib/estimate/vqf.cpp PROPERTIES COMPILE_OPTIONS "-Wno-double-promotion")
 
 framework_library(lib_kinematics
     lib/kinematics/kinematics.cpp

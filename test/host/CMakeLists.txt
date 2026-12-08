@@ -191,6 +191,14 @@ host_test(bias_store
 host_test(eso
     SOURCES unit/estimate/eso_test.cpp
     LINK lib_estimate)
+# 姿态解算：已知真值的合成轨迹（两个采样率、静止与运动）、快照续算、参数检查
+host_test(vqf
+    SOURCES unit/estimate/vqf_test.cpp
+    LINK lib_estimate)
+# 二阶低通：单精度实现与双精度差分方程对照、小阶跃没有死区、初始化平均、直通、快照
+host_test(butterworth_low_pass
+    SOURCES unit/filter/butterworth_low_pass_test.cpp
+    LINK lib_filter)
 # IMU 能力：每个 topic 只能有一个发布者，场景按参数分进程运行。
 host_test(imu NO_TEST
     SOURCES unit/imu/imu_test.cpp

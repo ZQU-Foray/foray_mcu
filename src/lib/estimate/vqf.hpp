@@ -25,6 +25,9 @@ namespace estimate
  * `update_accelerometer`。采样周期的小幅抖动
  * 由滤波器时间常数吸收
  *
+ * 全部运算都是单精度，没有双精度 FPU 的芯片用同一份代码；长时间常数的低通靠
+ * `ButterworthLowPass` 的结构保证精度。
+ *
  * 本类不访问硬件、不读时间、不动态分配。
  */
 class Vqf final
@@ -92,8 +95,8 @@ class Vqf final
     {
         // 恢复兼容性
         Config config{};
-        double gyro_period_seconds{0.0};
-        double accel_period_seconds{0.0};
+        float gyro_period_seconds{0.0F};
+        float accel_period_seconds{0.0F};
         // 姿态
         math::Quaternion gyro_quaternion{};
         math::Quaternion accel_quaternion{};
@@ -107,8 +110,8 @@ class Vqf final
         filter::ButterworthLowPass<2U>::InternalState motion_bias_projection_low_pass{};
         // 静止判定
         bool rest_detected{false};
-        double rest_seconds{0.0};
-        double rest_squared_deviations[2]{};
+        float rest_seconds{0.0F};
+        float rest_squared_deviations[2]{};
         math::Vector3 rest_last_gyro_lp{};
         math::Vector3 rest_last_accel_lp{};
         filter::ButterworthLowPass<3U>::InternalState rest_gyro_low_pass{};
@@ -128,7 +131,8 @@ class Vqf final
    * @return 参数与周期全部有效时返回 true 并进入就绪；否则保持未就绪并返回 false。
    * @note 校验项：两个周期有限且为正；`tau_acc_seconds` 与 `rest_filter_tau_seconds` 有限且为正；
    *       `rest_min_seconds`、`bias_forgetting_time_seconds` 有限且为正；其余噪声/限幅/阈值
-   *       为有限值（阈值允许为 0，表示永判为运动）。
+   *       为有限值（阈值允许为 0，表示永判为运动）；由零偏噪声参数推出的协方差行列式
+   *       不超出单精度范围（默认参数离上限约 13 个数量级）。
    */
     [[nodiscard]] bool init(const Config &config, float gyro_period_seconds, float accel_period_seconds) noexcept;
 
@@ -200,17 +204,17 @@ class Vqf final
   private:
     // 周期与零偏估计标定（Init 时算好，运行期不变）
     Config config_{};
-    double gyro_period_{0.0};
-    double accel_period_{0.0};
-    double bias_p0_{0.0};
-    double bias_v_{0.0};
-    double bias_motion_w_{0.0};
-    double bias_vertical_w_{0.0};
-    double bias_rest_w_{0.0};
-    double rest_threshold_gyr_{0.0};
-    double rest_threshold_acc_{0.0};
-    double rest_min_{1.5};
-    double bias_clip_{0.0};
+    float gyro_period_{0.0F};
+    float accel_period_{0.0F};
+    float bias_p0_{0.0F};
+    float bias_v_{0.0F};
+    float bias_motion_w_{0.0F};
+    float bias_vertical_w_{0.0F};
+    float bias_rest_w_{0.0F};
+    float rest_threshold_gyr_{0.0F};
+    float rest_threshold_acc_{0.0F};
+    float rest_min_{1.5F};
+    float bias_clip_{0.0F};
     bool rest_bias_est_enabled_{true};
     bool motion_bias_est_enabled_{true};
 
@@ -229,8 +233,8 @@ class Vqf final
 
     // 静止判定状态
     bool rest_detected_{false};
-    double rest_t_{0.0};
-    double rest_squared_deviations_[2]{};
+    float rest_t_{0.0F};
+    float rest_squared_deviations_[2]{};
     math::Vector3 rest_last_gyro_lp_{};
     math::Vector3 rest_last_accel_lp_{};
     filter::ButterworthLowPass<3U> rest_gyro_low_pass_{};  // τ_rest / 陀螺周期

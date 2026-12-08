@@ -3,22 +3,25 @@
 
 #include <cmath>
 #include <cstddef>
-#include <limits>
 
 namespace filter
 {
 
 /**
- * @brief 二阶 Butterworth 低通：时间常数参数化、双精度状态、支持多通道。
+ * @brief 二阶 Butterworth 低通：时间常数参数化、单精度、支持多通道。
  *
  *   1. **初始化阶段**：先用"时间常数"秒对输入做**时间平均**作为输出，避免首样本跳变
- *      污染下游；随后用该均值取稳态初值（等价 `scipy.signal.lfilter_zi`），进入正常阶段。
- *   2. **正常阶段**：转置直接 II 型二阶差分方程（`a0` 归一为 1）。
+ *      污染下游；随后用该均值取稳态初值，进入正常阶段。
+ *   2. **正常阶段**：双线性变换的状态变量形式（两个梯形积分器）。
  *   3. `时间常数 < 采样周期/2` 时退化为直通（截止频率超过约 90% 奈奎斯特，避免不稳定）。
  *
- * @note 状态与系数一律 `double`：浮点状态在长时运行下会出数值问题（上游明确结论，
- *       本工程沿用）。输入/输出保持 `float`，与工程数据类型一致。
- * @note 与同目录 `ButterworthFilter` 的关系：后者按**截止频率**参数化、`float` 状态、
+ * @note 为什么不用差分方程（直接型）：时间常数 3 s、1600 Hz 时直流增益的分母约 9e-8，
+ *       与 float 的机器精度相当，系数一取整低通就错了，必须用 double。状态变量形式的
+ *       传递函数完全相同，但系数是 g = tan(T/(√2·τ)) 的一次式与二次式，没有相近数相减，
+ *       单精度就够，没有双精度 FPU 的芯片也能用。
+ * @note 输出状态用补偿求和（Kahan）累加：每拍的增量可能小于状态的末位，直接相加会被
+ *       舍掉，输出停在离输入约 2e-3（输入 9.8 时）的地方。编译时不能开 `-ffast-math`。
+ * @note 与同目录 `ButterworthFilter` 的关系：后者按**截止频率**参数化、直接型、
  *       标量、从零初值起步，且当前**无任何消费者**。本组件是为"热路径 + 多通道 +
  *       初始化平均"语义新增的公共实现，两者暂并存；统一时以本组件为准，详见
  *       `Libraries/README.md`。两者描述的是同一个双线性变换公式，参数换算为
@@ -54,8 +57,8 @@ class ButterworthLowPass final
             return false;
         }
 
-        time_constant_seconds_ = static_cast<double>(config.time_constant_seconds);
-        sample_period_seconds_ = static_cast<double>(config.sample_period_seconds);
+        time_constant_seconds_ = config.time_constant_seconds;
+        sample_period_seconds_ = config.sample_period_seconds;
         compute_coefficients();
         reset();
         initialized_ = true;
@@ -65,13 +68,9 @@ class ButterworthLowPass final
     /** @brief 复位状态并重新进入初始化平均阶段。 */
     void reset() noexcept
     {
-        for (std::size_t index = 0U; index < 2U * Channels; ++index)
-        {
-            state_[index] = 0.0;
-        }
         for (std::size_t index = 0U; index < Channels; ++index)
         {
-            average_sum_[index] = 0.0;
+            state_[index] = ChannelState{};
         }
         average_count_ = 0U;
         priming_ = true;
@@ -88,6 +87,14 @@ class ButterworthLowPass final
         return priming_;
     }
 
+    /** @brief 一个通道的状态。 */
+    struct ChannelState final
+    {
+        float slope{0.0F};        // 第一个积分器：正比于输出的变化率
+        float output{0.0F};       // 第二个积分器；初始化阶段是输入的累加和
+        float compensation{0.0F}; // output 累加时舍掉的低位
+    };
+
     /**
    * @brief 组件内部状态快照（调试、离线回放逐段续算、检查点用）。
    * @note 快照里带上滤波器系数：恢复时用它校验"状态与配置同源"，避免用不同
@@ -96,10 +103,8 @@ class ButterworthLowPass final
    */
     struct InternalState final
     {
-        double state[2U * Channels]{};
-        double average_sum[Channels]{};
-        double coefficients_b[3]{};
-        double coefficients_a[2]{};
+        ChannelState state[Channels]{};
+        float coefficients[3]{};
         std::size_t average_count{0U};
         bool priming{true};
     };
@@ -107,21 +112,13 @@ class ButterworthLowPass final
     [[nodiscard]] InternalState get_internal_state() const noexcept
     {
         InternalState snapshot{};
-        for (std::size_t index = 0U; index < 2U * Channels; ++index)
+        for (std::size_t index = 0U; index < Channels; ++index)
         {
             snapshot.state[index] = state_[index];
         }
-        for (std::size_t index = 0U; index < Channels; ++index)
-        {
-            snapshot.average_sum[index] = average_sum_[index];
-        }
         for (std::size_t index = 0U; index < 3U; ++index)
         {
-            snapshot.coefficients_b[index] = coefficients_b_[index];
-        }
-        for (std::size_t index = 0U; index < 2U; ++index)
-        {
-            snapshot.coefficients_a[index] = coefficients_a_[index];
+            snapshot.coefficients[index] = coefficients_[index];
         }
         snapshot.average_count = average_count_;
         snapshot.priming = priming_;
@@ -131,7 +128,7 @@ class ButterworthLowPass final
     /**
    * @brief 校验快照是否与当前配置同源（**不修改**任何状态）。
    * @return 组件已就绪、且快照系数与当前 Config/采样周期一致时返回 true。
-   * @note 系数比较用相对容差（1e-12），允许跨构建/跨优化级别的末位差异，
+   * @note 系数比较用相对容差（1e-6，约 8 个末位），允许跨构建/跨优化级别的末位差异，
    *       但能拦住"换了时间常数却用旧快照恢复"这类错误。
    * @note 提供给调用方做"先全部校验、再整体写入"的两阶段恢复，避免部分子状态
    *       已被写入、其余仍为旧值的混合态。
@@ -142,18 +139,10 @@ class ButterworthLowPass final
         {
             return false;
         }
-        const auto nearly_equal = [](double first, double second) noexcept
-        { return std::fabs(first - second) <= 1e-12 * (1.0 + std::fabs(second)); };
         for (std::size_t index = 0U; index < 3U; ++index)
         {
-            if (!nearly_equal(snapshot.coefficients_b[index], coefficients_b_[index]))
-            {
-                return false;
-            }
-        }
-        for (std::size_t index = 0U; index < 2U; ++index)
-        {
-            if (!nearly_equal(snapshot.coefficients_a[index], coefficients_a_[index]))
+            const float expected = coefficients_[index];
+            if (!(std::fabs(snapshot.coefficients[index] - expected) <= 1.0e-6F * std::fabs(expected)))
             {
                 return false;
             }
@@ -174,13 +163,9 @@ class ButterworthLowPass final
             return false;
         }
 
-        for (std::size_t index = 0U; index < 2U * Channels; ++index)
-        {
-            state_[index] = snapshot.state[index];
-        }
         for (std::size_t index = 0U; index < Channels; ++index)
         {
-            average_sum_[index] = snapshot.average_sum[index];
+            state_[index] = snapshot.state[index];
         }
         average_count_ = snapshot.average_count;
         priming_ = snapshot.priming;
@@ -222,81 +207,89 @@ class ButterworthLowPass final
             return;
         }
 
-        // 缓存系数 + 状态指针递进：避免每通道重复计算成员偏移与下标。
-        const double b0 = coefficients_b_[0];
-        const double b1 = coefficients_b_[1];
-        const double b2 = coefficients_b_[2];
-        const double a1 = coefficients_a_[0];
-        const double a2 = coefficients_a_[1];
-        double *state = state_;
-        for (std::size_t channel = 0U; channel < Channels; ++channel)
+        if (pass_through_)
         {
-            const double x = static_cast<double>(input[channel]);
-            const double y = b0 * x + state[0];
-            state[0] = b1 * x - a1 * y + state[1];
-            state[1] = b2 * x - a2 * y;
-            output[channel] = static_cast<float>(y);
-            state += 2U;
-        }
-    }
-
-    /** @brief 二阶 Butterworth 系数（`b0 b1 b2` / `a1 a2`，`a0 = 1`）。 */
-    void compute_coefficients() noexcept
-    {
-        constexpr double PI{3.14159265358979323846264338327950288};
-        constexpr double SQRT2{1.41421356237309504880168872420969808};
-
-        if (time_constant_seconds_ < sample_period_seconds_ / 2.0)
-        {
-            coefficients_b_[0] = 1.0;
-            coefficients_b_[1] = 0.0;
-            coefficients_b_[2] = 0.0;
-            coefficients_a_[0] = 0.0;
-            coefficients_a_[1] = 0.0;
+            for (std::size_t channel = 0U; channel < Channels; ++channel)
+            {
+                output[channel] = input[channel];
+            }
             return;
         }
 
-        const double cutoff_hz = (SQRT2 / (2.0 * PI)) / time_constant_seconds_;
-        const double c = std::tan(PI * cutoff_hz * sample_period_seconds_);
-        const double denominator = c * c + SQRT2 * c + 1.0;
-        const double b0 = c * c / denominator;
-        coefficients_b_[0] = b0;
-        coefficients_b_[1] = 2.0 * b0;
-        coefficients_b_[2] = b0;
-        coefficients_a_[0] = 2.0 * (c * c - 1.0) / denominator;       // a1
-        coefficients_a_[1] = (1.0 - SQRT2 * c + c * c) / denominator; // a2
+        // 缓存系数 + 状态指针递进：避免每通道重复计算成员偏移与下标。
+        const float a1 = coefficients_[0];
+        const float a2 = coefficients_[1];
+        const float a3 = coefficients_[2];
+        ChannelState *state = state_;
+        for (std::size_t channel = 0U; channel < Channels; ++channel)
+        {
+            const float error = input[channel] - state->output;
+            const float slope = a1 * state->slope + a2 * error;
+            const float half_step = a2 * state->slope + a3 * error;
+            output[channel] = state->output + half_step;
+            state->slope = 2.0F * slope - state->slope;
+            accumulate(*state, 2.0F * half_step);
+            ++state;
+        }
+    }
+
+    /** @brief 补偿求和：output += increment，舍掉的低位留到下一次。 */
+    [[gnu::always_inline]] static inline void accumulate(ChannelState &state, float increment) noexcept
+    {
+        const float corrected = increment - state.compensation;
+        const float sum = state.output + corrected;
+        state.compensation = (sum - state.output) - corrected;
+        state.output = sum;
+    }
+
+    /** @brief 状态变量形式的系数：a1 = 1/(1 + g(g + √2))，a2 = g·a1，a3 = g·a2。 */
+    void compute_coefficients() noexcept
+    {
+        constexpr float SQRT2{1.41421356F};
+
+        pass_through_ = time_constant_seconds_ < sample_period_seconds_ / 2.0F;
+        if (pass_through_)
+        {
+            coefficients_[0] = 0.0F;
+            coefficients_[1] = 0.0F;
+            coefficients_[2] = 1.0F;
+            return;
+        }
+
+        // 截止频率 f_c = √2/(2π·τ)，g = tan(π·f_c·T)
+        const float g = std::tan(sample_period_seconds_ / (SQRT2 * time_constant_seconds_));
+        coefficients_[0] = 1.0F / (1.0F + g * (g + SQRT2));
+        coefficients_[1] = g * coefficients_[0];
+        coefficients_[2] = g * coefficients_[1];
     }
 
     /** @brief 初始化平均阶段：累加求均值，达到时间常数后用均值取稳态初值。 */
     void prime(const float input[Channels], float output[Channels]) noexcept
     {
         ++average_count_;
+        const float count = static_cast<float>(average_count_);
         for (std::size_t channel = 0U; channel < Channels; ++channel)
         {
-            average_sum_[channel] += static_cast<double>(input[channel]);
-            const double average = average_sum_[channel] / static_cast<double>(average_count_);
-            output[channel] = static_cast<float>(average);
+            accumulate(state_[channel], input[channel]);
+            output[channel] = state_[channel].output / count;
         }
-        if (static_cast<double>(average_count_) * sample_period_seconds_ >= time_constant_seconds_)
+        if (count * sample_period_seconds_ >= time_constant_seconds_)
         {
             for (std::size_t channel = 0U; channel < Channels; ++channel)
             {
-                // 稳态初值：在 y = x = x0 处解出滤波器状态，避免进入正常阶段时的跳变。
-                state_[2U * channel] = static_cast<double>(output[channel]) * (1.0 - coefficients_b_[0]);
-                state_[2U * channel + 1U] =
-                    static_cast<double>(output[channel]) * (coefficients_b_[2] - coefficients_a_[1]);
+                // 稳态：变化率为 0，输出等于均值，进入正常阶段时没有跳变。
+                state_[channel] = ChannelState{0.0F, output[channel], 0.0F};
             }
             priming_ = false;
         }
     }
 
-    double coefficients_b_[3]{};
-    double coefficients_a_[2]{};
-    double state_[2U * Channels]{};
-    double average_sum_[Channels]{};
-    double time_constant_seconds_{0.0};
-    double sample_period_seconds_{0.0};
+    float coefficients_[3]{};
+    ChannelState state_[Channels]{};
+    float time_constant_seconds_{0.0F};
+    float sample_period_seconds_{0.0F};
     std::size_t average_count_{0U};
+    bool pass_through_{false};
     bool initialized_{false};
     bool priming_{true};
 };
