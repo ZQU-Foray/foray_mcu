@@ -42,6 +42,32 @@
       }
     },
     {
+      "name": "arm-m33-base",
+      "hidden": true,
+      "inherits": "base",
+      "description": "固件：bringup_dm_mc01 profile（框架验证，DM-MC01，裸机）。Arm GNU 工具链同 arm-base",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/arm-gcc-cortex-m33.cmake",
+      "cacheVariables": {
+        "PROFILE": "bringup_dm_mc01"
+      }
+    },
+    {
+      "name": "arm-m33-debug",
+      "inherits": "arm-m33-base",
+      "displayName": "固件 Debug（bringup × DM-MC01）",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "arm-m33-release",
+      "inherits": "arm-m33-base",
+      "displayName": "固件 Release（bringup × DM-MC01）",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
       "name": "host-tests",
       "inherits": "base",
       "displayName": "宿主测试（框架 + platform/mock）",
@@ -93,6 +119,14 @@
     {
       "name": "arm-release",
       "configurePreset": "arm-release"
+    },
+    {
+      "name": "arm-m33-debug",
+      "configurePreset": "arm-m33-debug"
+    },
+    {
+      "name": "arm-m33-release",
+      "configurePreset": "arm-m33-release"
     },
     {
       "name": "host-tests",
