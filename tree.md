@@ -45,11 +45,11 @@ foray_mcu/
 │   └── bringup/              框架验证用的能力：Heartbeat、Monitor（F2）；ImuCheck、CanCheck、SbusCheck、UsbReport、Indicator（外设检查，Decision-20261101-03）；DmCheck（CAN1 上的达妙电机，Decision-20261102-02）；LinkCheck（板间 RS485 一问一答的自检，Decision-20261202-02 L1）；FlashCheck（外部 Flash 擦写读回，Decision-20261205-02）
 ├── config/
 │   ├── CMakeLists.txt        profile_<名称>、assembly_<名称>：组合根 assembly/<profile>.cpp，链接 CAPABILITIES 与 DRIVERS（组合根直接构造、能力不链接的驱动）；按 profile 的 OS 链接一份 OS 实现；有 BASE 时组合根与 params.hpp 用被继承的 profile 的（G3）
-│   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；bringup_dm_mc01.cpp（DM-MC01 裸机，G5a）；infantry_gimbal_dm_mc02.cpp（云台节点：IMU + 链路 + 遥控 + 仲裁 + 云台，Decision-20261105-01）；infantry_chassis_dm_mc02.cpp（底盘节点：CAN1 的 4 台 M3508 + CAN2 的 4 台 GM6020 + 底盘能力与录制 + IMU + 裁判系统 + 电流计 + 板间链路与安全门，Decision-20261126-04、20261128-01、20261128-04、20261203-04、20261204-01）
-│   └── profiles/             bringup_dm_mc02/（profile.cmake、params.hpp，preset 默认）；bringup_dm_mc01/（DM-MC01 裸机，preset arm-m33-*）；infantry_gimbal_dm_mc02/（云台节点，-DPROFILE=infantry_gimbal_dm_mc02）；infantry_chassis_dm_mc02/（底盘节点：4 轮 + 4 舵电机组 + 裁判 + 电流计，-DPROFILE=infantry_chassis_dm_mc02）；bringup_baremetal_dm_mc02/（只有 profile.cmake：BASE bringup_dm_mc02、OS baremetal，G3）；profile.hpp.in 生成 profile.hpp
+│   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；bringup_dm_mc01.cpp（DM-MC01，G5a）；infantry_gimbal_dm_mc02.cpp（云台节点：IMU + 链路 + 遥控 + 仲裁 + 云台，Decision-20261105-01）；infantry_chassis_dm_mc02.cpp（底盘节点：CAN1 的 4 台 M3508 + CAN2 的 4 台 GM6020 + 底盘能力与录制 + IMU + 裁判系统 + 电流计 + 板间链路与安全门，Decision-20261126-04、20261128-01、20261128-04、20261203-04、20261204-01）
+│   └── profiles/             bringup_dm_mc02/（profile.cmake、params.hpp，preset 默认）；bringup_dm_mc01/（DM-MC01，preset arm-m33-*）、bringup_baremetal_dm_mc01/（它的裸机版）；infantry_gimbal_dm_mc02/（云台节点，-DPROFILE=infantry_gimbal_dm_mc02）；infantry_chassis_dm_mc02/（底盘节点：4 轮 + 4 舵电机组 + 裁判 + 电流计，-DPROFILE=infantry_chassis_dm_mc02）；bringup_baremetal_dm_mc02/（只有 profile.cmake：BASE bringup_dm_mc02、OS baremetal，G3）；profile.hpp.in 生成 profile.hpp
 ├── platform/                 厂商 / 板两级（Decision-20261101-04）
 │   ├── st/common/            ST 各板共用，没有 target：board/stm32_peripherals.hpp（实现类的声明）、port/notifier.hpp、port/hal2/（HAL2 的外设实现）
-│   ├── st/dm_mc01/           DM-MC01（STM32C593，只有裸机）：board.cmake + CMakeLists.txt（mx_generated、port、board）+ README.md（重新导出的办法）
+│   ├── st/dm_mc01/           DM-MC01（STM32C593）：board.cmake + CMakeLists.txt（mx_generated、rtos、port、board、os_freertos；经 add_os_freertos 生成 os_freertos_impl）+ README.md（重新导出的办法）
 │   ├── st/dm_mc02/           DM-MC02：board.cmake（板标识 dm_mc02、支持的 OS）+ CMakeLists.txt（mx_generated、rtos、usb、port、board、os_freertos；经 add_os_freertos 生成 os_freertos_impl）
 │   │   ├── cubemx/           CubeMX 生成物：Core、Drivers、Middlewares、USB_DEVICE、.ioc、启动文件、链接脚本（冻结）
 │   │   ├── port/             hal 接口与 hal/os 契约的 C++ 实现（每个外设一个 .cpp，实现 peripherals.hpp 声明的类）、port.hpp（外设初始化、中断通知）；external_flash.cpp 是外部 Flash（OCTOSPI2）上的 hal::nvs 实现与诊断量 g_external_flash（G4 起内部 Flash 不存数据，Decision-20261205-02）；os/ 是 hal/os 与芯片相关的部分（TIM2 时基、BASEPRI 临界区、OS 实现的两个板级钩子）；UsbCdc.h 被 USB 生成桩按名字 include（Q8 方案①：生成桩归板级实现）
@@ -136,7 +136,7 @@ foray_mcu/
 │   │   │   ├── board/            board.hpp（物理资源对象、能力常量）、peripherals.hpp（实现类）、overlay.ld（OBJECT）
 │   │   │   ├── board.cmake       板标识、CPU、支持的 OS、烧录配置
 │   │   │   └── CMakeLists.txt    本板全部 target
-│   │   ├── dm_mc01/              DM-MC01（STM32C593，裸机，G5a）：port/ 只有 board_map.hpp（映射表）与 main.cpp
+│   │   ├── dm_mc01/              DM-MC01（STM32C593，G5a）：port/ 只有 board_map.hpp（映射表）、main.cpp 与 rtos/（FreeRTOS 的配置与接入）
 │   │   ├── common/               ST 各板共用：board/（实现类的声明）、port/（Notifier、hal2/ 的 HAL2 外设实现；HAL1 的在 G5b）
 │   │   └── <F407 C 板>/          阶段 B
 │   ├── os/                       OS 契约按 OS 的实现：freertos/（每块板用自己的 FreeRTOS 头编一份）、baremetal/（G3）
@@ -182,6 +182,7 @@ foray_mcu/
 | 领域算法 / 设备驱动与协议 | `src/lib/`、`src/driver/` |
 | 板级（生成区、port、board） | `platform/<厂商>/<板>/{cubemx,port,board}`（生成区冻结） |
 | OS 契约的实现（FreeRTOS、裸机） | `platform/os/{freertos,baremetal}/` |
+| FreeRTOS 内核源码（生成工程不带内核的板用） | `platform/os/third_party/freertos/` |
 | 宿主替身 | `platform/mock/`（测试）、`platform/host_sim/`（与仿真联调） |
 | 能力 / topic 清单 | `app/<能力>/`、`app/topics/` |
 | profile 与组合根 | `config/profiles/<兵种>_<角色>_<板>/`、`config/assembly/<profile>.cpp` |

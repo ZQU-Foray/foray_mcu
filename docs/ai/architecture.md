@@ -59,7 +59,7 @@ foray_mcu/
 ├── platform/                 厂商 / 板两级
 │   ├── st/                   厂商：ST
 │   │   ├── common/           ST 各板共用：board/（实现类的声明）、port/（Notifier、hal2/ 的 HAL2 外设实现）
-│   │   ├── dm_mc01/          DM-MC01（STM32C593，裸机）：同样的目录，port/ 只有映射表与入口
+│   │   ├── dm_mc01/          DM-MC01（STM32C593）：同样的目录，port/ 只有映射表、入口与 FreeRTOS 的接入
 │   │   └── dm_mc02/          DM-MC02（STM32H723）：board.cmake + CMakeLists.txt
 │   │       ├── cubemx/       CubeMX 生成物（冻结）
 │   │       ├── port/         hal 与 hal/os 中和芯片相关部分的 C++ 实现（时基、临界区、OS 实现的板级钩子）、HAL 回调
@@ -457,7 +457,7 @@ EXECUTABLE  firmware_<profile>
  │   ├─ OBJECT    os_freertos_impl_<board> 或 os_baremetal   platform/os：按 profile 的 OS 链接一份 → hal_os（FreeRTOS 的另依赖 os_freertos_<board>）
  │   └─ OBJECT    board_<board>         platform/<厂商>/<board>/board（board.hpp、链接脚本）→ hal
  └─ OBJECT    port_<board>              platform/<厂商>/<board>/port → board、hal、hal_os、utils、mx_generated、rtos、usb（OBJECT）
-   DM-MC01 的 port 另依赖 boot（main() 在 port 里），没有 rtos、usb
+   DM-MC01 的 port 另依赖 boot（main() 在 port 里），没有 usb；rtos 的内核源码在 platform/os/third_party/freertos
    FreeRTOS 头 os_freertos_<board>（INTERFACE）只给 platform 的 target（port、os_freertos_impl_<board>）
 
 宿主测试：test_<name> → 被测 target + platform_mock（裸机实现的测试链接 os_baremetal 与假的板级钩子，不链接 platform_mock）
@@ -516,7 +516,7 @@ EXECUTABLE  firmware_<profile>
 | `host-tests` | host-tests preset 的 ctest；宿主依赖图 | 不变 |
 | `test-python` | `pytest`（现在是脚手架的测试 `tool/scaffold/test_new_capability.py`） | G4 起有测试可跑 |
 | `framework` | 只取出框架文件（`git archive`，含 `platform/os` 与 `platform/mock`），在副本里：framework preset 构建 + `graph --mode framework`；framework-m0plus 构建 + `atomics` | F1 新增（Decision-20261031-06）；X-17 关闭后 M0+ 编译全部框架（Decision-20261101-02）；G3 起裸机实现 `os_baremetal` 一起编译与检查 |
-| `firmware` | arm-debug、arm-release 构建（bringup、云台、底盘与裸机 bringup 四个 profile）；arm-m33-debug、arm-m33-release 构建（`bringup_dm_mc01`）；固件依赖图；HAL 回调与接口类符号检查（`arch_check.py callbacks`、`interfaces`）；段大小报告（`symbols.py report`，写入作业摘要） | F2 第 1 步：与 P1 存档的符号对照退役，加入回调检查与段大小报告（Decision-20261031-08）；G2b 加入 `interfaces`（规则 19）；G3 加入裸机 bringup（`bringup_baremetal_dm_mc02`） |
+| `firmware` | arm-debug、arm-release 构建（bringup、云台、底盘与裸机 bringup 四个 profile）；arm-m33-debug、arm-m33-release 构建（`bringup_dm_mc01`，另有裸机版的 Debug）；固件依赖图；HAL 回调与接口类符号检查（`arch_check.py callbacks`、`interfaces`）；段大小报告（`symbols.py report`，写入作业摘要） | F2 第 1 步：与 P1 存档的符号对照退役，加入回调检查与段大小报告（Decision-20261031-08）；G2b 加入 `interfaces`（规则 19）；G3 加入裸机 bringup（`bringup_baremetal_dm_mc02`） |
 
 ### 5.4 一级目录白名单（规则 12）
 
@@ -565,7 +565,7 @@ EXECUTABLE  firmware_<profile>
 | 平台 | 内核 | 硬件双精度 | 无锁原子读改写 | 周期计数器 | 中断屏蔽 | RTOS |
 |---|---|---|---|---|---|---|
 | STM32H723（DM-MC02） | Cortex-M7 | 有 | 有 | DWT | PRIMASK / BASEPRI | FreeRTOS |
-| STM32C593（DM-MC01） | Cortex-M33 | **无** | 有 | DWT | PRIMASK / BASEPRI | 裸机 |
+| STM32C593（DM-MC01） | Cortex-M33 | **无** | 有 | DWT | PRIMASK / BASEPRI | FreeRTOS |
 | STM32F407（C 板） | Cortex-M4F | **无** | 有 | DWT | PRIMASK / BASEPRI | FreeRTOS |
 | TM4C | Cortex-M4F | **无** | 有 | DWT（按型号确认） | PRIMASK / BASEPRI | FreeRTOS |
 | AM26x | Cortex-R5F | 有（按具体型号确认） | 有 | PMU（无 DWT） | **CPSR I/F 位（无 NVIC、PRIMASK、BASEPRI）** | FreeRTOS |
@@ -633,6 +633,7 @@ EXECUTABLE  firmware_<profile>
 
 ## 附录 修订记录
 
+- v2.22（2026-12-08）：DM-MC01 加 FreeRTOS，§2.1、§4、§5.3、§8.2 同步；生成工程不带内核的板用 `platform/os/third_party/freertos`（Decision-20261208-02）。
 - v2.21（2026-12-08）：G5a，§3.7 加同厂商共用目录 `platform/st/common` 与 HAL2 映射表；§2.1、§4、§5.2 规则 7、§5.3、§5.4、§6、§7 X-06、§8.2 加入 DM-MC01（Decision-20261208-01）。
 - v2.20（2026-12-06）：G4 落地，§3.1 的 `hal::nvs` 改为不等待（`BUSY`、`busy()`），DM-MC02 的数据搬到外部 Flash；新增 §3.10 可调参数、录制缓冲与脚手架；§2 的 middleware 加 `param`、`record`，"传输类服务另可依赖 hal"扩为"传输与存储类服务"；§4 依赖图、§5.2 规则 11（放行 `param` 用 CRC-32）、§5.3 加 `test-python`、§6 删内部 Flash 扇区的断言（Decision-20261205-02）。
 - v2.19（2026-12-05）：G3 落地，§3.2 加入线程、互斥、队列、定时器，实现分成板级 port 与 `platform/os` 两部分；§3.5 任务运行器移入 `src/middleware/scheduler`，加裸机路径；§3.3 写明 OS 对象的初始化时机；§3.6 profile 加 `OS`、`BASE`；§2、§4 去掉 `app/common`，加 `platform/os`；§5.2 收紧规则 10、加规则 20；§5.3、§5.4、§8.2 同步（Decision-20261205-01）。

@@ -1,9 +1,11 @@
 # DM-MC01 V2（STM32C593RET6）
 
-Cortex-M33 144 MHz，单精度 FPU，512 KB Flash、256 KB RAM，没有 D-cache。现在只有裸机 profile `bringup_dm_mc01`（Decision-20261208-01）。
+Cortex-M33 144 MHz，单精度 FPU，512 KB Flash、256 KB RAM，没有 D-cache。profile：`bringup_dm_mc01`（FreeRTOS）与 `bringup_baremetal_dm_mc01`（裸机），见 Decision-20261208-01、-02。
+
+BMI088 是外接的，没接时 IMU 检查没有数据，其余功能不受影响。
 
 - `board/`：`board.hpp`（外设对象）、`overlay.ld`（16 KB 主栈）。
-- `port/`：`board_map.hpp`（外设映射表）、`main.cpp`（入口）。外设实现在 `platform/st/common/port/hal2`。
+- `port/`：`board_map.hpp`（外设映射表）、`main.cpp`（入口）、`rtos/`（FreeRTOS 的配置与接入，内核在 `platform/os/third_party/freertos`）。外设实现在 `platform/st/common/port/hal2`。
 - `cubemx/`：CubeMX2 1.2.0 的导出物与 `mc01_cpp.ioc2`，HAL 驱动包 2.1.0，不手改。
 
 ## 构建与烧录

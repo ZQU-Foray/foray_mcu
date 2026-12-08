@@ -89,7 +89,7 @@
   - [ ] **G5a DM-MC01（STM32C593）裸机 bringup**：外设按"HAL2 共用实现 + 板级映射表"写；同厂商共用代码放 `platform/st/common`。
     - 验收：`src/`、`app/` 零改动；DM-MC02 四个固件逐字节不变；DM-MC01 固件零告警、检查通过；上板各项正常（清单见决策）。
     - [x] 代码与离板验收（2026-12-08）：`src/`、`app/` 零改动；DM-MC02 四个 profile 的 Debug、Release 共 8 份 `.bin` 与改动前逐字节相同；DM-MC01 固件 Debug、Release 零告警（Release：Flash 77.6 KB、RAM 32.6 KB）；宿主测试 179 项、框架独立构建、依赖规则、格式、命名检查通过
-    - [ ] FreeRTOS 版：`bringup_dm_mc01` 改跑 FreeRTOS，裸机版改名 `bringup_baremetal_dm_mc01`（Decision-20261208-02）
+    - [x] FreeRTOS 版（离板验收 2026-12-08，检查项同上，Release：Flash 83.8 KB、RAM 38.1 KB）：`bringup_dm_mc01` 改跑 FreeRTOS，裸机版改名 `bringup_baremetal_dm_mc01`（Decision-20261208-02）
     - [ ] 上板（DAPLink 已能读芯片；BMI088 是外接的，接上后再验 IMU）
   - [ ] **G5b DM-MC02 改成同样的结构**：HAL1 的共用实现 + 映射表。
     - 验收：DM-MC02 四个固件行为不变，两块板台架回归。
