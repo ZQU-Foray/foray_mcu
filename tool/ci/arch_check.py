@@ -377,8 +377,8 @@ WHITELIST = {
     # 板级目录是"厂商 / 板"两级：一级是厂商、mock 与宿主后端，二级见 BOARD_WHITELIST
     "platform": {"st", "mock", "host_sim", "os"},
 }
-# 每个厂商目录下的板标识（规则 12）
-BOARD_WHITELIST = {"st": {"dm_mc02"}}
+# 每个厂商目录下的板标识，common 是同厂商各板共用的代码（规则 12）
+BOARD_WHITELIST = {"st": {"common", "dm_mc02"}}
 # ST HAL 的名字都是 HAL_ 后跟字母（HAL_GPIO_WritePin、HAL_OK）。文件自己的头文件保护宏
 # （如 HAL_OS_CLOCK_HPP）扫描前先去掉，见 header_guard()。
 VENDOR_NAMES = re.compile(r"(?i:stm32|cmsis|freertos)|\bHAL_[A-Za-z]")
@@ -459,7 +459,7 @@ LINK_CRC_ALLOWED = re.compile(
 # 规则 1：board.hpp 与实现类的声明头 peripherals.hpp 只给组合根与本板的 port；
 # 依赖图另外保证能力与框架看不到 board_*
 BOARD_HEADER = re.compile(
-    r'^\s*#\s*include\s*[<"](?:[\w/]*/)?(?P<header>board|peripherals)\.hpp[>"]',
+    r'^\s*#\s*include\s*[<"](?:[\w/]*/)?(?P<header>board|(?:stm32_)?peripherals)\.hpp[>"]',
     re.MULTILINE,
 )
 BOARD_HEADER_ALLOWED = re.compile(r"config/assembly/|platform/\w+/\w+/(?:port|board)/")
