@@ -11,6 +11,7 @@
 #include "port.hpp"
 #include "utils/concurrency/spsc_queue.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -20,6 +21,8 @@ namespace
 
 constexpr std::size_t RECEIVE_QUEUE_CAPACITY{128U}; // 帧；1 Mbps 下约 15 ms 的满载流量
 constexpr std::uint32_t ISR_DRAIN_LIMIT{16U};       // 一次中断最多搬运的帧数，FIFO0 深度由 CubeMX 配置
+// HAL_FDCAN_GetRxMessage 按 DLC 查表拷贝，不看帧格式：Classic 帧的 DLC 也可以是 9–15，最多写 64 字节
+constexpr std::size_t HAL_COPY_LENGTH_MAX{64U};
 constexpr std::uint32_t STANDARD_IDENTIFIER_MAX{0x7FFU};
 constexpr std::uint32_t EXTENDED_IDENTIFIER_MAX{0x1FFFFFFFU};
 constexpr std::uint32_t NOTIFICATIONS{FDCAN_IT_RX_FIFO0_NEW_MESSAGE | FDCAN_IT_RX_FIFO0_MESSAGE_LOST |
@@ -104,8 +107,8 @@ void drain(BusEntry &bus, FDCAN_HandleTypeDef *handle) noexcept
          ++drained)
     {
         FDCAN_RxHeaderTypeDef header{};
-        hal::can::Frame frame{};
-        if (HAL_FDCAN_GetRxMessage(handle, FDCAN_RX_FIFO0, &header, frame.data.data()) != HAL_OK)
+        std::array<std::uint8_t, HAL_COPY_LENGTH_MAX> payload; // 不清零：只取前 DataLength 字节
+        if (HAL_FDCAN_GetRxMessage(handle, FDCAN_RX_FIFO0, &header, payload.data()) != HAL_OK)
         {
             ++bus.statistics.rx_dropped_count;
             return;
@@ -115,6 +118,8 @@ void drain(BusEntry &bus, FDCAN_HandleTypeDef *handle) noexcept
             ++bus.statistics.rx_dropped_count;
             continue;
         }
+        hal::can::Frame frame{};
+        std::copy_n(payload.begin(), header.DataLength, frame.data.begin());
         frame.identifier = header.Identifier;
         frame.identifier_type = header.IdType == FDCAN_STANDARD_ID ? hal::can::IdentifierType::STANDARD
                                                                    : hal::can::IdentifierType::EXTENDED;
