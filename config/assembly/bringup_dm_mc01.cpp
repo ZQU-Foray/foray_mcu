@@ -32,7 +32,7 @@ device::Bmi088 g_imu{board::SPI_IMU_ACCEL, board::SPI_IMU_GYRO};
 device::Buzzer g_buzzer{board::PWM_BUZZER};
 
 // ---- 能力 ----
-// 对外 5 V 输出，高电平打开。加热电源 POWER_HEATER 不打开
+// 对外 5 V 输出，高电平打开（port 的入口已经打开，CAN 收发器靠它供电）。加热电源 POWER_HEATER 不打开
 constexpr std::array<hal::gpio::Pin *, 1> POWER_RAILS{&board::POWER_5V};
 actuator::PowerOutputs g_power_outputs;
 bringup::Heartbeat g_heartbeat;

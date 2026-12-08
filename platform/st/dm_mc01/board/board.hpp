@@ -18,7 +18,8 @@ inline port::can::Bus CAN_2{1U};
 inline constexpr std::uint8_t CAN_COUNT{2U};
 
 // ---- GPIO ----
-// 对外 5 V 输出（PC14）与 BMI088 加热电源（PC15）：高电平打开，上电为关。
+// 对外 5 V 输出（PC14）：高电平打开。CAN 收发器也由它供电，port 的入口在 boot_init() 之前打开，关掉后 CAN 不通。
+// BMI088 加热电源（PC15）：高电平打开，上电为关。
 inline port::gpio::Pin POWER_5V{0U};
 inline port::gpio::Pin POWER_HEATER{1U};
 // BMI088 的数据就绪：输入，上升沿外部中断（set_interrupt 可用）。

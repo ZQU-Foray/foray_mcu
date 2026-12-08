@@ -33,7 +33,7 @@ inline constexpr bringup::ImuCheck::Parameters IMU = []
     return p;
 }();
 
-// 上电打开对外 5 V 输出（SBUS 接收机等外设）
+// 对外 5 V 输出保持打开（CAN 收发器、SBUS 接收机等外设）
 inline constexpr actuator::PowerOutputs::Parameters POWER_OUTPUTS = []
 {
     actuator::PowerOutputs::Parameters p{};
