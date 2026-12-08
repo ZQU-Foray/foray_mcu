@@ -1,4 +1,4 @@
-// 组合根：bringup_dm_mc01（DM-MC01 上的框架验证，裸机）。
+// 组合根：bringup_dm_mc01（DM-MC01 上的框架验证）。
 // 构造驱动与能力对象、注入板级外设对象与参数、定义任务表、实现启动入口 boot_*；不含行为。
 // 能力与 bringup_dm_mc02 相同的部分直接复用；没有 USB 状态行、外部 Flash 自检与达妙电机检查。
 #include "actuator/power_outputs.hpp"
@@ -14,6 +14,7 @@
 #include "driver/bmi088/bmi088.hpp"
 #include "driver/buzzer/buzzer.hpp"
 #include "hal/init.hpp"
+#include "hal/os/clock.hpp"
 #include "middleware/scheduler/task_runner.hpp"
 #include "params.hpp"
 #include "topics/bringup.hpp"
@@ -84,7 +85,7 @@ void link_step(hal::os::Microseconds now)
     g_link_check_2.step(now);
 }
 
-// 裸机上栈与线程不用，优先级决定同时就绪时先跑谁。顺序与 DM-MC02 的 bringup 一致
+// 优先级与 DM-MC02 的 bringup 一致。默认任务是 24，只调 boot_run。裸机版不用栈，优先级决定同时就绪时先跑谁
 constexpr std::array<scheduler::TaskSpec, 5> TASKS{{
     {"imu", 1024U, 28U, scheduler::on_topic(topics::bringup::imu_event, 1U), {imu_step}},
     {"monitor", 256U, 26U, scheduler::on_topic(topics::bringup::heartbeat), {monitor_step}},
@@ -116,4 +117,7 @@ bool boot_init_rtos(void)
     return g_runner.start();
 }
 
-void boot_run(void) {} // 裸机上不会被调用
+void boot_run(void)
+{
+    g_runner.sample_stack_health(hal::os::now_us());
+}

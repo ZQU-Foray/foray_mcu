@@ -1,18 +1,18 @@
 // hal::os 临界区与 OS 实现的板级钩子（声明在 platform/os/os_port.hpp），Cortex-M33 上用 BASEPRI。
-// 框架线是优先级 5：生成代码把全部外设中断配在 5，SysTick（HAL 时基）是 15，都会被屏蔽；0–4 照常响应。
+// 框架线是优先级 5：生成代码把全部外设中断配在 5，SysTick（HAL 时基与 RTOS 节拍）是 15，都会被屏蔽；0–4 照常响应。
 // 保存原值、析构时写回，所以可以嵌套，任务与中断里都能用。
 #include "hal/os/critical_section.hpp"
 #include "os_port.hpp"
 
 #include "mx_hal_def.h" // CMSIS：__NVIC_PRIO_BITS、__get_BASEPRI、__set_BASEPRI_MAX
+#include "port.hpp"
 
 #include <cstdint>
 
 namespace
 {
 
-constexpr std::uint32_t FRAMEWORK_PRIORITY{5U};
-constexpr std::uint32_t FRAMEWORK_BASEPRI{FRAMEWORK_PRIORITY << (8U - __NVIC_PRIO_BITS)};
+constexpr std::uint32_t FRAMEWORK_BASEPRI{port::FRAMEWORK_PRIORITY << (8U - __NVIC_PRIO_BITS)};
 
 } // namespace
 

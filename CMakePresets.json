@@ -45,7 +45,7 @@
       "name": "arm-m33-base",
       "hidden": true,
       "inherits": "base",
-      "description": "固件：bringup_dm_mc01 profile（框架验证，DM-MC01，裸机）。Arm GNU 工具链同 arm-base",
+      "description": "固件：bringup_dm_mc01 profile（框架验证，DM-MC01）。Arm GNU 工具链同 arm-base",
       "toolchainFile": "${sourceDir}/cmake/toolchains/arm-gcc-cortex-m33.cmake",
       "cacheVariables": {
         "PROFILE": "bringup_dm_mc01"

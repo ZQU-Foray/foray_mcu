@@ -164,7 +164,8 @@ REQUIRED = {
         "port",
         "board",
         "vendor",
-        "os_impl",  # "os"（RTOS 头）不是必需的：只支持裸机的板没有
+        "os",
+        "os_impl",
         "app",
         "lib",
         "driver",

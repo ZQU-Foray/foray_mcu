@@ -1,10 +1,16 @@
 #ifndef PLATFORM_ST_COMMON_PORT_HAL2_PORT_HPP
 #define PLATFORM_ST_COMMON_PORT_HAL2_PORT_HPP
 
-// HAL2 共用实现内部的初始化函数，只给同目录的 .cpp 用。hal::init() 依次调用一次，在 mx_system_init() 之后。
+// HAL2 共用实现内部的常量与初始化函数，只给同目录与各板 port 的 .cpp 用。
+// 初始化函数由 hal::init() 依次调用一次，在 mx_system_init() 之后。
+
+#include <cstdint>
 
 namespace port
 {
+
+/** 框架线：临界区屏蔽这个抢占优先级与数值更大的中断。生成代码把外设中断都配在 5。 */
+inline constexpr std::uint32_t FRAMEWORK_PRIORITY{5U};
 
 /** 启动时基：核对计数频率与周期，调试暂停时冻结。之前 now_us() 一直读到 0。 */
 [[nodiscard]] bool start_clock() noexcept;

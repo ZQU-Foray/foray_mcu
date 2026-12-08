@@ -38,7 +38,7 @@ inline constexpr std::uint32_t PWM_MIN_FREQUENCY_HZ{16U};
 inline constexpr std::uint32_t PWM_MAX_FREQUENCY_HZ{500000U};
 
 // ---- SPI：设备 = 总线 + 片选 ----
-// SPI2 上的板载 BMI088（9 Mbps），加速度计与陀螺仪各有片选，共用总线；支持全双工。
+// SPI2 上外接的 BMI088（9 Mbps），加速度计与陀螺仪各有片选，共用总线；支持全双工。
 inline port::spi::Device SPI_IMU_ACCEL{0U};
 inline port::spi::Device SPI_IMU_GYRO{1U};
 inline constexpr std::uint8_t SPI_COUNT{2U};

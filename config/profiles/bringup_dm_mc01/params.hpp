@@ -13,7 +13,7 @@
 namespace params
 {
 
-// 裸机上任务按顺序轮询，心跳的延迟包含同一轮里其他任务的耗时，所以比 DM-MC02（100 µs）宽
+// 比 DM-MC02（100 µs）宽：姿态解算的 double 走软件库，排在前面的 IMU 任务可能占住较久，裸机上还要等同一轮的其他任务
 inline constexpr bringup::Monitor::Config MONITOR = []
 {
     bringup::Monitor::Config p{};
