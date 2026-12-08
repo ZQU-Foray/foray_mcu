@@ -4445,6 +4445,33 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - **在导出的 `main.c` 里加 `boot_*` 调用**：没有 USER CODE 区，重新导出就丢。否决。
 - **直接改生成的链接脚本**：违反生成区冻结。否决。
 
+## Decision-20261208-02（DM-MC01 也跑 FreeRTOS；内核源码放 `platform/os/third_party/freertos`，Accepted）
+
+- **Date**：2026-12-08
+- **Status**：**Accepted**（负责人 2026-12-08："c593 也要跑 rtos"）。细节由 AI 定
+- **Source**：Decision-20261208-01；Decision-20261205-01（OS 契约的 FreeRTOS 与裸机实现）
+- **修订** Decision-20261208-01：
+  - 第 3 点的 `BOARD_OS` 改为 `freertos` 与 `baremetal`。`bringup_dm_mc01` 改跑 FreeRTOS，裸机版改名 `bringup_baremetal_dm_mc01`（`BASE` 写法），与 DM-MC02 一致；
+  - Context 里的"板载 BMI088"有误：这块板的 BMI088 是外接的（负责人 2026-12-08）。没接时没有 IMU 数据属正常，IMU 一项等接上后再验收。
+- **影响范围**：`platform/os/third_party`（新增）、`platform/st/dm_mc01`、`config/`、CI 与文档。`src/`、`app/`、DM-MC02 与它的固件不改。
+
+**Context**：CubeMX2 的 C5 导出工程不带 RTOS。本机的 STM32Cube H7 固件包 1.13.0 里有 FreeRTOS V10.6.2 的 Cortex-M33 无 TrustZone 移植层（`ARM_CM33_NTZ`），内核源码与 DM-MC02 生成区里的相同。
+
+**Decision**：
+
+1. **内核**：FreeRTOS V10.6.2，从上述固件包原样拷到 `platform/os/third_party/freertos`，只取 `tasks.c`、`queue.c`、`list.c`、`timers.c`、头文件、`ARM_CM33_NTZ` 移植层与 LICENSE，不改。生成工程不带内核的板都从这里取；DM-MC02 仍用生成区里的。
+2. **不用 CMSIS-RTOS2，不用内核堆**：`configSUPPORT_DYNAMIC_ALLOCATION` 为 0，任务都静态创建。
+3. **配置** `port/rtos/FreeRTOSConfig.h` 手写。节拍 1 kHz、优先级 56 级、可调用内核的中断上限 5、Signal 用的 2 个通知槽，都与 DM-MC02 相同。
+4. **SysTick 由 HAL 与内核共用**：生成的 `SysTick_Handler` 先推进 HAL 时基，再调 `HAL_CORTEX_SYSTICK_Callback`；port 覆盖这个回调，内核启动后推进内核节拍。移植层自己的 `SysTick_Handler` 用编译宏改名，不参加链接。
+5. **入口**：`main()` 在 `boot_init_rtos()` 返回后建默认任务（优先级 24，每 1 ms 调一次 `boot_run()`），再启动内核。裸机版不返回，内核照样编译但不运行，与 DM-MC02 相同。
+
+**验收**：两个 profile 的 Debug、Release 零告警，检查通过；DM-MC02 的 `.bin` 不变；上板后各任务按周期运行，任务栈余量有记录。
+
+**Alternatives / Rejected**：
+
+- **直接引用 DM-MC02 生成区里的内核**：一块板依赖另一块板的生成区，而且那里没有 M33 移植层。否决。
+- **HAL 时基改用另一个定时器，SysTick 给内核**：要多占一个定时器并重新导出，两者节拍都是 1 ms，共用就够。否决。
+
 ## 待登记
 
 - 分支保护的具体设置（组织规范 §6.1、§10，负责人在 GitHub 上操作后补记）。
