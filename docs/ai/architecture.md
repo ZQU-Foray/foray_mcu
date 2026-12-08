@@ -493,7 +493,7 @@ EXECUTABLE  firmware_<profile>
 | 11 | 上位机链路协议 RoboLink 的组帧、链路 CRC 与消息编解码只在 `src/middleware/robolink` 一处，由独立生成的标准帧逐字节核对；其他代码不得自己组帧（Decision-20261103-01，取代"只用 vendor 的 `lower_link.hpp`"） | 文本扫描（`utils/crc/crc32.hpp` 只能由 `src/middleware/robolink`、`src/middleware/param` 与测试 include；`param` 用同一个 CRC-32 校验参数快照，不组帧，Decision-20261205-02）+ 宿主测试对照标准帧 | 已执行（阶段 A，2026-11-03；G4 放行 `param`） |
 | 12 | `app`、`src`、`platform`、`config` 的一级目录有白名单（§5.4），新增先登记 | 文本扫描 | 已执行 |
 | 13 | 不用 `std::atomic` 的读改写（`fetch_*`、`exchange`、`compare_exchange_*`）；并发只用 `utils` 原语与 topic | 文本扫描 + Cortex-M0+ 库调用检查（整个框架） | 已执行（F1；X-08、X-17 在 F2、F3 关闭，没有放行） |
-| 14 | 框架与能力开启 `-Wdouble-promotion`，豁免清单见 X-06 | 编译选项（`framework_library`、`utils_library`、`app_library`） | 已执行（F3，Decision-20261101-02） |
+| 14 | 框架与能力开启 `-Wdouble-promotion`，没有豁免 | 编译选项（`framework_library`、`utils_library`、`app_library`） | 已执行（F3，Decision-20261101-02） |
 | 15 | 框架（`src/`、`platform/`、`cmake/`）不得引用产品的路径或 target | 文本扫描 + 框架独立构建 | 已执行 |
 | 16 | C 链接只允许 §9.3 列出的几处；覆盖 HAL 弱符号的 `.cpp` 必须 include 对应 HAL 头 | `nm` 检查 `HAL_*Callback`：port 定义的回调都是强符号，没有被 C++ 改名的回调；文本扫描：`extern "C"` 只出现在 §9.3 的位置 | 已执行（回调自 F2 第 1 步，C 链接位置自 F2 第 5 步） |
 | 17 | topic 只在 `app/topics` 定义；每个 topic 一个发布者（一个固件之内，跨节点的见 `NODE_PUBLISHERS`）；消息可平凡拷贝，只用标准标量与定长数组 | `static_assert` + 初始化检查 + 文本扫描（定义位置、发布句柄只在一处取得、清单头的 include） | 已执行（F1） |
@@ -534,13 +534,12 @@ EXECUTABLE  firmware_<profile>
 
 ## 7. 例外登记
 
-本表是全部生效中例外的唯一清单。新增例外先在 decision.md 登记；到期项完成后标为已关闭。已关闭的 X-01（按 Q8 方案①归入板级实现，Decision-20261103-04）、X-03（链接脚本 overlay 落地，Decision-20261106-02）、X-04、X-10（F2 第 4 步，Decision-20261031-13）、X-09（Decision-20261031-11）、X-07、X-08、X-14（F2 第 5 步，Decision-20261101-01）、X-17（F3，Decision-20261101-02）、X-11、X-12、X-13、X-15 见 decision.md。
+本表是全部生效中例外的唯一清单。新增例外先在 decision.md 登记；到期项完成后标为已关闭。已关闭的 X-01（按 Q8 方案①归入板级实现，Decision-20261103-04）、X-03（链接脚本 overlay 落地，Decision-20261106-02）、X-04、X-10（F2 第 4 步，Decision-20261031-13）、X-09（Decision-20261031-11）、X-07、X-08、X-14（F2 第 5 步，Decision-20261101-01）、X-17（F3，Decision-20261101-02）、X-06（姿态解算改成单精度，Decision-20261208-04）、X-11、X-12、X-13、X-15 见 decision.md。
 
 | 编号 | 例外 | 涉及规则 | 处置与到期 |
 |---|---|---|---|
 | X-02 | **USB 发送的链接接缝**：`-Wl,--wrap=HAL_PCD_EP_Transmit`。OTG HS 内部 DMA 访问不到 DTCM，也要求 4 字节对齐；CDC 收发缓冲区与 USB 栈静态内存已在 `.usb_dma_buffer`（AXI SRAM），但控制端点会从 USB 设备句柄（`hUsbDeviceHS`，在 DTCM）发数据，所以发送前按需拷进弹跳缓冲区 | 16 | 长期；USB 设备句柄等也放进 DMA 可达内存（`.axi_bss` 已随 X-03 落地，可用）、确认所有发送都 4 字节对齐后删除（Decision-20261103-04、Decision-20261106-02） |
 | X-05 | **电机型号常量**：`dji/dji_models.hpp`（电调档案、原生减速比）、`dm/dm_models.hpp`（量程、峰值扭矩、通讯超时）是型号固有参数，留在驱动层；选型与机构参数在 profile（Decision-20261102-03） | §2.3 | 长期 |
-| X-06 | **`-Wdouble-promotion` 豁免**：`src/lib/estimate/vqf.cpp`（按文件关掉，有意用 double）；"目标没有双精度 FPU 就报错"的检查推迟到阶段 B（Decision-20261101-02） | 14 | 长期；F407 等 M4F 板链接姿态解算时由板级 CMake 声明 FPU 能力、组合根检查 |
 | X-16 | **RTOS 头的可见范围**：`os_freertos_<board>` 只能整目录暴露 CubeMX 的 `Core/Inc` | 10 | 长期（CubeMX 生成布局决定） |
 
 **框架阶段（F2、F3）的已知问题**都已处理：`lib/estimate/imu_body_mapping` 不再依赖 BMI088 驱动（Decision-20261101-02）；SPI 异步按 §3.1 的能力分级使用，BMI088 编译期要求、WS2812 运行期回退（Decision-20261101-01）。
@@ -568,7 +567,7 @@ EXECUTABLE  firmware_<profile>
 - **不假设 DWT、PRIMASK 或 CMSIS**：时间、临界区、信号只经 `src/hal/os`，实现留在 port。
 - **不假设有 RTOS**：线程与调度只经 `hal/os` 与任务运行器；没有 RTOS 的板（如 MSPM0）在 profile 里选 `OS baremetal`，运行器在主循环里轮询，port 只需提供时基、临界区与两个板级钩子。
 - **不用原子读改写**：规则 13。`utils` 的并发原语与 topic 只用读写与内存屏障。
-- **double 只在豁免文件里用**：规则 14。M4F 上 double 运算会编译成软件库调用。
+- **框架与能力不用 double**：规则 14。没有双精度 FPU 的核（M4F、M33）上 double 运算会编译成软件库调用；姿态解算也是单精度，各芯片同一份（Decision-20261208-04）。低通靠补偿求和保证精度，不能用 `-ffast-math`。
 - **GNU 专属选项只出现在工具链或平台 CMake 中**：代码要能同时通过 GCC 与 Clang（AM26x 可能用 TI Arm Clang，Q13）。
 - **全局对象**：topic 等全局对象要求常量初始化；MSPM0 裸机的启动文件须调用全局构造（`__libc_init_array`）。
 
@@ -626,6 +625,7 @@ EXECUTABLE  firmware_<profile>
 
 ## 附录 修订记录
 
+- v2.23（2026-12-08）：姿态解算改成单精度，§5.2 规则 14 去掉豁免，§7 关闭 X-06，§8.2 同步（Decision-20261208-04）。
 - v2.20（2026-12-06）：G4 落地，§3.1 的 `hal::nvs` 改为不等待（`BUSY`、`busy()`），DM-MC02 的数据搬到外部 Flash；新增 §3.10 可调参数、录制缓冲与脚手架；§2 的 middleware 加 `param`、`record`，"传输类服务另可依赖 hal"扩为"传输与存储类服务"；§4 依赖图、§5.2 规则 11（放行 `param` 用 CRC-32）、§5.3 加 `test-python`、§6 删内部 Flash 扇区的断言（Decision-20261205-02）。
 - v2.19（2026-12-05）：G3 落地，§3.2 加入线程、互斥、队列、定时器，实现分成板级 port 与 `platform/os` 两部分；§3.5 任务运行器移入 `src/middleware/scheduler`，加裸机路径；§3.3 写明 OS 对象的初始化时机；§3.6 profile 加 `OS`、`BASE`；§2、§4 去掉 `app/common`，加 `platform/os`；§5.2 收紧规则 10、加规则 20；§5.3、§5.4、§8.2 同步（Decision-20261205-01）。
 - v2.18（2026-12-04）：G2b 落地，§3.1 改为抽象接口类 + 平台实现类 + 对象注入，§1.1 原则 5 与 §9.1 写明接口类是"热路径不用虚函数"的例外，§3.5、§3.7 改为对象注入与替身对象，§5.2 规则 1 扩到 `peripherals.hpp`、规则 3 改措辞、规则 19 改写，§5.3 加 `interfaces` 检查（Decision-20261204-04）。

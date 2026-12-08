@@ -42,7 +42,7 @@
 - 框架（`src/`、`platform/`、`cmake/`）不得引用产品（`app/`、`config/`）的路径或 target；`src/`、`app/`、`config/` 零 RTOS（RTOS 头只在 `platform/` 与生成区，规则 10），需要临界区、时间或等待时只经 `src/hal/os` 契约。
 - 框架代码不直接使用 `std::atomic` 的 `fetch_*` / `exchange` / `compare_exchange_*`（Cortex-M0+ 不支持无锁实现），改用 `src/utils` 并发原语。
 - 能力之间只经 topic 通信：topic 只在 `app/topics` 定义，每个 topic 一个发布者，消息可平凡拷贝（架构 v2 §3.4）；能力零 RTOS，只提供 `init`/`step`，不自己建线程，线程由组合根的任务表决定：任务运行器在 `src/middleware/scheduler`，线程、互斥、队列、定时器契约在 `src/hal/os`、实现在 `platform/os`，只给调度器、platform 与测试用（规则 20，Decision-20261205-01）。
-- 框架代码开启 `-Wdouble-promotion`；只有 IMU 姿态解算中有意使用 double 的文件可豁免，新增豁免需在 [decision.md](decision.md) 登记（Decision-20261025-03）。
+- 框架代码开启 `-Wdouble-promotion`，不用 double，IMU 姿态解算也是单精度（Decision-20261208-04）；新增豁免需在 [decision.md](decision.md) 登记（Decision-20261025-03）。
 - port 与 board 用 OBJECT 库，不用 STATIC（HAL 弱符号回调可能被链接器静默丢弃）。
 - 破坏性接口变更、换 HAL/RTOS 版本、生成区变更，必须先在 [decision.md](decision.md) 登记，再改代码。
 

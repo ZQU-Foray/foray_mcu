@@ -40,8 +40,8 @@ Libraries/
 
 | 组件                                                       | 位置                                          | 适用场合                                                                                                                                                                                |
 | ---------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `alg_math::Matrix3`                                        | `Algorithm/alg_math/Matrix3.h`                | 3×3 **双精度**矩阵（扁平存储、直接索引）。面向每个样本都要跑的热路径；通用可读性优先的场合仍用 `Matrix<Rows, Columns>`（float + `At()`）                                                |
-| `alg_filter::ButterworthLowPass<Channels>`                 | `Algorithm/alg_filter/ButterworthLowPass.hpp` | 二阶 Butterworth 低通：时间常数参数化、**double 状态**、多通道、带"先按 τ 秒平均再取稳态初值"的初始化语义，并提供 `InternalState` 读写（检查点/离线逐段续算，恢复时校验快照与配置同源） |
+| `alg_math::Matrix3`                                        | `Algorithm/alg_math/Matrix3.h`                | 3×3 单精度矩阵（扁平存储、直接索引）。面向每个样本都要跑的热路径；通用可读性优先的场合仍用 `Matrix<Rows, Columns>`（float + `At()`）                                                |
+| `alg_filter::ButterworthLowPass<Channels>`                 | `Algorithm/alg_filter/ButterworthLowPass.hpp` | 二阶 Butterworth 低通：时间常数参数化、单精度的状态变量形式、多通道、带"先按 τ 秒平均再取稳态初值"的初始化语义，并提供 `InternalState` 读写（检查点/离线逐段续算，恢复时校验快照与配置同源） |
 | `alg_math::Square` / `Limit` / `LimitInPlace` / `RadToDeg` | `Algorithm/alg_math/BasicMath.h`              | 标量工具                                                                                                                                                                                |
 
 约定与现状：
@@ -49,8 +49,8 @@ Libraries/
 - `alg_filter::ButterworthFilter`（`Filter.h`）是按**截止频率**参数化、`float` 状态、标量、
   从零初值的旧版本，当前**无任何消费者**；它与 `ButterworthLowPass` 描述同一个双线性变换
   （参数换算 `f_c = √2 / (2π·τ)`）。新增代码一律用 `ButterworthLowPass`，旧类待统一清理。
-- 低通**状态与系数必须保持 double**：float 状态在长时运行下会出现数值问题；
-  `ButterworthLowPass` 已把这条约束固化在组件内部，调用方不再各自踩坑。
+- 长时间常数的低通**不能用 float 的直接型**（差分方程）：系数一取整就错。`ButterworthLowPass`
+  用状态变量形式加补偿求和，单精度就够；不能用 `-ffast-math` 编译。
 - `Vqf`（`Algorithm/alg_estimate/Vqf.*`）只保留算法本体（更新步、静止判定、零偏估计），
   其低通与 3×3 矩阵运算全部复用上述公共组件，不在算法内私建数学实现。
   对外接口已覆盖上游 6 维通路的全部实用入口，含调试/回放需要的三项：
