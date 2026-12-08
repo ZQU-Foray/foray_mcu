@@ -1,6 +1,6 @@
 # DM-MC01 V2（STM32C593RET6）
 
-Cortex-M33 144 MHz，单精度 FPU，512 KB Flash、256 KB RAM，没有 D-cache。profile：`bringup_dm_mc01`（FreeRTOS）与 `bringup_baremetal_dm_mc01`（裸机），见 Decision-20261208-01、-02。
+Cortex-M33 144 MHz（PSI，由板上 8 MHz 晶振锁定，CAN 也用它），单精度 FPU，512 KB Flash、256 KB RAM，没有 D-cache。profile：`bringup_dm_mc01`（FreeRTOS）与 `bringup_baremetal_dm_mc01`（裸机），见 Decision-20261208-01、-02。
 
 BMI088 是外接的，没接时 IMU 检查没有数据，其余功能不受影响。
 

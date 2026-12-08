@@ -74,8 +74,8 @@ def judge(
     longest = [second[f"runner[{i}].max_run_us"] for i in range(len(TASKS))]
     checks = [
         (second["cfsr"] == 0 and second["hfsr"] == 0, "没有 fault"),
-        # 系统时钟是内部 RC，比主机快慢 1% 以内正常
-        (abs(ratio - 1.0) < 0.02, f"时基与主机时钟之比 {ratio:.4f}"),
+        # 系统时钟由外部晶振锁定；余量留给两次读数的先后误差（间隔 2 s 时几毫秒）
+        (abs(ratio - 1.0) < 0.003, f"时基与主机时钟之比 {ratio:.5f}"),
         (
             900 <= heartbeat <= 1100,
             f"heartbeat 任务每秒 {heartbeat:.0f} 轮（应约 1000）",
