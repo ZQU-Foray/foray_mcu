@@ -90,7 +90,12 @@
     - 验收：`src/`、`app/` 零改动；DM-MC02 四个固件逐字节不变；DM-MC01 固件零告警、检查通过；上板各项正常（清单见决策）。
     - [x] 代码与离板验收（2026-12-08）：`src/`、`app/` 零改动；DM-MC02 四个 profile 的 Debug、Release 共 8 份 `.bin` 与改动前逐字节相同；DM-MC01 固件 Debug、Release 零告警（Release：Flash 77.6 KB、RAM 32.6 KB）；宿主测试 179 项、框架独立构建、依赖规则、格式、命名检查通过
     - [x] FreeRTOS 版（离板验收 2026-12-08，检查项同上，Release：Flash 83.8 KB、RAM 38.1 KB）：`bringup_dm_mc01` 改跑 FreeRTOS，裸机版改名 `bringup_baremetal_dm_mc01`（Decision-20261208-02）
-    - [ ] 上板（DAPLink 已能读芯片；BMI088 是外接的，接上后再验 IMU）
+    - [x] 上板第一轮（2026-12-08，`bringup_dm_mc01` Debug，FreeRTOS，DAPLink + pyOCD 烧录，只接调试器）：
+      - Flash 读回逐字节一致，断电重上电能自己启动，没有 fault；
+      - 心跳 1 kHz，读到上电后约 144 s 时 14.4 万次无丢失，最大唤醒延迟 17 µs；各任务没有错过周期，剩余栈最少 114 字；
+      - 两路 CAN、SBUS、两路 RS485 已启动；两路 RS485 各单独发送约 400 帧，没有失败（没接对端）；
+      - 板上时基比主机快 0.58%：系统时钟是内部 RC（HSI，达妙例程相同）。CAN 的时钟由 8 MHz 晶振锁定，不受影响。
+    - [ ] 上板第二轮，要接外设：BMI088（含姿态解算耗时）、CAN 收帧、SBUS 收帧（确认有没有硬件反相）、两个 RS485 口对接、蜂鸣器；裸机版跑一遍，记录主循环单轮最长耗时
   - [ ] **G5b DM-MC02 改成同样的结构**：HAL1 的共用实现 + 映射表。
     - 验收：DM-MC02 四个固件行为不变，两块板台架回归。
   - [ ] **G5c `board.hpp` 与映射表从 `.ioc`、`.ioc2` 生成**。
