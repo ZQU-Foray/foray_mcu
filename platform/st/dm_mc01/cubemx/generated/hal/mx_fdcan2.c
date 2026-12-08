@@ -47,17 +47,17 @@ hal_fdcan_handle_t *mx_fdcan2_init(void)
   /* FDCAN configuration */
 
   /* FDCAN clock Divider                      = 1 */
-  /* FDCAN clock frequency after prescaler    = 160.000 MHz */
+  /* FDCAN clock frequency after prescaler    = 144.000 MHz */
 
   /* Nominal bitrate                          = 1000.000 kbps */
-  /* Nominal time quanta                      = 6.25 ns */
+  /* Nominal time quanta                      = 6.94 ns */
   /* Nominal sample point                     = 75.00 % */
 
   hal_fdcan_nominal_bit_timing_t fdcan_nominal_bit_timing;
   fdcan_nominal_bit_timing.nominal_prescaler  = 1;
-  fdcan_nominal_bit_timing.nominal_time_seg1  = 119;
-  fdcan_nominal_bit_timing.nominal_time_seg2  = 40;
-  fdcan_nominal_bit_timing.nominal_jump_width = 40;
+  fdcan_nominal_bit_timing.nominal_time_seg1  = 107;
+  fdcan_nominal_bit_timing.nominal_time_seg2  = 36;
+  fdcan_nominal_bit_timing.nominal_jump_width = 36;
 
   /* Data bit timing parameters are not used in Classic CAN or non-BRS modes */
   /* hal_fdcan_data_bit_timing_t fdcan_data_bit_timing;                      */

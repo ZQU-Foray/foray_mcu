@@ -93,13 +93,13 @@
       "id": "I2C2_Clock_Source",
       "value": "PSIK_inputid",
       "isLocked": false,
-      "outFrequency": 160000000
+      "outFrequency": 144000000
     },
     {
       "id": "I2C2_Input_Clock",
-      "value": 160000000,
+      "value": 144000000,
       "isLocked": false,
-      "outFrequency": 160000000
+      "outFrequency": 144000000
     },
     {
       "id": "I3C1_Clock_Source",
@@ -177,13 +177,13 @@
       "id": "ETH1_Clock_Source",
       "value": "PSI_inputid",
       "isLocked": false,
-      "outFrequency": 160000000
+      "outFrequency": 144000000
     },
     {
       "id": "ETH1_Input_Clock",
-      "value": 160000000,
+      "value": 144000000,
       "isLocked": false,
-      "outFrequency": 160000000
+      "outFrequency": 144000000
     },
     {
       "id": "ETH1_RMII_REF",
@@ -195,13 +195,13 @@
       "id": "ETH1_REF_Clock_Source",
       "value": "ETH1_CLK_Div_inputid",
       "isLocked": false,
-      "outFrequency": 160000000
+      "outFrequency": 144000000
     },
     {
       "id": "ETH1_REF_Input_Clock",
-      "value": 160000000,
+      "value": 144000000,
       "isLocked": false,
-      "outFrequency": 160000000
+      "outFrequency": 144000000
     },
     {
       "id": "ETH1_PTP_Clock_Source",
@@ -241,7 +241,7 @@
     },
     {
       "id": "System_Clock_Source",
-      "value": "HSI_inputid",
+      "value": "PSI_inputid",
       "isLocked": false,
       "outFrequency": 144000000
     },
@@ -387,19 +387,19 @@
       "id": "ADC_DAC_Clock_Source",
       "value": "PSI_inputid",
       "isLocked": false,
-      "outFrequency": 160000000
+      "outFrequency": 144000000
     },
     {
       "id": "ADC_Input_Clock",
-      "value": 20000000,
+      "value": 18000000,
       "isLocked": false,
-      "outFrequency": 20000000
+      "outFrequency": 18000000
     },
     {
       "id": "DAC1_Input_Clock",
-      "value": 20000000,
+      "value": 18000000,
       "isLocked": false,
-      "outFrequency": 20000000
+      "outFrequency": 18000000
     },
     {
       "id": "I2C1_Clock_Source",
@@ -511,21 +511,21 @@
     },
     {
       "id": "PSI",
-      "value": "160000000",
+      "value": "144000000",
       "isLocked": false,
-      "outFrequency": 160000000
+      "outFrequency": 144000000
     },
     {
       "id": "PSI_DIV_3",
       "value": 3,
       "isLocked": false,
-      "outFrequency": 53333333.333333336
+      "outFrequency": 48000000
     },
     {
       "id": "PSIK",
       "value": 1,
       "isLocked": false,
-      "outFrequency": 160000000
+      "outFrequency": 144000000
     },
     {
       "id": "Cortex_Clock_Mux",
@@ -537,19 +537,19 @@
       "id": "FDCAN_Clock_Source",
       "value": "PSI_inputid",
       "isLocked": false,
-      "outFrequency": 160000000
+      "outFrequency": 144000000
     },
     {
       "id": "FDCAN1_Input_Clock",
-      "value": "160000000",
+      "value": "144000000",
       "isLocked": false,
-      "outFrequency": 160000000
+      "outFrequency": 144000000
     },
     {
       "id": "FDCAN2_Input_Clock",
-      "value": "160000000",
+      "value": "144000000",
       "isLocked": false,
-      "outFrequency": 160000000
+      "outFrequency": 144000000
     },
     {
       "id": "AUDIO_Source",
@@ -561,7 +561,7 @@
       "id": "ADCDACPRE_DIV",
       "value": "8",
       "isLocked": false,
-      "outFrequency": 20000000
+      "outFrequency": 18000000
     },
     {
       "id": "USB_RNG_Clock_Source",
@@ -573,7 +573,7 @@
       "id": "ETH1_CLK_Div",
       "value": 1,
       "isLocked": false,
-      "outFrequency": 160000000
+      "outFrequency": 144000000
     }
   ]
 }"""
@@ -7705,7 +7705,7 @@ solution:
                     "inj_sequencer": []
                   }
                 },
-                "kernel_clock_frequency": "20 MHz",
+                "kernel_clock_frequency": "18 MHz",
                 "kernel_clock_source": "PSI"
               },
               "additional": {
@@ -7958,7 +7958,7 @@ solution:
                     "inj_sequencer": []
                   }
                 },
-                "kernel_clock_frequency": "20 MHz",
+                "kernel_clock_frequency": "18 MHz",
                 "kernel_clock_source": "PSI"
               },
               "additional": {
@@ -9149,7 +9149,7 @@ solution:
                   "bit_timing_mode": "bitrate",
                   "bit_timing": {
                     "nominal_bit_timing": {
-                      "nominal_jump_width": 40,
+                      "nominal_jump_width": 36,
                       "bitrate_tolerance_per_mille": 5,
                       "desired_bitrate_kbps": 1000,
                       "desired_sample_point_per_mille": 750,
@@ -9157,9 +9157,9 @@ solution:
                       "nominal_bitrate": "1000.000 kbps",
                       "nominal_prescaler": 1,
                       "nominal_sample_point": "75.00 %",
-                      "nominal_time_quantum": "6.25 ns",
-                      "nominal_time_seg1": 119,
-                      "nominal_time_seg2": 40
+                      "nominal_time_quantum": "6.94 ns",
+                      "nominal_time_seg1": 107,
+                      "nominal_time_seg2": 36
                     },
                     "data_bit_timing": {
                       "data_jump_width": 1,
@@ -9168,16 +9168,16 @@ solution:
                       "data_bitrate": "1000.000 kbps",
                       "data_prescaler": 4,
                       "data_sample_point": "75.00 %",
-                      "data_time_quantum": "25.00 ns",
-                      "data_time_seg1": 29,
-                      "data_time_seg2": 10,
+                      "data_time_quantum": "27.78 ns",
+                      "data_time_seg1": 26,
+                      "data_time_seg2": 9,
                       "desired_bitrate_kbps": 1000,
                       "desired_sample_point_per_mille": 750
                     }
                   },
-                  "fdcan_clk": "160.000 MHz"
+                  "fdcan_clk": "144.000 MHz"
                 },
-                "fdcan_kernel_clock": "160 MHz"
+                "fdcan_kernel_clock": "144 MHz"
               },
               "additional": {
                 "enable_tx_delay_compensation": false,
@@ -9380,7 +9380,7 @@ solution:
                   "bit_timing_mode": "bitrate",
                   "bit_timing": {
                     "nominal_bit_timing": {
-                      "nominal_jump_width": 40,
+                      "nominal_jump_width": 36,
                       "bitrate_tolerance_per_mille": 5,
                       "desired_bitrate_kbps": 1000,
                       "desired_sample_point_per_mille": 750,
@@ -9388,9 +9388,9 @@ solution:
                       "nominal_bitrate": "1000.000 kbps",
                       "nominal_prescaler": 1,
                       "nominal_sample_point": "75.00 %",
-                      "nominal_time_quantum": "6.25 ns",
-                      "nominal_time_seg1": 119,
-                      "nominal_time_seg2": 40
+                      "nominal_time_quantum": "6.94 ns",
+                      "nominal_time_seg1": 107,
+                      "nominal_time_seg2": 36
                     },
                     "data_bit_timing": {
                       "data_jump_width": 1,
@@ -9399,16 +9399,16 @@ solution:
                       "data_bitrate": "1000.000 kbps",
                       "data_prescaler": 4,
                       "data_sample_point": "75.00 %",
-                      "data_time_quantum": "25.00 ns",
-                      "data_time_seg1": 29,
-                      "data_time_seg2": 10,
+                      "data_time_quantum": "27.78 ns",
+                      "data_time_seg1": 26,
+                      "data_time_seg2": 9,
                       "desired_bitrate_kbps": 1000,
                       "desired_sample_point_per_mille": 750
                     }
                   },
-                  "fdcan_clk": "160.000 MHz"
+                  "fdcan_clk": "144.000 MHz"
                 },
-                "fdcan_kernel_clock": "160 MHz"
+                "fdcan_kernel_clock": "144 MHz"
               },
               "additional": {
                 "enable_tx_delay_compensation": false,
@@ -11533,6 +11533,6 @@ project:
 }"""
 
 ["Project Description"]
-workingAreaId = "79d43d46-168d-4ea2-ae01-9f379a3b2d8d"
+workingAreaId = "88a3601e-0669-4296-9b62-899497496c85"
 version = "1"
 mx2Version = "1.2.0"

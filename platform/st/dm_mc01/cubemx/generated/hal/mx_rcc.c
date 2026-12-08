@@ -32,7 +32,7 @@
 /**
   * Configure the system core clock only and activate it using the HAL RCC unitary APIs (footprint optimization)
   *         The system Clock is configured as follow :
-  *            System Clock source            = HSIS
+  *            System Clock source            = PSIS
   *            SYSCLK(Hz)                     = 144000000
   *            HCLK(Hz)                       = 144000000
   *            AHB Prescaler                  = 1
@@ -43,7 +43,21 @@
   */
 system_status_t mx_rcc_init(void)
 {
-  if (HAL_RCC_HSIS_Enable() != HAL_OK)
+  if (HAL_RCC_HSE_Enable(HAL_RCC_HSE_ON) != HAL_OK)
+  {
+    return SYSTEM_CLOCK_ERROR;
+  }
+
+    hal_rcc_psi_config_t config_psi;
+  config_psi.psi_source = HAL_RCC_PSI_SRC_HSE;
+  config_psi.psi_ref = HAL_RCC_PSI_REF_8MHZ;
+  config_psi.psi_out = HAL_RCC_PSI_OUT_144MHZ;
+  if (HAL_RCC_PSI_SetConfig(&config_psi) != HAL_OK)
+  {
+    return SYSTEM_CLOCK_ERROR;
+  }
+
+  if (HAL_RCC_PSIS_Enable() != HAL_OK)
   {
     return SYSTEM_CLOCK_ERROR;
   }
@@ -62,7 +76,7 @@ system_status_t mx_rcc_init(void)
   /** Frequency will be increased */
   HAL_FLASH_ITF_SetLatency(HAL_FLASH, HAL_FLASH_ITF_LATENCY_4);
 
-  if (HAL_RCC_SetSYSCLKSource(HAL_RCC_SYSCLK_SRC_HSIS) != HAL_OK)
+  if (HAL_RCC_SetSYSCLKSource(HAL_RCC_SYSCLK_SRC_PSIS) != HAL_OK)
   {
     return SYSTEM_CLOCK_ERROR;
   }
@@ -110,32 +124,15 @@ system_status_t mx_rcc_peripherals_clock_config(void)
     return SYSTEM_CLOCK_ERROR;
   }
 
-  /* Peripherals using PSIS (160 MHz):
+  /* Peripherals using PSIS (144 MHz):
     ADC1
     ADC2
     FDCAN1
     FDCAN2
   */
-  if (HAL_RCC_HSE_Enable(HAL_RCC_HSE_ON) != HAL_OK)
-  {
-    return SYSTEM_CLOCK_ERROR;
-  }
+  /* PSIS already enabled inside mx_rcc_init() */
 
-    hal_rcc_psi_config_t config_psi;
-  config_psi.psi_source = HAL_RCC_PSI_SRC_HSE;
-  config_psi.psi_ref = HAL_RCC_PSI_REF_8MHZ;
-  config_psi.psi_out = HAL_RCC_PSI_OUT_160MHZ;
-  if (HAL_RCC_PSI_SetConfig(&config_psi) != HAL_OK)
-  {
-    return SYSTEM_CLOCK_ERROR;
-  }
-
-  if (HAL_RCC_PSIS_Enable() != HAL_OK)
-  {
-    return SYSTEM_CLOCK_ERROR;
-  }
-
-  /* Peripherals using ADC_DAC_DIV (20 MHz):
+  /* Peripherals using ADC_DAC_DIV (18 MHz):
     ADC1
     ADC2
   */
