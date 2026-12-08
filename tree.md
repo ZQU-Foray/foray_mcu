@@ -67,7 +67,7 @@ foray_mcu/
 ├── test/data/heater/         加热冷启动曲线：原固件（L6 的验收下限）、2026-11-01 旧 PI 与模型预测的对照
 ├── test/data/referee/        裁判系统标准帧 golden_v1_0_0.txt（39 条，由 tool/referee/make_golden.py 生成）
 ├── test/data/board_link/     板间链路标准帧 golden_v1.txt（31 条，由 tool/board_link/make_golden.py 生成）
-├── tool/debug/               SWD 只读轮询、bringup 上板探测（bringup_probe.py）、板间 RS485 双板探测（L1 自检 link_check_probe.py、L3 两个节点 board_link_probe.py）、云台调参探测（gimbal_probe.py）、IMU 采集与加热日志解码（Python）
+├── tool/debug/               SWD 只读轮询、bringup 上板探测（bringup_probe.py）、板间 RS485 双板探测（L1 自检 link_check_probe.py、L3 两个节点 board_link_probe.py）、云台调参探测（gimbal_probe.py）、DM-MC01 的 bringup 探测（dm_mc01_probe.py）、IMU 采集与加热日志解码（Python）
 ├── tool/control/             控制律的设计与辨识工具（lqr_design.py、identify_axis.py、models.py；Decision-20261106-01）
 ├── tool/robolink/            上位机链路的 PC 端探测与标准帧生成（link_probe.py、make_golden.py）
 ├── tool/referee/             裁判系统标准帧生成与串口回放（make_golden.py、replay.py；Decision-20261126-01）
