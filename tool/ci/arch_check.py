@@ -55,7 +55,7 @@ LAYERS = [
     ("firmware", r"firmware_\w+"),
     ("assembly", r"assembly_\w+"),
     ("profile", r"profile_\w+"),
-    # boot 单独成层：只有生成区与组合根可以依赖它（规则 7）
+    # boot 单独成层：只有生成区、组合根与写了 main() 的 port 可以依赖它（规则 7）
     ("boot", r"boot"),
     ("contract", r"hal|hal_os"),
     ("utils", r"utils_\w+"),
@@ -133,8 +133,8 @@ ALLOWED = {
     # 板级只看 RTOS 头，实现在 os_impl：它依赖契约与这块板的 RTOS 头
     "os": set(),
     "os_impl": {"contract", "os"},
-    # port 用本板的 board.hpp 核对外设表
-    "port": {"vendor", "contract", "utils", "board"},
+    # port 用本板的 board.hpp 核对外设表；生成工程没有 USER CODE 区的板（DM-MC01）由 port 的 main() 调 boot_*
+    "port": {"vendor", "contract", "utils", "board", "boot"},
     "board": {"contract"},
     # 生成区只调 boot_*（USER CODE 区）；USB 生成桩（Q8 方案①）见 TRANSITIONAL_TARGETS
     "vendor": {"boot"},
@@ -164,8 +164,7 @@ REQUIRED = {
         "port",
         "board",
         "vendor",
-        "os",
-        "os_impl",
+        "os_impl",  # "os"（RTOS 头）不是必需的：只支持裸机的板没有
         "app",
         "lib",
         "driver",
@@ -378,7 +377,7 @@ WHITELIST = {
     "platform": {"st", "mock", "host_sim", "os"},
 }
 # 每个厂商目录下的板标识，common 是同厂商各板共用的代码（规则 12）
-BOARD_WHITELIST = {"st": {"common", "dm_mc02"}}
+BOARD_WHITELIST = {"st": {"common", "dm_mc01", "dm_mc02"}}
 # ST HAL 的名字都是 HAL_ 后跟字母（HAL_GPIO_WritePin、HAL_OK）。文件自己的头文件保护宏
 # （如 HAL_OS_CLOCK_HPP）扫描前先去掉，见 header_guard()。
 VENDOR_NAMES = re.compile(r"(?i:stm32|cmsis|freertos)|\bHAL_[A-Za-z]")
@@ -477,6 +476,14 @@ VIRTUAL_RUNTIME_SYMBOL = re.compile(r"^(?:_Zd[la]Pv\w*|__cxa_pure_virtual)$")
 GENERATED_EXTERNAL_INCLUDES = {
     "boot/boot.h": "启动入口（规则 7）",
     "UsbCdc.h": "USB 生成桩调用 port 的 UsbCdcPort_*（Q8 方案①）",
+}
+# 生成区里的厂商代码目录，规则 7 不查：H7 工程的 Drivers、Middlewares，C5 工程（CubeMX2）的 CMSIS、器件包与 HAL2
+VENDOR_DIRECTORIES = {
+    "Drivers",
+    "Middlewares",
+    "arch",
+    "stm32c5xx_dfp",
+    "stm32c5xx_drivers",
 }
 # 厂商 HAL 的头：stm32h7xx_hal_conf.h 按模块开关列出全部 HAL 头，没启用的模块不在仓库里
 VENDOR_HEADER = re.compile(r"stm32\w*\.h")
@@ -618,7 +625,7 @@ def handwritten_sources(*roots: str) -> list[Path]:
 
 
 def check_generated_includes() -> list[str]:
-    """规则 7：生成区（Drivers、Middlewares 之外）只 include 生成区自己的头与登记过的接口头。"""
+    """规则 7：生成区（VENDOR_DIRECTORIES 之外）只 include 生成区自己的头与登记过的接口头。"""
     errors = []
     generated = tracked("platform/*/cubemx/*")
 
@@ -630,9 +637,7 @@ def check_generated_includes() -> list[str]:
         files = [path for path in generated if board_of(path) == board]
         headers = {path.name for path in files if path.suffix == ".h"}
         for path in files:
-            if path.suffix not in (".c", ".h") or {"Drivers", "Middlewares"} & set(
-                path.parts
-            ):
+            if path.suffix not in (".c", ".h") or VENDOR_DIRECTORIES & set(path.parts):
                 continue
             code = strip_comments(path, path.read_text("utf-8", errors="replace"))
             for kind, header in INCLUDE.findall(code):
