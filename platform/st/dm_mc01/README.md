@@ -4,6 +4,8 @@ Cortex-M33 144 MHz（PSI，由板上 8 MHz 晶振锁定，CAN 也用它），单
 
 BMI088 是外接的，没接时 IMU 检查没有数据，其余功能不受影响。
 
+CAN 收发器由对外 5 V（PC14，`board::POWER_5V`）供电：`port/main.cpp` 在 `boot_init()` 之前打开它并等 20 ms，运行中关掉 CAN 就不通。
+
 - `board/`：`board.hpp`（外设对象）、`overlay.ld`（16 KB 主栈）。
 - `port/`：`board_map.hpp`（外设映射表）、`main.cpp`（入口）、`rtos/`（FreeRTOS 的配置与接入，内核在 `platform/os/third_party/freertos`）。外设实现在 `platform/st/common/port/hal2`。
 - `cubemx/`：CubeMX2 1.2.0 的导出物与 `mc01_cpp.ioc2`，HAL 驱动包 2.1.0，不手改。
