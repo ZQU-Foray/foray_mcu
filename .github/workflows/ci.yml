@@ -134,13 +134,14 @@ jobs:
           cmake --preset framework
           cmake --preset arm-debug -B build/arm-debug-gimbal -DPROFILE=infantry_gimbal_dm_mc02
           cmake --preset arm-debug -B build/arm-debug-chassis -DPROFILE=infantry_chassis_dm_mc02
+          cmake --preset arm-m33-debug
 
       - name: 命名检查（全量）
         shell: bash
         run: |
           if ! python tool/ci/naming.py --check \
                -p build/arm-debug -p build/arm-release -p build/host-tests -p build/framework \
-               -p build/arm-debug-gimbal -p build/arm-debug-chassis; then
+               -p build/arm-debug-gimbal -p build/arm-debug-chassis -p build/arm-m33-debug; then
             echo "::error::C++ 命名不符合 .clang-tidy。本地生成这些编译数据库后执行 python tool/ci/naming.py --fix（clang-tidy ${CLANG_TIDY_VERSION}），模板与注释里的遗漏需手工补齐。"
             exit 1
           fi
@@ -312,6 +313,14 @@ jobs:
           cmake --preset arm-release -B build/arm-release-baremetal -DPROFILE=bringup_baremetal_dm_mc02
           cmake --build build/arm-release-baremetal
 
+      - name: 构建固件（bringup_dm_mc01，Cortex-M33）
+        shell: bash
+        run: |
+          cmake --preset arm-m33-debug --graphviz=build/arm-m33-debug/graph/targets.dot
+          cmake --build --preset arm-m33-debug
+          cmake --preset arm-m33-release
+          cmake --build --preset arm-m33-release
+
       - name: 依赖图检查（固件）
         shell: bash
         run: |
@@ -319,14 +328,19 @@ jobs:
           python3 tool/ci/arch_check.py graph build/arm-debug-gimbal/graph/targets.dot --mode firmware
           python3 tool/ci/arch_check.py graph build/arm-debug-chassis/graph/targets.dot --mode firmware
           python3 tool/ci/arch_check.py graph build/arm-debug-baremetal/graph/targets.dot --mode firmware
+          python3 tool/ci/arch_check.py graph build/arm-m33-debug/graph/targets.dot --mode firmware
 
       - name: HAL 回调与接口类符号检查（规则 16、19）
         shell: bash
         run: |
           nm="$ARM_GCC_ROOT/bin/arm-none-eabi-nm"
           for dir in build/arm-*; do
+            case "$dir" in
+              build/arm-m33-*) ports=(--port platform/st/common/port/hal2 --port platform/st/dm_mc01/port) ;;
+              *) ports=(--port platform/st/dm_mc02/port) ;;
+            esac
             for elf in "$dir"/firmware_*.elf; do
-              python3 tool/ci/arch_check.py callbacks "$elf" --nm "$nm" --port platform/st/dm_mc02/port
+              python3 tool/ci/arch_check.py callbacks "$elf" --nm "$nm" "${ports[@]}"
               python3 tool/ci/arch_check.py interfaces "$elf" --nm "$nm"
             done
           done
