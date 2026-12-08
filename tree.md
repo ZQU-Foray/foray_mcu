@@ -17,7 +17,7 @@ foray_mcu/
 ├── .clangd                    clangd 设置（P2 从迁移源的 DM_MC02 移来）
 ├── CMakeLists.txt / CMakePresets.json   根工程（P1）：固件唯一开关 -DPROFILE；preset arm-debug、arm-release、host-tests、framework、framework-m0plus（框架独立构建，-DFRAMEWORK_ONLY=ON，F1）
 ├── cmake/
-│   ├── toolchains/           arm-gcc-cortex-m7、arm-gcc-cortex-m4f、arm-gcc-cortex-m0plus、host（-m4f 阶段 B 用；-m0plus 现只用于框架独立构建；host 的 Debug 构建开 libstdc++ 断言）
+│   ├── toolchains/           arm-gcc-cortex-m7、arm-gcc-cortex-m33（DM-MC01）、arm-gcc-cortex-m4f、arm-gcc-cortex-m0plus、host（-m4f 阶段 B 用；-m0plus 现只用于框架独立构建；host 的 Debug 构建开 libstdc++ 断言）
 │   └── targets.cmake         严格告警、OBJECT 库目标文件传递、固件产物、烧录目标
 ├── src/                      框架（include 根：#include "hal/can.hpp"）
 │   ├── CMakeLists.txt        框架的全部 target：hal、hal_os、boot、utils_*、middleware_*、lib_*、driver_*（框架库带 -Wdouble-promotion）
@@ -45,9 +45,11 @@ foray_mcu/
 │   └── bringup/              框架验证用的能力：Heartbeat、Monitor（F2）；ImuCheck、CanCheck、SbusCheck、UsbReport、Indicator（外设检查，Decision-20261101-03）；DmCheck（CAN1 上的达妙电机，Decision-20261102-02）；LinkCheck（板间 RS485 一问一答的自检，Decision-20261202-02 L1）；FlashCheck（外部 Flash 擦写读回，Decision-20261205-02）
 ├── config/
 │   ├── CMakeLists.txt        profile_<名称>、assembly_<名称>：组合根 assembly/<profile>.cpp，链接 CAPABILITIES 与 DRIVERS（组合根直接构造、能力不链接的驱动）；按 profile 的 OS 链接一份 OS 实现；有 BASE 时组合根与 params.hpp 用被继承的 profile 的（G3）
-│   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；infantry_gimbal_dm_mc02.cpp（云台节点：IMU + 链路 + 遥控 + 仲裁 + 云台，Decision-20261105-01）；infantry_chassis_dm_mc02.cpp（底盘节点：CAN1 的 4 台 M3508 + CAN2 的 4 台 GM6020 + 底盘能力与录制 + IMU + 裁判系统 + 电流计 + 板间链路与安全门，Decision-20261126-04、20261128-01、20261128-04、20261203-04、20261204-01）
-│   └── profiles/             bringup_dm_mc02/（profile.cmake、params.hpp，preset 默认）；infantry_gimbal_dm_mc02/（云台节点，-DPROFILE=infantry_gimbal_dm_mc02）；infantry_chassis_dm_mc02/（底盘节点：4 轮 + 4 舵电机组 + 裁判 + 电流计，-DPROFILE=infantry_chassis_dm_mc02）；bringup_baremetal_dm_mc02/（只有 profile.cmake：BASE bringup_dm_mc02、OS baremetal，G3）；profile.hpp.in 生成 profile.hpp
+│   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；bringup_dm_mc01.cpp（DM-MC01 裸机，G5a）；infantry_gimbal_dm_mc02.cpp（云台节点：IMU + 链路 + 遥控 + 仲裁 + 云台，Decision-20261105-01）；infantry_chassis_dm_mc02.cpp（底盘节点：CAN1 的 4 台 M3508 + CAN2 的 4 台 GM6020 + 底盘能力与录制 + IMU + 裁判系统 + 电流计 + 板间链路与安全门，Decision-20261126-04、20261128-01、20261128-04、20261203-04、20261204-01）
+│   └── profiles/             bringup_dm_mc02/（profile.cmake、params.hpp，preset 默认）；bringup_dm_mc01/（DM-MC01 裸机，preset arm-m33-*）；infantry_gimbal_dm_mc02/（云台节点，-DPROFILE=infantry_gimbal_dm_mc02）；infantry_chassis_dm_mc02/（底盘节点：4 轮 + 4 舵电机组 + 裁判 + 电流计，-DPROFILE=infantry_chassis_dm_mc02）；bringup_baremetal_dm_mc02/（只有 profile.cmake：BASE bringup_dm_mc02、OS baremetal，G3）；profile.hpp.in 生成 profile.hpp
 ├── platform/                 厂商 / 板两级（Decision-20261101-04）
+│   ├── st/common/            ST 各板共用，没有 target：board/stm32_peripherals.hpp（实现类的声明）、port/notifier.hpp、port/hal2/（HAL2 的外设实现）
+│   ├── st/dm_mc01/           DM-MC01（STM32C593，只有裸机）：board.cmake + CMakeLists.txt（mx_generated、port、board）+ README.md（重新导出的办法）
 │   ├── st/dm_mc02/           DM-MC02：board.cmake（板标识 dm_mc02、支持的 OS）+ CMakeLists.txt（mx_generated、rtos、usb、port、board、os_freertos；经 add_os_freertos 生成 os_freertos_impl）
 │   │   ├── cubemx/           CubeMX 生成物：Core、Drivers、Middlewares、USB_DEVICE、.ioc、启动文件、链接脚本（冻结）
 │   │   ├── port/             hal 接口与 hal/os 契约的 C++ 实现（每个外设一个 .cpp，实现 peripherals.hpp 声明的类）、port.hpp（外设初始化、中断通知）；external_flash.cpp 是外部 Flash（OCTOSPI2）上的 hal::nvs 实现与诊断量 g_external_flash（G4 起内部 Flash 不存数据，Decision-20261205-02）；os/ 是 hal/os 与芯片相关的部分（TIM2 时基、BASEPRI 临界区、OS 实现的两个板级钩子）；UsbCdc.h 被 USB 生成桩按名字 include（Q8 方案①：生成桩归板级实现）
@@ -70,7 +72,7 @@ foray_mcu/
 ├── tool/robolink/            上位机链路的 PC 端探测与标准帧生成（link_probe.py、make_golden.py）
 ├── tool/referee/             裁判系统标准帧生成与串口回放（make_golden.py、replay.py；Decision-20261126-01）
 ├── tool/board_link/          板间链路标准帧生成（make_golden.py；Decision-20261202-02）
-├── tool/flash/openocd/       OpenOCD 配置（DM-MC02 + CMSIS-DAP）
+├── tool/flash/               README.md（两块板的烧录办法）、openocd/（DM-MC02 + CMSIS-DAP 的配置）
 ├── tool/ci/                  format.py（格式）、naming.py（命名）、symbols.py（符号对照与段大小报告）、arch_check.py（依赖图、文本扫描、M0+ 原子与 HAL 回调检查）
 ├── tool/scaffold/            新增能力的脚手架 new_capability.py 与它的 pytest（Decision-20261205-02）
 └── docs/
@@ -97,7 +99,7 @@ foray_mcu/
 ```
 
 **事实**：
-- CMake 文件按层组织：手写的 `CMakeLists.txt` 共 10 个（根、`src/`、`app/`、`config/`、每块板一个、`platform/os`、`platform/mock`、`platform/host_sim`、`test/host`、`test/host_sim`），一层的全部 target 定义在该层的文件里（Decision-20261026-07）；
+- CMake 文件按层组织：手写的 `CMakeLists.txt` 共 11 个（根、`src/`、`app/`、`config/`、每块板一个、`platform/os`、`platform/mock`、`platform/host_sim`、`test/host`、`test/host_sim`），一层的全部 target 定义在该层的文件里（Decision-20261026-07）；
 - 根工程按目标结构组织 target；P1–P2.5 期间固件 `firmware_baseline` 的符号集合与迁移源一致。旧能力代码与 `baseline` 已在 F2 归档到 tag `archive/pre-rebuild`（Decision-20261031-13），现在的固件是 `firmware_bringup_dm_mc02`；
 - 源码已全部搬出 `legacy/`（P2、P2.5），`legacy/` 只剩迁移源 README 与架构图；迁移期过渡件（`hal_detail`、PortKit、`legacy_build_options`、DWT 时基）已在 F2 第 5 步删除；
 - `src/utils`、`src/hal/os`、`src/middleware/topic` 已在 F1 建立；`platform/st/dm_mc02`（厂商 / 板两级，Decision-20261101-04）、`src/boot/boot.h`、`src/hal/init.hpp`、任务运行器、第一个 topic 与 bringup profile 在 F2 建立；hal 契约 v1、`board.hpp`、C++ port 与全部外设的替身在 F2 第 5 步建立；OS 契约的线程、互斥、队列、定时器，`platform/os` 的两套实现与 `src/middleware/scheduler` 在 G3 建立（`app/common` 删除）。
@@ -109,9 +111,9 @@ foray_mcu/
 ```text
 foray_mcu/
 ├── CMakeLists.txt                构建入口（顶层只做工具链检查、选项与组合）；唯一开关 -DPROFILE
-├── CMakePresets.json             arm-debug、arm-release（profile bringup_dm_mc02）、host-tests、framework、framework-m0plus（阶段 B 起扩成 profile × Debug/Release 矩阵）
+├── CMakePresets.json             arm-debug、arm-release（profile bringup_dm_mc02）、arm-m33-debug、arm-m33-release（bringup_dm_mc01）、host-tests、framework、framework-m0plus（阶段 B 起扩成 profile × Debug/Release 矩阵）
 ├── cmake/
-│   ├── toolchains/               arm-gcc-cortex-m7 / arm-gcc-cortex-m4f / arm-gcc-cortex-m0plus / host；按需 cortex-r5
+│   ├── toolchains/               arm-gcc-cortex-m7 / arm-gcc-cortex-m33 / arm-gcc-cortex-m4f / arm-gcc-cortex-m0plus / host；按需 cortex-r5
 │   └── targets.cmake             严格告警、OBJECT 库目标文件传递、固件产物、烧录目标
 ├── src/                          框架：与产品、板都无关；零 RTOS
 │   ├── hal/                      硬件契约（C++ 抽象接口类，阶段 G2b）：can、spi、uart、gpio、pwm、usb_cdc、nvs
@@ -134,7 +136,8 @@ foray_mcu/
 │   │   │   ├── board/            board.hpp（物理资源对象、能力常量）、peripherals.hpp（实现类）、overlay.ld（OBJECT）
 │   │   │   ├── board.cmake       板标识、CPU、支持的 OS、烧录配置
 │   │   │   └── CMakeLists.txt    本板全部 target
-│   │   ├── <通用 STM32 外设实现>  阶段 G5：同厂商的板共用，每块板只给映射表
+│   │   ├── dm_mc01/              DM-MC01（STM32C593，裸机，G5a）：port/ 只有 board_map.hpp（映射表）与 main.cpp
+│   │   ├── common/               ST 各板共用：board/（实现类的声明）、port/（Notifier、hal2/ 的 HAL2 外设实现；HAL1 的在 G5b）
 │   │   └── <F407 C 板>/          阶段 B
 │   ├── os/                       OS 契约按 OS 的实现：freertos/（每块板用自己的 FreeRTOS 头编一份）、baremetal/（G3）
 │   └── mock/                     hal 替身类与 hal/os 的宿主替身（测试控制时间、注入输入、检查输出）

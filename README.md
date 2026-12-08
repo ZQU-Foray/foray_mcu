@@ -32,6 +32,7 @@ export ARM_GCC_ROOT=<Arm GNU 工具链根目录>        # 或把 arm-none-eabi-g
 cmake --preset arm-debug   && cmake --build --preset arm-debug     # build/arm-debug/firmware_bringup_dm_mc02.{elf,bin,hex,map}
 cmake --preset arm-release && cmake --build --preset arm-release
 cmake --build --preset arm-debug --target flash                    # OpenOCD + CMSIS-DAP 烧录（会覆盖芯片固件）
+cmake --preset arm-m33-debug && cmake --build --preset arm-m33-debug # DM-MC01（STM32C593）裸机 bringup；烧录见 tool/flash/README.md
 cmake --preset host-tests  && cmake --build --preset host-tests && ctest --preset host-tests
 cmake --preset framework   && cmake --build --preset framework     # 框架独立构建（不含产品）；framework-m0plus 为 Cortex-M0+ 构建
 ```

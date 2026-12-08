@@ -8,7 +8,7 @@
 
 - **写新代码前**：按 §2 判定位置，按 §3 的机制写，按 §5 核对依赖。
 - **评审 PR**：对照 §5 的规则表和 §7 的例外登记。违反规则又不在例外表里的改动，不合并。
-- **已定、未实施的方向**（Decision-20261204-02，按 [plan.md](../../plan.md) 阶段 G 实施）：参数的通信口（G4b，协议未定，§3.10）；§3.7 的板级按厂商共用、`board.hpp` 从 `.ioc` 生成（G5）。这些步骤落地之前，本文件描述的是现状：新代码按现状写，由对应步骤统一改。进度只记在 plan.md。
+- **已定、未实施的方向**（Decision-20261204-02，按 [plan.md](../../plan.md) 阶段 G 实施）：参数的通信口（G4b，协议未定，§3.10）；§3.7 里 DM-MC02 改用共用的外设实现（G5b）、`board.hpp` 与映射表从 `.ioc`、`.ioc2` 生成（G5c）。这些步骤落地之前，本文件描述的是现状：新代码按现状写，由对应步骤统一改。进度只记在 plan.md。
 
 ## 1. 原则与术语
 
@@ -58,6 +58,8 @@ foray_mcu/
 │   └── third_party/          vendor 进来的外部生成头（预留，现在为空）
 ├── platform/                 厂商 / 板两级
 │   ├── st/                   厂商：ST
+│   │   ├── common/           ST 各板共用：board/（实现类的声明）、port/（Notifier、hal2/ 的 HAL2 外设实现）
+│   │   ├── dm_mc01/          DM-MC01（STM32C593，裸机）：同样的目录，port/ 只有映射表与入口
 │   │   └── dm_mc02/          DM-MC02（STM32H723）：board.cmake + CMakeLists.txt
 │   │       ├── cubemx/       CubeMX 生成物（冻结）
 │   │       ├── port/         hal 与 hal/os 中和芯片相关部分的 C++ 实现（时基、临界区、OS 实现的板级钩子）、HAL 回调
@@ -372,7 +374,10 @@ void boot_run(void);        // 默认任务：留给 assembly 的周期工作（
 - `board.hpp`（命名空间 `board`）只 include `hal/*.hpp` 与 `peripherals.hpp`：物理资源对象、每类外设的个数、能力常量。`peripherals.hpp` 声明 port 的实现类（`port::can::Bus` 等，不含厂商类型）。两个头只有组合根与本板的 port 能看到（`board_<板>` 的 include 路径只开到 `board/`，规则 1）。port 的外设表按初始化列表推导长度，`static_assert` 与 `board.hpp` 的个数核对。
 - port 里与中断共享的状态用 `hal::os::CriticalSection` 保护（DM-MC02 的外设中断都在优先级 5，即框架线上）；接收队列用 `concurrency::SpscQueue`。
 - port 与 board 用 OBJECT 库：port 里有覆盖 HAL 弱符号的回调，放进静态库会被链接器静默丢弃。
-- 同一厂商的板之间要共用代码时，再决定放在 `platform/<厂商>/` 下的哪里（先登记）。
+- 同厂商的板共用的代码放 `platform/<厂商>/common`（Decision-20261208-01）。`common` 不是板，没有自己的 target，源文件编进各板的 `port_<板>`：
+  - `common/board/stm32_peripherals.hpp`：CAN、GPIO、PWM、SPI、UART 的实现类声明，可见范围与 `board.hpp` 相同；
+  - `common/port/hal2/`：HAL2 系列（STM32C5）的外设实现、时基与临界区。每块板在自己的 `port/board_map.hpp` 里填映射表（条目类型见 `map_types.hpp`），用 `static_assert` 核对表长。
+  - DM-MC02（HAL1）现在只共用声明与 `Notifier`，外设实现还在自己的 `port/`。
 - `platform/mock` 实现 hal 与 hal/os，只供宿主测试。它是测试替身，不构成 `src` 对 `platform` 的依赖。替身类在 `mock_hal.hpp`（`mock::can::Bus`、`mock::spi::Device`、`mock::gpio::Pin` 等）：测试建替身对象注入被测代码，再经替身的成员函数（`bus.inject(frame)`、`device.set_responder(…)`、`pin.trigger_interrupt()`）注入输入、检查输出；SPI 由测试登记设备应答函数，异步事务由测试经 `mock::spi::Bus::complete()` 决定何时完成。
 
 ### 3.8 电机：关节、CanBus 与品牌驱动（Decision-20261102-03）
@@ -452,6 +457,7 @@ EXECUTABLE  firmware_<profile>
  │   ├─ OBJECT    os_freertos_impl_<board> 或 os_baremetal   platform/os：按 profile 的 OS 链接一份 → hal_os（FreeRTOS 的另依赖 os_freertos_<board>）
  │   └─ OBJECT    board_<board>         platform/<厂商>/<board>/board（board.hpp、链接脚本）→ hal
  └─ OBJECT    port_<board>              platform/<厂商>/<board>/port → board、hal、hal_os、utils、mx_generated、rtos、usb（OBJECT）
+   DM-MC01 的 port 另依赖 boot（main() 在 port 里），没有 rtos、usb
    FreeRTOS 头 os_freertos_<board>（INTERFACE）只给 platform 的 target（port、os_freertos_impl_<board>）
 
 宿主测试：test_<name> → 被测 target + platform_mock（裸机实现的测试链接 os_baremetal 与假的板级钩子，不链接 platform_mock）
@@ -486,7 +492,7 @@ EXECUTABLE  firmware_<profile>
 | 4 | `config/profiles` 只含数据：`params.hpp` 只能 include 能力的配置类型头与标准库头 | 文本扫描（include 只能指向 `app/` 下能力目录的头与标准库头） | 已执行（F2，Decision-20261101-03） |
 | 5 | 只有最终固件可以链接 `assembly_*` | 依赖图 | 已执行 |
 | 6 | 测试不得链接 port、board、生成区、assembly | 依赖图 | 已执行 |
-| 7 | 生成区只在 USER CODE 区调用 `boot_*`（及 USB 生成桩调用的板级接口 `UsbCdcPort_*`，Q8 方案①）；不得 include `app`、`config` 的头 | 文本扫描（include 只能指向生成区自己的头、厂商 HAL 头、`boot/boot.h` 与本板 port 的 `UsbCdc.h`）；USER CODE 的改动行登记在 decision.md | 已执行（F2 第 4 步，Decision-20261031-11） |
+| 7 | 生成区只在 USER CODE 区调用 `boot_*`（及 USB 生成桩调用的板级接口 `UsbCdcPort_*`，Q8 方案①）；不得 include `app`、`config` 的头。生成工程没有 USER CODE 区的板（DM-MC01），由 port 的 `main()` 调用 `boot_*` | 文本扫描（include 只能指向生成区自己的头、厂商 HAL 头、`boot/boot.h` 与本板 port 的 `UsbCdc.h`）；USER CODE 的改动行登记在 decision.md | 已执行（F2 第 4 步，Decision-20261031-11） |
 | 8 | 禁止 `file(GLOB)` 收集源码；禁止全局 `include_directories()`；每个 target 显式声明 PRIVATE/PUBLIC/INTERFACE | 文本扫描 | 已执行 |
 | 9 | `app/`、`src/` 中不用 `#if` 做裁剪（头文件保护与 `__cplusplus` 除外） | 文本扫描 | 已执行（X-14 在 F2 第 5 步关闭，没有放行） |
 | 10 | RTOS 头只在 `platform/` 与生成区；`src/`、`app/`、`config/` 一律只经 `hal/os` | 依赖图（`os_freertos_<board>` 只给 platform 的 target）+ 文本扫描（`src/`、`app/`、`config/` 不得 include RTOS 头） | 已执行（F2 第 4 步，Decision-20261031-13；G3 收紧到组合根，Decision-20261205-01） |
@@ -510,7 +516,7 @@ EXECUTABLE  firmware_<profile>
 | `host-tests` | host-tests preset 的 ctest；宿主依赖图 | 不变 |
 | `test-python` | `pytest`（现在是脚手架的测试 `tool/scaffold/test_new_capability.py`） | G4 起有测试可跑 |
 | `framework` | 只取出框架文件（`git archive`，含 `platform/os` 与 `platform/mock`），在副本里：framework preset 构建 + `graph --mode framework`；framework-m0plus 构建 + `atomics` | F1 新增（Decision-20261031-06）；X-17 关闭后 M0+ 编译全部框架（Decision-20261101-02）；G3 起裸机实现 `os_baremetal` 一起编译与检查 |
-| `firmware` | arm-debug、arm-release 构建（bringup、云台、底盘与裸机 bringup 四个 profile）；固件依赖图；HAL 回调与接口类符号检查（`arch_check.py callbacks`、`interfaces`）；段大小报告（`symbols.py report`，写入作业摘要） | F2 第 1 步：与 P1 存档的符号对照退役，加入回调检查与段大小报告（Decision-20261031-08）；G2b 加入 `interfaces`（规则 19）；G3 加入裸机 bringup（`bringup_baremetal_dm_mc02`） |
+| `firmware` | arm-debug、arm-release 构建（bringup、云台、底盘与裸机 bringup 四个 profile）；arm-m33-debug、arm-m33-release 构建（`bringup_dm_mc01`）；固件依赖图；HAL 回调与接口类符号检查（`arch_check.py callbacks`、`interfaces`）；段大小报告（`symbols.py report`，写入作业摘要） | F2 第 1 步：与 P1 存档的符号对照退役，加入回调检查与段大小报告（Decision-20261031-08）；G2b 加入 `interfaces`（规则 19）；G3 加入裸机 bringup（`bringup_baremetal_dm_mc02`） |
 
 ### 5.4 一级目录白名单（规则 12）
 
@@ -518,17 +524,17 @@ EXECUTABLE  firmware_<profile>
 |---|---|
 | `src/` | `hal`（含 `os`）、`boot`、`utils`、`middleware`、`lib`、`driver`、`third_party` |
 | `app/` | `topics`、`bringup`（框架验证，Decision-20261031-12）、`actuator`（安全门，Decision-20261102-03）、`imu`、`chassis`、`gimbal`、`remote`、`launch`、`pc_link`（上位机链路；不叫 `link`：与 POSIX 的 `link()` 重名，Decision-20261103-01）、`command`（仲裁：操作输入 → 功能与安全，Decision-20261105-03）、`power_meter`（电流计分电板：UART 帧层 → `power.measurement`，Decision-20261128-04）、`referee`（裁判系统常规链路，Decision-20261126-01）、`board_link`（板间链路 RS485：协议 v1 与两端的收发，Decision-20261202-02）（新增能力先登记） |
-| `platform/` | 一级：`mock`、`host_sim`（宿主后端，Decision-20261113-01）、`os`（OS 契约的实现，Decision-20261205-01）与厂商（`st`）；二级：每个厂商下的板标识（`st/dm_mc02`；F407 C 板在阶段 B 加入）（Decision-20261101-04） |
+| `platform/` | 一级：`mock`、`host_sim`（宿主后端，Decision-20261113-01）、`os`（OS 契约的实现，Decision-20261205-01）与厂商（`st`）；二级：每个厂商下的板标识（`st/dm_mc01`、`st/dm_mc02`；F407 C 板在阶段 B 加入）与同厂商共用的 `common`（Decision-20261208-01）（Decision-20261101-04） |
 | `config/` | `profiles`、`assembly` |
 
 ## 6. 生成区与 vendor 治理
 
-- `platform/<厂商>/<board>/cubemx/` 只放生成物。手写内容只允许出现在 USER CODE 区，且只能是对 `boot_*` 的调用，以及 USB 生成桩对本板 port 的 `UsbCdcPort_*` 的调用。
+- `platform/<厂商>/<board>/cubemx/` 只放生成物。手写内容只允许出现在 USER CODE 区，且只能是对 `boot_*` 的调用，以及 USB 生成桩对本板 port 的 `UsbCdcPort_*` 的调用。C5 的导出工程（CubeMX2）没有 USER CODE 区，`main.c` 不编译，入口在 `port/main.cpp`；导出与裁剪的办法见 `platform/st/dm_mc01/README.md`。
 - **USB 生成桩归板级实现**（Q8 方案①，Decision-20261103-04）：`usb_device.c`、`usbd_cdc_if.c` 是本板 USB CDC 的一部分，USER CODE 区调用 port 私有的 `UsbCdcPort_*`（`port/UsbCdc.h`，C 接口，`port/usb_cdc.cpp` 实现）；能力只经 `hal::usb_cdc` 契约收发。CDC 类的回调表必须在 `USBD_Start` 之前登记，生成代码里总要有一处调用进 port，所以这不是待删的过渡接缝。这些行登记在 decision.md，由 CI 文本扫描检查。
 - 生成区的其他变更只能通过重新生成，并先在 decision.md 登记。
 - 再生成可复现：CI 用 sha256 清单校验；有装 CubeMX 的 runner 时再加 regenerate-diff。
 - 板级 CMake 的再生成防护保留：USB OTG HS 内部 DMA 必须开启；USB port 必须含 PA11/PA12 复用配置。
-- 链接脚本：生成的 `.ld` 不改，自定义段放 `platform/<厂商>/<board>/board/overlay.ld`，作为第二个 `-T` 追加（Q9，Decision-20261106-02）；不用 `INSERT`（`INSERT` 会把它之前的全部链接脚本语句搬到目标段之后：overlay 排在生成脚本后面时，连生成脚本带 `.dma_buffer` 一起被搬走，目标段反而找不到；overlay 提前又因 `RAM_D1` 先引用后声明而告警），追加的 `SECTIONS` 按内存区域放置。现在只有 `st/dm_mc02` 一个 overlay：`.axi_bss`（大块静态缓冲，不给 DMA 用，`NOLOAD`、启动时不清零），自带 `ASSERT` 防止压到中断栈。原来保护最后一个内部 Flash 扇区（`hal::nvs`）的 `ASSERT` 在 G4 删掉：数据都搬到外部 Flash，镜像上限回到整片 1 MB（Decision-20261205-02）。
+- 链接脚本：生成的 `.ld` 不改，自定义段放 `platform/<厂商>/<board>/board/overlay.ld`，作为第二个 `-T` 追加（Q9，Decision-20261106-02）；不用 `INSERT`（`INSERT` 会把它之前的全部链接脚本语句搬到目标段之后：overlay 排在生成脚本后面时，连生成脚本带 `.dma_buffer` 一起被搬走，目标段反而找不到；overlay 提前又因 `RAM_D1` 先引用后声明而告警），追加的 `SECTIONS` 按内存区域放置。`st/dm_mc01` 的 overlay 只给栈的符号重新赋值，把主栈改到 RAM 顶部的 16 KB。`st/dm_mc02` 的 overlay：`.axi_bss`（大块静态缓冲，不给 DMA 用，`NOLOAD`、启动时不清零），自带 `ASSERT` 防止压到中断栈。原来保护最后一个内部 Flash 扇区（`hal::nvs`）的 `ASSERT` 在 G4 删掉：数据都搬到外部 Flash，镜像上限回到整片 1 MB（Decision-20261205-02）。
 - vendor 生成头：`src/third_party/foray_interfaces/` 固定版本并记录 sha256，CI 校验，不手改（预留：RoboLink 没有生成器，见规则 11）。
 - 层级声明：`.foray-layer` 为 `layer: MCU`、`depends_on_layers: [X2]`，对 X2（`foray_interfaces`）只消费 vendor 的生成头。
 
@@ -540,7 +546,7 @@ EXECUTABLE  firmware_<profile>
 |---|---|---|---|
 | X-02 | **USB 发送的链接接缝**：`-Wl,--wrap=HAL_PCD_EP_Transmit`。OTG HS 内部 DMA 访问不到 DTCM，也要求 4 字节对齐；CDC 收发缓冲区与 USB 栈静态内存已在 `.usb_dma_buffer`（AXI SRAM），但控制端点会从 USB 设备句柄（`hUsbDeviceHS`，在 DTCM）发数据，所以发送前按需拷进弹跳缓冲区 | 16 | 长期；USB 设备句柄等也放进 DMA 可达内存（`.axi_bss` 已随 X-03 落地，可用）、确认所有发送都 4 字节对齐后删除（Decision-20261103-04、Decision-20261106-02） |
 | X-05 | **电机型号常量**：`dji/dji_models.hpp`（电调档案、原生减速比）、`dm/dm_models.hpp`（量程、峰值扭矩、通讯超时）是型号固有参数，留在驱动层；选型与机构参数在 profile（Decision-20261102-03） | §2.3 | 长期 |
-| X-06 | **`-Wdouble-promotion` 豁免**：`src/lib/estimate/vqf.cpp`（按文件关掉，有意用 double）；"目标没有双精度 FPU 就报错"的检查推迟到阶段 B（Decision-20261101-02） | 14 | 长期；F407 等 M4F 板链接姿态解算时由板级 CMake 声明 FPU 能力、组合根检查 |
+| X-06 | **`-Wdouble-promotion` 豁免**：`src/lib/estimate/vqf.cpp`（按文件关掉，有意用 double）；"目标没有双精度 FPU 就报错"的检查推迟到阶段 B（Decision-20261101-02） | 14 | 长期；F407 等 M4F 板链接姿态解算时由板级 CMake 声明 FPU 能力、组合根检查；DM-MC01（M33）的 bringup 先接受软件 double，上板量出耗时后再定（Decision-20261208-01） |
 | X-16 | **RTOS 头的可见范围**：`os_freertos_<board>` 只能整目录暴露 CubeMX 的 `Core/Inc` | 10 | 长期（CubeMX 生成布局决定） |
 
 **框架阶段（F2、F3）的已知问题**都已处理：`lib/estimate/imu_body_mapping` 不再依赖 BMI088 驱动（Decision-20261101-02）；SPI 异步按 §3.1 的能力分级使用，BMI088 编译期要求、WS2812 运行期回退（Decision-20261101-01）。
@@ -559,6 +565,7 @@ EXECUTABLE  firmware_<profile>
 | 平台 | 内核 | 硬件双精度 | 无锁原子读改写 | 周期计数器 | 中断屏蔽 | RTOS |
 |---|---|---|---|---|---|---|
 | STM32H723（DM-MC02） | Cortex-M7 | 有 | 有 | DWT | PRIMASK / BASEPRI | FreeRTOS |
+| STM32C593（DM-MC01） | Cortex-M33 | **无** | 有 | DWT | PRIMASK / BASEPRI | 裸机 |
 | STM32F407（C 板） | Cortex-M4F | **无** | 有 | DWT | PRIMASK / BASEPRI | FreeRTOS |
 | TM4C | Cortex-M4F | **无** | 有 | DWT（按型号确认） | PRIMASK / BASEPRI | FreeRTOS |
 | AM26x | Cortex-R5F | 有（按具体型号确认） | 有 | PMU（无 DWT） | **CPSR I/F 位（无 NVIC、PRIMASK、BASEPRI）** | FreeRTOS |
@@ -626,6 +633,7 @@ EXECUTABLE  firmware_<profile>
 
 ## 附录 修订记录
 
+- v2.21（2026-12-08）：G5a，§3.7 加同厂商共用目录 `platform/st/common` 与 HAL2 映射表；§2.1、§4、§5.2 规则 7、§5.3、§5.4、§6、§7 X-06、§8.2 加入 DM-MC01（Decision-20261208-01）。
 - v2.20（2026-12-06）：G4 落地，§3.1 的 `hal::nvs` 改为不等待（`BUSY`、`busy()`），DM-MC02 的数据搬到外部 Flash；新增 §3.10 可调参数、录制缓冲与脚手架；§2 的 middleware 加 `param`、`record`，"传输类服务另可依赖 hal"扩为"传输与存储类服务"；§4 依赖图、§5.2 规则 11（放行 `param` 用 CRC-32）、§5.3 加 `test-python`、§6 删内部 Flash 扇区的断言（Decision-20261205-02）。
 - v2.19（2026-12-05）：G3 落地，§3.2 加入线程、互斥、队列、定时器，实现分成板级 port 与 `platform/os` 两部分；§3.5 任务运行器移入 `src/middleware/scheduler`，加裸机路径；§3.3 写明 OS 对象的初始化时机；§3.6 profile 加 `OS`、`BASE`；§2、§4 去掉 `app/common`，加 `platform/os`；§5.2 收紧规则 10、加规则 20；§5.3、§5.4、§8.2 同步（Decision-20261205-01）。
 - v2.18（2026-12-04）：G2b 落地，§3.1 改为抽象接口类 + 平台实现类 + 对象注入，§1.1 原则 5 与 §9.1 写明接口类是"热路径不用虚函数"的例外，§3.5、§3.7 改为对象注入与替身对象，§5.2 规则 1 扩到 `peripherals.hpp`、规则 3 改措辞、规则 19 改写，§5.3 加 `interfaces` 检查（Decision-20261204-04）。
