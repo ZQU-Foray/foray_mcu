@@ -25,7 +25,7 @@ import subprocess
 import sys
 
 SUFFIXES = ("*.c", "*.h", "*.cpp", "*.hpp")
-EXCLUDE = re.compile(r"^platform/.*/cubemx/" r"|^src/third_party/")
+EXCLUDE = re.compile(r"^platform/.*/cubemx/" r"|^(src|platform/os)/third_party/")
 BATCH = 40
 
 
