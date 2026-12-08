@@ -4391,6 +4391,60 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - **能力在 `init()` 里自己登记**（`Config` 带登记表指针与名字）：能力要知道登记表与命名。否决。
 - **本步就做通信口**：协议未定（负责人选了后定）。
 
+## Decision-20261208-01（G5 提前并分三步；G5a：DM-MC01（STM32C593）裸机 bringup，同厂商共用代码放 `platform/st/common`，Accepted）
+
+- **Date**：2026-12-08
+- **Status**：**Accepted**（负责人 2026-12-08："登记吧，然后开始写 c593 的裸机 bringup，也就是先做 g5"）。细节由 AI 定，代码由 AI 编写，负责人上板
+- **Source**：Decision-20261204-02 第 5 条（按厂商的板级适配）；架构 §3.7"同一厂商的板之间要共用代码时先登记"；plan.md G5
+- **修订**：
+  - plan.md 的顺序：G5 排到 G4b（参数通信口）之前，并分成 G5a、G5b、G5c；
+  - 第二块板从 F407 C 板改为 DM-MC01：先用手上的板检验"换芯片不改上层"，F407 仍在阶段 B；
+  - 规则 12：`platform/st/` 下加 `dm_mc01` 与共用目录 `common`；
+  - 规则 16 第 3 处、规则 7：C5 的生成工程没有 USER CODE 区，启动入口的调用写在生成区之外（第 3 点）。
+- **影响范围**：`platform/st/common`、`platform/st/dm_mc01`（新增）；`platform/st/dm_mc02` 只把五个实现类的声明与 `Notifier` 移到共用目录，生成的固件不变；新的工具链文件与 preset；`config/` 加一个 profile 与组合根；`arch_check.py`、CI、文档。`src/`、`app/` 不改。
+
+**Context**：
+
+- DM-MC01 V2：STM32C593RET6，Cortex-M33 144 MHz，单精度 FPU，512 KB Flash、256 KB RAM，没有 D-cache。板载 BMI088、蜂鸣器、SBUS、两路 CAN、两路 RS485；没有外部 Flash。
+- C5 只有 CubeMX2 与 HAL2：句柄类型、函数签名、回调都和 H7、F4 的 HAL 不同，外设的 `.cpp` 不能共用。能共用的是实现类的声明（只存下标、不含厂商类型）与 `Notifier`。
+- HAL2 的几处行为决定了 port 的写法（读 2.1.0 源码得出，未上板）：
+  - 生成配置里 `USE_HAL_CHECK_PROCESS_STATE` 为 0，HAL 不检查句柄是否空闲，重复启动不会报错；
+  - 串口的接收 DMA 是循环链表模式，空闲、半满、满三种事件都不停 DMA；接收超时只要开着，在"接收到空闲"模式下就被当成错误，接收随之停止；
+  - SPI 全双工结束（EOT）时发送 DMA 的中断可能还没处理，这时启动下一次传输会失败在一半。
+
+**Decision**：
+
+1. **G5 分三步**：
+   - **G5a**（本条）：DM-MC01 裸机 bringup，外设按"共用实现 + 板级映射表"写；
+   - **G5b**：DM-MC02 的 HAL1 实现改成同样的结构，两块板台架回归；
+   - **G5c**：`board.hpp` 与映射表从 `.ioc`、`.ioc2` 生成。
+   - 分开的理由：G5a 不动 DM-MC02 的行为，`dev` 随时能上车；有了第二块板，再抽 HAL1 的共用部分才知道哪些真的共用。
+2. **同厂商共用代码放 `platform/st/common/`**，内部沿用板目录的两分：
+   - `board/stm32_peripherals.hpp`：CAN、GPIO、PWM、SPI、UART 五个实现类的声明，给各板的 `board.hpp` 用，可见范围与规则 1 相同；
+   - `port/notifier.hpp`：中断通知；
+   - `port/hal2/`：HAL2 系列的外设实现、时基与临界区。它们编进各板的 `port_<板>`，从本板的 `port/board_map.hpp` 取映射表，表长与 `board.hpp` 的个数用 `static_assert` 核对。`common` 不是板，没有自己的 target。
+3. **DM-MC01 的板级**（`platform/st/dm_mc01`，profile `bringup_dm_mc01`，`BOARD_OS` 只有 `baremetal`）：
+   - `cubemx/` 放 CubeMX2 导出物与 `.ioc2`，只留构建用到的厂商文件，不手改。导出的 `main.c` 没有 USER CODE 区，不编译；
+   - 入口写在生成区之外的 `port/main.cpp`：`mx_system_init()` → `boot_init()` → `boot_init_rtos()`（裸机上不返回）。任何一步失败就停在死循环里，由调试器看。因此允许 `port` 依赖 `boot`；
+   - 主循环与中断共用一个栈，生成脚本只给 1 KB。`board/overlay.ld` 重新给栈的符号赋值，改用 RAM 顶部的 16 KB，并用 `ASSERT` 防止压到静态数据；启动代码把栈底写进 MSPLIM，溢出会触发硬件异常；
+   - 外设中断都在优先级 5，临界区用 BASEPRI，与 DM-MC02 相同。时基用 TIM5。
+4. **首版能力**：心跳、监视、IMU、CAN×2（只收）、SBUS、RS485 自检、蜂鸣器。不含 USB（CubeMX2 的导出只有 PCD，没有 CDC 类）、参数存储（没有外部 Flash）与达妙电机检查（会让电机转动）。加热不开：DM-MC02 的热模型不适用于这块板，加热电源脚保持关。
+5. **姿态解算的 double**（例外 X-06）：C593 没有双精度 FPU，`vqf.cpp` 走软件库。bringup 先接受，陀螺用 1000 Hz 档；上板量出耗时后，再定改单精度还是加编译期检查。
+6. **烧录**：OpenOCD 0.12.0 没有 STM32C5 的配置，厂商例程用 pyOCD 加 ST 的 DFP 包。`board.cmake` 可以不给 OpenOCD 配置，这时不生成 `flash` target；pyOCD 的用法写在 `tool/flash/README.md`。
+
+**验收**：
+
+- `src/`、`app/` 零改动；DM-MC02 四个固件的 `.bin` 与改动前逐字节相同；
+- DM-MC01 固件 Debug、Release 零告警，依赖图、HAL 回调、接口类检查通过；
+- 上板：心跳与监视正常；IMU 就绪、姿态随板转动；两路 CAN 能收；SBUS 能解出帧；两个 RS485 口对接互发无坏帧；主循环单轮最长耗时有记录。
+
+**Alternatives / Rejected**：
+
+- **先把 DM-MC02 改成共用结构，再加新板**：要先动正在用的板，而且只凭一块板猜不准该共用什么。否决。
+- **共用代码直接放 `platform/st/`**：和板目录混在一层，规则 1、12 的路径判断要另写。否决。
+- **在导出的 `main.c` 里加 `boot_*` 调用**：没有 USER CODE 区，重新导出就丢。否决。
+- **直接改生成的链接脚本**：违反生成区冻结。否决。
+
 ## 待登记
 
 - 分支保护的具体设置（组织规范 §6.1、§10，负责人在 GitHub 上操作后补记）。
