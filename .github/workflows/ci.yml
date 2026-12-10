@@ -47,16 +47,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: 检测是否存在 Python 代码
         id: detect
         shell: bash
         run: |
-          if find . -name '*.py' -not -path './.git/*' | grep -q .; then
+          mapfile -t hits < <(git ls-files -- '*.py')
+          if [ "${#hits[@]}" -gt 0 ]; then
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
             echo "found=false" >> "$GITHUB_OUTPUT"
+            # 自检：git 探测未命中时，检查工作区是否有「未跟踪且未被 .gitignore 忽略」的同类文件；
+            # 有则说明探测口径与仓库布局不符，直接失败，避免把「没探测到」伪装成「不需要跑」。
+            mapfile -t stray < <(git ls-files --others --exclude-standard -- '*.py')
+            if [ "${#stray[@]}" -gt 0 ]; then
+              echo "::error::git 探测未命中，但工作区存在未跟踪的同类文件（${stray[0]}），探测逻辑与仓库布局不符，拒绝静默跳过"
+              exit 1
+            fi
             echo "未发现 Python 代码，跳过。"
+
           fi
 
       - name: Set up Python
@@ -88,6 +99,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -114,6 +127,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -152,6 +167,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -166,17 +183,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: 检测是否存在 Python 测试
         id: detect
         shell: bash
         run: |
-          if find . \( -name 'test_*.py' -o -name '*_test.py' \) \
-               -not -path './.git/*' | grep -q .; then
+          mapfile -t hits < <(git ls-files -- '*test_*.py' '*_test.py')
+          if [ "${#hits[@]}" -gt 0 ]; then
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
             echo "found=false" >> "$GITHUB_OUTPUT"
+            # 自检：git 探测未命中时，检查工作区是否有「未跟踪且未被 .gitignore 忽略」的同类文件；
+            # 有则说明探测口径与仓库布局不符，直接失败，避免把「没探测到」伪装成「不需要跑」。
+            mapfile -t stray < <(git ls-files --others --exclude-standard -- '*test_*.py' '*_test.py')
+            if [ "${#stray[@]}" -gt 0 ]; then
+              echo "::error::git 探测未命中，但工作区存在未跟踪的同类文件（${stray[0]}），探测逻辑与仓库布局不符，拒绝静默跳过"
+              exit 1
+            fi
             echo "未发现 Python 测试，跳过。"
+
           fi
 
       - name: Set up Python
@@ -196,13 +223,16 @@ jobs:
 
       - name: Run tests
         if: steps.detect.outputs.found == 'true'
-        run: pytest -v
-
+        run: |
+          mapfile -t tests < <(git ls-files -- '*test_*.py' '*_test.py')
+          python -m pytest -v "${tests[@]}"
   # ---- 宿主测试（本仓新增） ----
   host-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: 安装 Ninja
         shell: bash
@@ -233,6 +263,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: 安装 Arm GNU 工具链
         uses: ./.github/actions/setup-arm-gcc
@@ -271,6 +303,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: 安装 Arm GNU 工具链
         uses: ./.github/actions/setup-arm-gcc
