@@ -1,5 +1,5 @@
-# CI 入口：所有作业实现在组织仓可复用工作流里（ZQU-Foray/.github/.github/workflows/ci-*.yml）。
-# 本文件只声明本仓参数；请勿在此复制作业实现，改检查项请改组织仓。
+# CI 入口：公共门禁引用组织仓的可复用工作流（ZQU-Foray/.github）。
+# 本仓专属的检查请在本文件里写 job，或用 pytest 落在仓内——不要再往组织仓加 reusable workflow。
 
 name: CI
 
@@ -37,5 +37,3 @@ jobs:
           echo "::error::C/C++ 文件不符合 .clang-format。本地执行 python tool/ci/format.py --fix 后重新提交。"
           exit 1
         fi
-  mcu:
-    uses: ZQU-Foray/.github/.github/workflows/ci-mcu.yml@main
