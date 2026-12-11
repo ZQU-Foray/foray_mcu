@@ -131,7 +131,7 @@ class DjiMotor final
     {
         std::array<std::uint32_t, hal::can::SEND_RESULT_COUNT> tx_result_counts{};
         std::uint32_t feedback_count{0U};
-        std::uint32_t rejected_frame_count{0U}; // 帧 ID 属于本组，内容却解不出（长度不对、扩展帧）
+        std::uint32_t rejected_frame_count{0U};        // 帧 ID 属于本组，内容却解不出（长度不对、扩展帧）
         std::uint32_t foreign_control_frame_count{0U}; // 收到本组控制帧 ID 的帧：总线上还有别的主机在发
     };
 

@@ -13,7 +13,7 @@ clang-format 18 的 .clang-format-ignore 不支持 **、* 也不跨目录，
     format.py --list                  # 列出纳入范围的文件
 
 clang-format 取自 --clang-format 参数、环境变量 CLANG_FORMAT 或 PATH，
-版本须为 18（与 CI 一致）。
+版本须为 23（与 CI 一致）。
 """
 
 from __future__ import annotations
@@ -59,8 +59,8 @@ def check_version(clang_format: str) -> None:
         text=True,
     ).stdout.strip()
     print(output)
-    if "version 18." not in output:
-        print("需要 clang-format 18（与 CI 一致）", file=sys.stderr)
+    if "version 23." not in output:
+        print("需要 clang-format 23（与 CI 一致）", file=sys.stderr)
         sys.exit(2)
 
 

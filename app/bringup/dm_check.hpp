@@ -84,11 +84,11 @@ class DmCheck final
     struct Report
     {
         Stage stage;
-        Stage failed_stage; // stage 为 FAILED 时：失败在哪一步
-        bool passed;        // 必过项（状态机与时限）全部通过
-        bool motion_ok;     // 转动时速度与位置都朝正方向变（跳过转动时为 false）
-        bool reverified;    // 通讯超时后驱动重新核对过（因为离线），记录用，不是必过项
-        std::uint8_t silence_fault_state; // 通讯超时后读到的故障状态码（应为 0xD 通讯丢失），0：没看到
+        Stage failed_stage;                        // stage 为 FAILED 时：失败在哪一步
+        bool passed;                               // 必过项（状态机与时限）全部通过
+        bool motion_ok;                            // 转动时速度与位置都朝正方向变（跳过转动时为 false）
+        bool reverified;                           // 通讯超时后驱动重新核对过（因为离线），记录用，不是必过项
+        std::uint8_t silence_fault_state;          // 通讯超时后读到的故障状态码（应为 0xD 通讯丢失），0：没看到
         hal::os::Microseconds verified_after_us;   // 第一次 step() 到核对完成
         hal::os::Microseconds enable_latency_us;   // enable() 到电机确认使能
         hal::os::Microseconds reenable_latency_us; // 通讯超时恢复后再使能的确认时间

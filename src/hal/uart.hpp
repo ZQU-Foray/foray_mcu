@@ -27,10 +27,10 @@ enum class WriteResult : std::uint8_t
 /** 计数从 hal::init() 起累计，按 2^32 回绕。 */
 struct Statistics final
 {
-    std::uint32_t received_byte_count{0U}; // 收到的字节（含丢弃的）
-    std::uint32_t dropped_byte_count{0U};  // 软件接收队列满而丢弃的字节
-    std::uint32_t error_event_count{0U};   // 帧错误、噪声、溢出等硬件错误事件
-    std::uint32_t restart_failure_count{0U}; // 出错后重新开始接收失败的次数（之后 is_ready() 为 false）
+    std::uint32_t received_byte_count{0U};    // 收到的字节（含丢弃的）
+    std::uint32_t dropped_byte_count{0U};     // 软件接收队列满而丢弃的字节
+    std::uint32_t error_event_count{0U};      // 帧错误、噪声、溢出等硬件错误事件
+    std::uint32_t restart_failure_count{0U};  // 出错后重新开始接收失败的次数（之后 is_ready() 为 false）
     std::uint32_t transmitted_byte_count{0U}; // 发送成功的字节
     std::uint32_t transmit_failure_count{0U}; // 发送失败的次数
 };

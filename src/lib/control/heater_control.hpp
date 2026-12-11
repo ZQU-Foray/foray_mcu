@@ -48,7 +48,7 @@ class HeaterControl final
     {
         float period_s;     // 读数的更新周期
         float resolution_c; // 读数分辨率（截断，估计时加半个分辨率）
-        float read_lag_s; // 看到读数变化时，距传感器真正更新的平均滞后（驱动读取周期的一半）
+        float read_lag_s;   // 看到读数变化时，距传感器真正更新的平均滞后（驱动读取周期的一半）
     };
 
     /** 控制参数。默认值在加热器强度 ±25%、时间常数 ±10–25% 的仿真下整定。 */
@@ -68,12 +68,12 @@ class HeaterControl final
         float integral_limit_permille{30.0F};     // 积分限幅
         float observer_zone_gain{0.2F};           // 读数误差修正被加热区估计的比例
         float observer_sensor_gain{0.8F};         // 读数误差修正传感器估计的比例
-        float rewarm_below_c{2.0F}; // 恒温时读数低于目标这么多（持续 rewarm_delay_s、读数不升）就重新预热
-        float rewarm_now_below_c{4.0F}; // 低于目标这么多立即重新预热
-        float rewarm_delay_s{2.0F};     // 见 rewarm_below_c
-        float horizon_s{15.0F};         // 预测峰值的最长时间
-        float ambient_margin_c{0.25F}; // 读数比"加热器一直关着"的预测低这么多以上，才下调环境温度估计
-        float integral_offload_time_s{10.0F}; // 恒温积分转成环境修正的时间常数
+        float rewarm_below_c{2.0F};               // 恒温时读数低于目标这么多（持续 rewarm_delay_s、读数不升）就重新预热
+        float rewarm_now_below_c{4.0F};           // 低于目标这么多立即重新预热
+        float rewarm_delay_s{2.0F};               // 见 rewarm_below_c
+        float horizon_s{15.0F};                   // 预测峰值的最长时间
+        float ambient_margin_c{0.25F};            // 读数比"加热器一直关着"的预测低这么多以上，才下调环境温度估计
+        float integral_offload_time_s{10.0F};     // 恒温积分转成环境修正的时间常数
     };
 
     struct Config
@@ -186,8 +186,8 @@ class HeaterControl final
 
     // 恒温
     float integral_{0.0F};
-    float below_s_{0.0F};       // 恒温时低于 rewarm_below_c 已持续多久（读数在升时重新计）
-    float below_start_c_{0.0F}; // 开始计时时的读数
+    float below_s_{0.0F};         // 恒温时低于 rewarm_below_c 已持续多久（读数在升时重新计）
+    float below_start_c_{0.0F};   // 开始计时时的读数
     float unheated_zone_c_{0.0F}; // "加热器一直关着"的模型：从上次读数更新（或预热开始）的读数出发
     float unheated_sensor_c_{0.0F};
     float output_{0.0F};

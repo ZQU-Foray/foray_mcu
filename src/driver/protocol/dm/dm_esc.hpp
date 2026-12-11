@@ -28,8 +28,8 @@ class DmEsc final
     static constexpr std::size_t FRAME_DATA_LENGTH{8U};
     static constexpr std::uint32_t REGISTER_IDENTIFIER{0x7FFU}; // 寄存器读写、存储的请求帧 ID
     static constexpr std::uint16_t MAX_ESC_ID{0xFFU}; // 控制帧 ID = 偏移 + ESC_ID，ESC_ID 超过 0xFF 会与别的模式重叠
-    static constexpr float MIT_KP_MAX{500.0F};                       // MIT 模式 Kp 的映射范围 [0, 500]
-    static constexpr float MIT_KD_MAX{5.0F};                         // MIT 模式 Kd 的映射范围 [0, 5]
+    static constexpr float MIT_KP_MAX{500.0F};        // MIT 模式 Kp 的映射范围 [0, 500]
+    static constexpr float MIT_KD_MAX{5.0F};          // MIT 模式 Kd 的映射范围 [0, 5]
     static constexpr std::uint16_t FORCE_POSITION_SCALE_MAX{10000U}; // 力位混控的限速（×100）与电流标幺（×10000）上限
 
     /** 控制模式，取值即 CTRL_MODE 寄存器（0x0A）的编码。 */

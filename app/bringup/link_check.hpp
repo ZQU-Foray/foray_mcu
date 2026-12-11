@@ -43,7 +43,7 @@ class LinkCheck final
     struct Parameters
     {
         hal::os::Microseconds request_period_us; // 发起端发请求的时间格（等应答时顺延）
-        hal::os::Microseconds reply_timeout_us; // 发起端等应答的时限：超过算丢失，然后才发下一帧
+        hal::os::Microseconds reply_timeout_us;  // 发起端等应答的时限：超过算丢失，然后才发下一帧
     };
 
     struct Config
@@ -65,7 +65,7 @@ class LinkCheck final
         Role role;
         std::uint32_t clear_count;
         std::uint32_t rx_bytes;
-        std::uint32_t frames; // CRC 对、类型对的帧（发起端：应答；应答端：请求），不含回声
+        std::uint32_t frames;          // CRC 对、类型对的帧（发起端：应答；应答端：请求），不含回声
         std::uint32_t echo_frames;     // 收到自己这一端发的那类帧
         std::uint32_t bad_frames;      // 帧头对但 CRC 或类型不对
         std::uint32_t discarded_bytes; // 重新找帧头时丢掉的字节

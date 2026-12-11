@@ -18,7 +18,7 @@ namespace topics::referee
 /** 比赛状态与结果（0x0001、0x0002）。 */
 struct Match
 {
-    std::uint8_t game_type; // 1 超级对抗、2 单项、3 ICRA、4 联盟 3V3、5 联盟步兵对抗
+    std::uint8_t game_type;     // 1 超级对抗、2 单项、3 ICRA、4 联盟 3V3、5 联盟步兵对抗
     std::uint8_t game_progress; // 0 未开始、1 准备、2 十五秒自检、3 五秒倒计时、4 比赛中、5 结算中
     std::uint16_t stage_remain_time_s;
     std::uint8_t winner;  // 0 平局、1 红方、2 蓝方；winner_valid 为假时无意义

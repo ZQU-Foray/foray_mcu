@@ -61,8 +61,8 @@ int main()
     assert(topics::ALL[10] == &topics::gimbal::state);   // 云台的当前状态
     assert(topics::ALL[11] == &topics::referee::match);  // 裁判系统
     assert(topics::ALL[19] == &topics::referee::map_command);
-    assert(topics::ALL[21] == &topics::command::chassis); // 底盘指令（板间链路）
-    assert(topics::ALL[22] == &topics::chassis::state);   // 底盘状态
+    assert(topics::ALL[21] == &topics::command::chassis);                                      // 底盘指令（板间链路）
+    assert(topics::ALL[22] == &topics::chassis::state);                                        // 底盘状态
     assert(topics::ALL[5] == &topics::imu::event && topics::ALL[6] == &topics::imu::attitude); // IMU 能力
     assert(topics::bringup::heartbeat.publish_count() == 4U);
     return 0;

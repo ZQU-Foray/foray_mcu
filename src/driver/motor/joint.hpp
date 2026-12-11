@@ -63,7 +63,7 @@ struct JointMechanics final
     float gear_ratio{1.0F};
     float zero_offset_rad{0.0F};
     hal::os::Microseconds command_timeout_us{3000U}; // 1 kHz 控制约 3 个周期；慢的控制环要放宽
-    float maximum_torque_newton_meter{0.0F}; // 关节侧机械上限（N·m）；0 = 不加限制，只用电机的电气能力
+    float maximum_torque_newton_meter{0.0F};         // 关节侧机械上限（N·m）；0 = 不加限制，只用电机的电气能力
 };
 
 class JointLink;

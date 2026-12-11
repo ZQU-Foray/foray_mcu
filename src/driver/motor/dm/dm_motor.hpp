@@ -107,11 +107,11 @@ class DmMotor final
         std::uint16_t esc_id{0U};
         std::uint16_t master_id{0U};
         Phase phase{Phase::STOPPED};
-        bool output_requested{false}; // 关节请求出力（驱动这边已接受）
-        bool output_active{false};    // 电机已确认使能，正在发关节的指令
-        bool enable_failed{false};    // 最近一次使能没有成功：超时未确认，或电机报故障
-        bool online{false};           // READY，且 LINK_TIMEOUT_US 内收到过这台电机的帧
-        bool has_feedback{false};     // 核对通过后收到过反馈，下面的物理量有效
+        bool output_requested{false};             // 关节请求出力（驱动这边已接受）
+        bool output_active{false};                // 电机已确认使能，正在发关节的指令
+        bool enable_failed{false};                // 最近一次使能没有成功：超时未确认，或电机报故障
+        bool online{false};                       // READY，且 LINK_TIMEOUT_US 内收到过这台电机的帧
+        bool has_feedback{false};                 // 核对通过后收到过反馈，下面的物理量有效
         hal::os::Microseconds last_update_us{0U}; // 最后一次收到这台电机的帧（反馈或应答）的接收时刻
         std::uint32_t feedback_count{0U};
         protocol::DmEsc::State state{protocol::DmEsc::State::DISABLED}; // 最后一帧反馈的状态
@@ -132,8 +132,8 @@ class DmMotor final
     {
         std::array<std::uint32_t, hal::can::SEND_RESULT_COUNT> tx_result_counts{};
         std::uint32_t feedback_count{0U};
-        std::uint32_t register_reply_count{0U}; // 收到的寄存器应答，含下面丢弃的重复应答
-        std::uint32_t stale_reply_count{0U}; // 不在等待中的寄存器应答（重发造成的重复应答），丢弃
+        std::uint32_t register_reply_count{0U};  // 收到的寄存器应答，含下面丢弃的重复应答
+        std::uint32_t stale_reply_count{0U};     // 不在等待中的寄存器应答（重发造成的重复应答），丢弃
         std::uint32_t request_timeout_count{0U}; // 核对时请求超时而重发的次数
         std::uint32_t enable_failure_count{0U};
         std::uint32_t unknown_frame_count{0U}; // 帧 ID 是本组的 MST_ID，内容却不属于组内任何电机

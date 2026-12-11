@@ -55,11 +55,11 @@ class Drive final
 
     struct Output
     {
-        float yaw_joint_rad;                // 外推后的 θ，回绕到 [−π, π)
-        kinematics::ChassisVelocity target; // 车体系，钳位后、斜坡前
+        float yaw_joint_rad;                 // 外推后的 θ，回绕到 [−π, π)
+        kinematics::ChassisVelocity target;  // 车体系，钳位后、斜坡前
         kinematics::ChassisVelocity command; // 车体系，这一拍交给逆解的（对位时 = target，运行时是斜坡后的）
         std::array<kinematics::ModuleState, MODULE_COUNT> modules; // 逆解：轮线速度（对位时为 0）与目标舵角
-        std::array<float, MODULE_COUNT> wheel_rad_per_second; // 线速度 / 轮半径（对位时为 0）
+        std::array<float, MODULE_COUNT> wheel_rad_per_second;      // 线速度 / 轮半径（对位时为 0）
     };
 
     /** 参数是否可用：Swerve 的配置能初始化，其余是有限正数（跟随增益可以为零）。 */

@@ -32,13 +32,20 @@ jobs:
     with:
       lint-c-setup-python: true
       cxx-python-version: '3.12'
-      lint-c-setup-name: 'Set up Python'
+      lint-c-install-name: 'Install clang-format'
+      lint-c-install-run: |
+        python -m pip install --disable-pip-version-check "clang-format==23.1.5"
+        echo "--- 实际使用的 clang-format ---"
+        command -v clang-format
+        clang-format --version
+        case "$(clang-format --version)" in
+          *"clang-format version 23.1.5"*) ;;
+          *) echo "::error::clang-format 版本不是 23.1.5，格式判定不可信"; exit 1 ;;
+        esac
       lint-c-detect: false
-      lint-c-install-name: '安装 clang-format'
-      lint-c-install-run: 'pip install "clang-format==18.1.8"'
       lint-c-format-run: |
         if ! python tool/ci/format.py --check; then
-          echo "::error::C/C++ 文件不符合 .clang-format。本地执行 python tool/ci/format.py --fix（clang-format 18.1.8）后重新提交。"
+          echo "::error::C/C++ 文件不符合 .clang-format。本地执行 python tool/ci/format.py --fix（clang-format 23.1.5）后重新提交。"
           exit 1
         fi
 

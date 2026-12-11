@@ -67,9 +67,9 @@ class Session final
         std::uint32_t header_errors{0U};
         std::uint32_t frame_errors{0U};
         std::uint32_t discarded_bytes{0U};
-        std::uint32_t handshakes{0U};      // 握手成功（进入 READY）的次数
-        std::uint32_t rejected_hellos{0U}; // 拒绝的 HELLO：版本不兼容、能力无交集、设备类型不是 PC
-        std::uint32_t link_timeouts{0U};   // 判活超时
+        std::uint32_t handshakes{0U};          // 握手成功（进入 READY）的次数
+        std::uint32_t rejected_hellos{0U};     // 拒绝的 HELLO：版本不兼容、能力无交集、设备类型不是 PC
+        std::uint32_t link_timeouts{0U};       // 判活超时
         std::uint32_t control_snapshots{0U};   // 收到的有效控制快照
         std::uint32_t invalid_payloads{0U};    // 帧合法、消息内容按协议拒收
         std::uint32_t unexpected_messages{0U}; // 方向不对，或没握手就来的控制快照

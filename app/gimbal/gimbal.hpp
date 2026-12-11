@@ -151,7 +151,7 @@ class Gimbal final
     {
         Mode mode;
         DisableReason last_disable_reason; // 当前/最近一次判定的原因，每拍更新
-        DisableReason output_stop_reason; // 从出力状态掉出来那一刻的原因，保留到下次使能（调参时看这个）
+        DisableReason output_stop_reason;  // 从出力状态掉出来那一刻的原因，保留到下次使能（调参时看这个）
         // 输入：核对方向与零点就看姿态与关节这两组
         topics::imu::State imu_state;
         bool attitude_valid;
@@ -160,7 +160,7 @@ class Gimbal final
         float yaw_continuous_rad;               // IMU，连续（不在 ±π 处跳变），控制律用的是它
         float pitch_rad;
         topics::command::GimbalMode command; // 这一轮收到的云台指令模式（超时按 HOLD）
-        float yaw_target_rad; // 实际用的目标（有限位时钳在限位内，无限位时展开到测量值附近）
+        float yaw_target_rad;                // 实际用的目标（有限位时钳在限位内，无限位时展开到测量值附近）
         float pitch_target_rad;
         float yaw_accel_feedforward;   // 这一拍交给控制律的角加速度前馈；被钳或平滑途中为 0
         float pitch_accel_feedforward; // 同上

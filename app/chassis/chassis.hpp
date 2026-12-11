@@ -484,18 +484,18 @@ class Chassis final
     struct VehicleReport
     {
         DisableReason reason{DisableReason::VEHICLE_OFF}; // 这一拍为什么不出力（出力时 NONE）
-        DisableReason stop_reason{DisableReason::NONE}; // 上次从 ALIGN/RUN 掉下来的原因，到下次进 ALIGN 前保留
+        DisableReason stop_reason{DisableReason::NONE};   // 上次从 ALIGN/RUN 掉下来的原因，到下次进 ALIGN 前保留
         topics::command::ChassisMode mode{topics::command::ChassisMode::DISABLED}; // 最近收到的指令模式
         float yaw_joint_rad{0.0F};                                                 // 外推后的 θ
         kinematics::ChassisVelocity target{};                                      // 车体系，钳位后
         kinematics::ChassisVelocity command{};                                     // 车体系，交给逆解的
         std::array<float, STEER_COUNT> steer_error_rad{};                          // 回绕后的舵误差
-        std::array<float, WHEEL_COUNT> wheel_rad_per_second{}; // 逆解给的轮速（乘 cos 之前）
-        hal::os::Microseconds command_age_us{0U};              // 现在离收到最近一条指令（按收到时刻）
-        hal::os::Microseconds align_duration_us{0U};           // 最近一次 ALIGN 用了多久
-        std::uint32_t commands{0U};                            // 收到的 command.chassis 条数
-        std::uint32_t enable_count{0U};                        // 进 ALIGN 的次数
-        std::uint32_t drive_failures{0U};                      // Drive::update 失败的拍数
+        std::array<float, WHEEL_COUNT> wheel_rad_per_second{};                     // 逆解给的轮速（乘 cos 之前）
+        hal::os::Microseconds command_age_us{0U};    // 现在离收到最近一条指令（按收到时刻）
+        hal::os::Microseconds align_duration_us{0U}; // 最近一次 ALIGN 用了多久
+        std::uint32_t commands{0U};                  // 收到的 command.chassis 条数
+        std::uint32_t enable_count{0U};              // 进 ALIGN 的次数
+        std::uint32_t drive_failures{0U};            // Drive::update 失败的拍数
     };
 
     struct Report

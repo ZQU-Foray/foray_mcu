@@ -95,9 +95,9 @@ struct FrameHeader
 enum class FrameError : std::uint8_t
 {
     NONE = 0U,
-    HEADER = 1U, // 魔数、版本、未知标志位、长度越界、槽位数与保活位矛盾、保留字节非 0
-    CRC = 2U,    // CRC-32 不符
-    LAYOUT = 3U, // 槽位越过帧尾、载荷超过 486 B、槽位数与内容不符、帧尾有多余字节
+    HEADER = 1U,            // 魔数、版本、未知标志位、长度越界、槽位数与保活位矛盾、保留字节非 0
+    CRC = 2U,               // CRC-32 不符
+    LAYOUT = 3U,            // 槽位越过帧尾、载荷超过 486 B、槽位数与内容不符、帧尾有多余字节
     UNKNOWN_TYPE = 4U,      // 未注册的消息类型
     SLOT_FLAGS = 5U,        // 槽位标志有未知位
     CLASS_MISMATCH = 6U,    // 槽位标志与注册表的类不一致

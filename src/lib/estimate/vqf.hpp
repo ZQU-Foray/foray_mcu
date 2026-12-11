@@ -37,17 +37,17 @@ class Vqf final
    */
     struct Config final
     {
-        float tau_acc_seconds{3.0F};                    // τ_acc：加速度计低通时间常数，越大越信陀螺
-        bool rest_bias_est_enabled{true};               // 静止窗口内更新零偏
-        bool motion_bias_est_enabled{true};             // 运动过程中更新零偏
-        float bias_sigma_init_deg_per_sec{0.5F};        // 零偏初值标准差（deg/s）
-        float bias_forgetting_time_seconds{100.0F};     // 零偏方差从 0 涨到 (0.1 deg/s)^2 所需时间
-        float bias_clip_rad_per_sec{0.0349065851F};     // 零偏限幅，等价 2.0 deg/s
-        float bias_sigma_motion_deg_per_sec{0.1F};      // 运动更新的量测噪声（deg/s）
-        float bias_vertical_forgetting_factor{1.0e-4F}; // 运动更新中重力方向分量的遗忘因子
-        float bias_sigma_rest_deg_per_sec{0.03F};       // 静止更新的量测噪声（deg/s）
-        float rest_min_seconds{1.5F};                   // 方差持续低于阈值多久才算静止
-        float rest_filter_tau_seconds{0.5F};            // 静止判定用的低通时间常数
+        float tau_acc_seconds{3.0F};                         // τ_acc：加速度计低通时间常数，越大越信陀螺
+        bool rest_bias_est_enabled{true};                    // 静止窗口内更新零偏
+        bool motion_bias_est_enabled{true};                  // 运动过程中更新零偏
+        float bias_sigma_init_deg_per_sec{0.5F};             // 零偏初值标准差（deg/s）
+        float bias_forgetting_time_seconds{100.0F};          // 零偏方差从 0 涨到 (0.1 deg/s)^2 所需时间
+        float bias_clip_rad_per_sec{0.0349065851F};          // 零偏限幅，等价 2.0 deg/s
+        float bias_sigma_motion_deg_per_sec{0.1F};           // 运动更新的量测噪声（deg/s）
+        float bias_vertical_forgetting_factor{1.0e-4F};      // 运动更新中重力方向分量的遗忘因子
+        float bias_sigma_rest_deg_per_sec{0.03F};            // 静止更新的量测噪声（deg/s）
+        float rest_min_seconds{1.5F};                        // 方差持续低于阈值多久才算静止
+        float rest_filter_tau_seconds{0.5F};                 // 静止判定用的低通时间常数
         float rest_threshold_gyr_rad_per_sec{0.0349065851F}; // 陀螺方差阈值，等价 2.0 deg/s
         float rest_threshold_acc_meters_per_sec2{0.5F};      // 加速度计方差阈值
     };

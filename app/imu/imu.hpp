@@ -85,10 +85,10 @@ class Imu final
     struct Config
     {
         device::Bmi088 *imu;
-        device::Bmi088Heater *heater; // 精确标定与恒温要用；快窗口不依赖它，但恒温是长期精度的前提
+        device::Bmi088Heater *heater;    // 精确标定与恒温要用；快窗口不依赖它，但恒温是长期精度的前提
         hal::gpio::Pin *accel_interrupt; // 加速度计数据就绪（外部中断）
         hal::gpio::Pin *gyro_interrupt;  // 陀螺仪数据就绪（外部中断）
-        hal::nvs::Region *nvs; // 零偏-温度记录存这里；这块区不可用时只影响"复位后沿用标定"
+        hal::nvs::Region *nvs;           // 零偏-温度记录存这里；这块区不可用时只影响"复位后沿用标定"
         Parameters parameters;
     };
 
@@ -133,14 +133,14 @@ class Imu final
         std::uint32_t calibration_restarts;            // 标定窗口因运动、温度重启的次数
         hal::os::Microseconds calibration_sampling_us; // 累计处于采样状态的时间
         math::Vector3 calibrated_bias_rad_per_sec;     // 标定结果（DEGRADED 时为 0）
-        math::Vector3 bias_rad_per_sec;   // VQF 当前的零偏估计（发布的角速度扣的就是它）
-        bool rest_detected;               // VQF 当前是否判为静止（静止零偏更新是否在跑）
-        float rest_gyro_ratio;            // 陀螺侧偏离 / 阈值，1.0 为边界
-        float rest_accel_ratio;           // 加计侧偏离 / 阈值，1.0 为边界
-        float yaw_zero_rad;               // 进入 READY/DEGRADED 时扣掉的 yaw
-        hal::os::Microseconds settled_us; // 进入 READY/DEGRADED 的时刻（0：还在 SETTLING）
-        bool sensor_ready;                // BMI088 两个传感器都已配置好
-        bool sensor_error;                // BMI088 进入错误状态
+        math::Vector3 bias_rad_per_sec;                // VQF 当前的零偏估计（发布的角速度扣的就是它）
+        bool rest_detected;                            // VQF 当前是否判为静止（静止零偏更新是否在跑）
+        float rest_gyro_ratio;                         // 陀螺侧偏离 / 阈值，1.0 为边界
+        float rest_accel_ratio;                        // 加计侧偏离 / 阈值，1.0 为边界
+        float yaw_zero_rad;                            // 进入 READY/DEGRADED 时扣掉的 yaw
+        hal::os::Microseconds settled_us;              // 进入 READY/DEGRADED 的时刻（0：还在 SETTLING）
+        bool sensor_ready;                             // BMI088 两个传感器都已配置好
+        bool sensor_error;                             // BMI088 进入错误状态
     };
 
     [[nodiscard]] bool init(const Config &config) noexcept;
@@ -175,8 +175,8 @@ class Imu final
     estimate::GyroBiasCalibration quick_calibration_{};
     estimate::BiasStore store_{};
     StorageAccess storage_access_{}; // 存储包装函数的 context：init() 里填区指针，之后只在启动期置一次 waits
-    bool quick_applied_{false};   // 上电零偏已经定过（READY 或 DEGRADED）
-    bool precise_applied_{false}; // 后台精确标定的结果已交给 VQF
+    bool quick_applied_{false};      // 上电零偏已经定过（READY 或 DEGRADED）
+    bool precise_applied_{false};    // 后台精确标定的结果已交给 VQF
 
     // 记录还没写出去（上电 0.5 s 时温度寄存器可能还没更新）：等温度到了再写，超过 3 s 就丢掉
     struct PendingRecord

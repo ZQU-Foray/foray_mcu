@@ -51,8 +51,8 @@ class ImuCheck final
     /** 统计结果，调试器可读（只有运行 step() 的任务写）。 */
     struct Report
     {
-        std::uint32_t events; // 读到的 bringup.imu_event 次数
-        std::uint32_t lost_events; // 被覆盖、没读到的事件（Subscriber::lost_count，多个中断合并成一轮属正常）
+        std::uint32_t events;        // 读到的 bringup.imu_event 次数
+        std::uint32_t lost_events;   // 被覆盖、没读到的事件（Subscriber::lost_count，多个中断合并成一轮属正常）
         std::uint32_t gyro_samples;  // 处理的陀螺样本
         std::uint32_t accel_samples; // 处理的加速度计样本
         std::uint32_t late;          // 延迟超过 latency_limit_us 的次数

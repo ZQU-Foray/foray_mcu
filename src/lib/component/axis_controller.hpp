@@ -140,10 +140,10 @@ class AxisController final
     /** @brief 控制器配置。 */
     struct Config final
     {
-        AxisConfig axis[AxisCount]{};        // 每轴一份，互不影响
-        float max_torque_newton_meter{0.0F}; // 策略总限幅（输出轴 N·m）
-        float max_speed_rpm{0.0F};           // 速度目标与外环输出限幅（输出轴 rpm）
-        Mode initial_mode{Mode::SPEED};      // 上电默认模式
+        AxisConfig axis[AxisCount]{};                               // 每轴一份，互不影响
+        float max_torque_newton_meter{0.0F};                        // 策略总限幅（输出轴 N·m）
+        float max_speed_rpm{0.0F};                                  // 速度目标与外环输出限幅（输出轴 rpm）
+        Mode initial_mode{Mode::SPEED};                             // 上电默认模式
         FailurePolicy failure_policy{FailurePolicy::CLEAR_TARGETS}; // 命令失败时的目标策略
     };
 
