@@ -35,10 +35,10 @@ jobs:
       lint-c-setup-name: 'Set up Python'
       lint-c-detect: false
       lint-c-install-name: '安装 clang-format'
-      lint-c-install-run: 'pip install "clang-format==${CLANG_FORMAT_VERSION}"'
+      lint-c-install-run: 'pip install "clang-format==18.1.8"'
       lint-c-format-run: |
         if ! python tool/ci/format.py --check; then
-          echo "::error::C/C++ 文件不符合 .clang-format。本地执行 python tool/ci/format.py --fix（clang-format ${CLANG_FORMAT_VERSION}）后重新提交。"
+          echo "::error::C/C++ 文件不符合 .clang-format。本地执行 python tool/ci/format.py --fix（clang-format 18.1.8）后重新提交。"
           exit 1
         fi
 
