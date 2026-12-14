@@ -68,6 +68,26 @@
       }
     },
     {
+      "name": "sentry-chassis-debug",
+      "inherits": "arm-m33-base",
+      "displayName": "固件 Debug（哨兵底盘 × DM-MC01）",
+      "description": "产品节点 sentry_chassis_dm_mc01",
+      "cacheVariables": {
+        "PROFILE": "sentry_chassis_dm_mc01",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "sentry-chassis-release",
+      "inherits": "arm-m33-base",
+      "displayName": "固件 Release（哨兵底盘 × DM-MC01）",
+      "description": "产品节点 sentry_chassis_dm_mc01",
+      "cacheVariables": {
+        "PROFILE": "sentry_chassis_dm_mc01",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
       "name": "host-tests",
       "inherits": "base",
       "displayName": "宿主测试（框架 + platform/mock）",
@@ -127,6 +147,14 @@
     {
       "name": "arm-m33-release",
       "configurePreset": "arm-m33-release"
+    },
+    {
+      "name": "sentry-chassis-debug",
+      "configurePreset": "sentry-chassis-debug"
+    },
+    {
+      "name": "sentry-chassis-release",
+      "configurePreset": "sentry-chassis-release"
     },
     {
       "name": "host-tests",
