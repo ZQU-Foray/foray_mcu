@@ -52,7 +52,8 @@ inline constexpr std::array<std::size_t, GAIN_COUNT> GAIN_OFFSETS{offsetof(Gains
  */
 template <typename Tunable, std::size_t JointCount, std::size_t DriveCount, std::size_t VehicleCount>
 [[nodiscard]] constexpr std::array<param::Field, 2U * JointCount * GAIN_COUNT + 1U + DriveCount + VehicleCount>
-compose(const std::array<param::Field, DriveCount> &drive, const std::array<param::Field, VehicleCount> &vehicle) noexcept
+compose(const std::array<param::Field, DriveCount> &drive,
+        const std::array<param::Field, VehicleCount> &vehicle) noexcept
 {
     static_assert(JointCount <= MAX_JOINTS, "关节更多时把 SPEED_NAMES、POSITION_NAMES 加长");
     std::array<param::Field, 2U * JointCount * GAIN_COUNT + 1U + DriveCount + VehicleCount> table{};
@@ -61,10 +62,10 @@ compose(const std::array<param::Field, DriveCount> &drive, const std::array<para
     {
         for (std::size_t gain = 0U; gain < GAIN_COUNT; ++gain)
         {
-            table[next++] =
-                param::Field{SPEED_NAMES[joint][gain],
-                             param::FieldType::FLOAT,
-                             param::element_offset(offsetof(Tunable, speed), sizeof(Gains), joint) + GAIN_OFFSETS[gain]};
+            table[next++] = param::Field{SPEED_NAMES[joint][gain],
+                                         param::FieldType::FLOAT,
+                                         param::element_offset(offsetof(Tunable, speed), sizeof(Gains), joint) +
+                                             GAIN_OFFSETS[gain]};
         }
     }
     for (std::size_t joint = 0U; joint < JointCount; ++joint)
@@ -77,8 +78,7 @@ compose(const std::array<param::Field, DriveCount> &drive, const std::array<para
                                              GAIN_OFFSETS[gain]};
         }
     }
-    table[next++] =
-        param::Field{"default_dt_seconds", param::FieldType::FLOAT, offsetof(Tunable, default_dt_seconds)};
+    table[next++] = param::Field{"default_dt_seconds", param::FieldType::FLOAT, offsetof(Tunable, default_dt_seconds)};
     for (const param::Field &field : drive)
     {
         table[next++] = param::Field{field.name, field.type, offsetof(Tunable, drive) + field.offset};

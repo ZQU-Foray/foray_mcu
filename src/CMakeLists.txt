@@ -180,6 +180,8 @@ target_link_libraries(lib_estimate PUBLIC utils_math utils_crc lib_filter)
 framework_library(lib_kinematics
     lib/kinematics/kinematics.cpp
     lib/kinematics/kinematics.hpp
+    lib/kinematics/omni.cpp
+    lib/kinematics/omni.hpp
     lib/kinematics/swerve.cpp
     lib/kinematics/swerve.hpp)
 

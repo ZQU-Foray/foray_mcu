@@ -2,6 +2,7 @@
 #define CHASSIS_CHASSIS_HPP
 
 #include "chassis/fields.hpp"
+#include "chassis/omni_drive.hpp"
 #include "chassis/swerve_drive.hpp"
 #include "chassis/types.hpp"
 #include "driver/motor/joint.hpp"
@@ -34,7 +35,7 @@ namespace chassis
 /**
  * @brief 轮式底盘，运动学由策略 DriveType 给。
  *
- * 策略提供（见 SwerveDrive）：
+ * 策略提供（见 SwerveDrive、OmniDrive）：
  * - 常量 WHEEL_COUNT、STEER_COUNT（没有舵时为 0，舵的代码与参数都不编进来）；
  * - 类型 Parameters、VehicleParameters（至少有 enabled、command_timeout_us）、Output，
  *   字段表 PARAMETER_FIELDS、VEHICLE_FIELDS；
@@ -276,13 +277,18 @@ class BasicChassis final
 
 /** 舵轮底盘：4 轮 + 4 舵。 */
 using SwerveChassis = BasicChassis<SwerveDrive>;
+/** 全向轮底盘：4 轮，没有舵。 */
+using OmniChassis = BasicChassis<OmniDrive>;
 
 // 成员函数只在 chassis.cpp 里实例化一次；新增构型时在两处各加一行
 extern template class BasicChassis<SwerveDrive>;
+extern template class BasicChassis<OmniDrive>;
 
 // 字段表要覆盖 Tunable 的每个字段：漏一项、两项同偏移、偏移不对齐、名字重复都在编译期报出来
 static_assert(param::check_fields<SwerveChassis::Tunable>(SwerveChassis::TUNABLE_FIELDS),
               "舵轮底盘的字段表要覆盖 Tunable 的每个字段");
+static_assert(param::check_fields<OmniChassis::Tunable>(OmniChassis::TUNABLE_FIELDS),
+              "全向轮底盘的字段表要覆盖 Tunable 的每个字段");
 
 } // namespace chassis
 

@@ -827,5 +827,6 @@ float BasicChassis<DriveType>::steer_output(const std::size_t index,
 }
 
 template class BasicChassis<SwerveDrive>;
+template class BasicChassis<OmniDrive>;
 
 } // namespace chassis

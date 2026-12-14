@@ -53,6 +53,11 @@ int main()
     chassis::Status::Config missing = config;
     missing.steers[2] = nullptr;
     assert(!status.init(missing));
+    chassis::Status::Config wrong_count = config; // 舵的个数与给的指针对不上、个数超出
+    wrong_count.steer_count = 0U;
+    assert(!status.init(wrong_count));
+    wrong_count.steer_count = chassis::Status::MAX_STEERS + 1U;
+    assert(!status.init(wrong_count));
     chassis::Status::Config no_chassis = config;
     no_chassis.chassis = nullptr;
     assert(!status.init(no_chassis));

@@ -55,6 +55,10 @@ host_test(dm_motor
 host_test(swerve
     SOURCES unit/kinematics/swerve_test.cpp
     LINK lib_kinematics)
+# 全向轮运动学：45° 布置的手算值、正逆解互逆、冗余、饱和缩放与退化布置
+host_test(omni
+    SOURCES unit/kinematics/omni_test.cpp
+    LINK lib_kinematics)
 # 底盘电机组：4 轮 + 4 舵经 DjiMotor 与 mock CAN，闭环只经关节 Joint。
 host_test(chassis
     SOURCES unit/chassis/chassis_test.cpp
@@ -73,6 +77,13 @@ foreach(scenario
         timeout drive_failed disabled no_command vehicle_off gate joint_fault wrap manual capture reject)
     add_test(NAME chassis_vehicle_${scenario} COMMAND test_chassis_vehicle ${scenario})
 endforeach()
+# 全向轮底盘：换算（纯计算）与整车模式的闭环仿真（含没有舵时的 chassis.state）。
+host_test(chassis_omni_drive
+    SOURCES unit/chassis/omni_drive_test.cpp
+    LINK app_chassis)
+host_test(chassis_omni_vehicle
+    SOURCES unit/chassis/omni_vehicle_test.cpp
+    LINK app_chassis platform_mock)
 # 底盘的 chassis.state（L3 的最小版本）：关节由测试经 JointLink 扮演驱动。
 host_test(chassis_status
     SOURCES unit/chassis/status_test.cpp

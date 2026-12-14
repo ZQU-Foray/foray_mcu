@@ -47,6 +47,8 @@ app_library(app_chassis
     chassis/command_shaper.cpp
     chassis/command_shaper.hpp
     chassis/fields.hpp
+    chassis/omni_drive.cpp
+    chassis/omni_drive.hpp
     chassis/status.cpp
     chassis/status.hpp
     chassis/swerve_drive.cpp
