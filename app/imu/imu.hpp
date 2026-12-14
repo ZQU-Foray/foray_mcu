@@ -85,10 +85,10 @@ class Imu final
     struct Config
     {
         device::Bmi088 *imu;
-        device::Bmi088Heater *heater; // 精确标定与恒温要用；快窗口不依赖它，但恒温是长期精度的前提
+        device::Bmi088Heater *heater; // 可以为空：不加热，后台精确标定一直等温度，只用快窗口的零偏
         hal::gpio::Pin *accel_interrupt; // 加速度计数据就绪（外部中断）
         hal::gpio::Pin *gyro_interrupt;  // 陀螺仪数据就绪（外部中断）
-        hal::nvs::Region *nvs; // 零偏-温度记录存这里；这块区不可用时只影响"复位后沿用标定"
+        hal::nvs::Region *nvs; // 零偏-温度记录存这里；为空或不可用时只影响"复位后沿用标定"
         Parameters parameters;
     };
 

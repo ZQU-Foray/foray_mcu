@@ -8,7 +8,8 @@
 //   busy_runtime 写零偏记录时存储器忙：留着这条，下一拍重试；放开后写进去
 //   busy_boot    启动期要压缩、存储器忙：init() 边等边写，成功
 //   busy_boot_timeout 启动期一直忙：init() 等到上限后放弃，能力照常运行、不卡住
-//   reject   参数检查：没有加热器、安装方向无效、发布间隔为 0、快速窗口为 0
+//   bare     板子没有加热器与存储区：快速零偏进 READY，不加热、不存记录
+//   reject   参数检查：缺外设、安装方向无效、发布间隔为 0、快速窗口为 0
 #include "imu/imu.hpp"
 #include "lib/estimate/bias_store.hpp"
 #include "mock_hal.hpp"
@@ -588,17 +589,41 @@ int scenario_busy_boot_timeout()
     return 0;
 }
 
+int scenario_bare()
+{
+    setup_sensor();
+    g_registers[ACCEL][0x22] = 40; // 23 + 40 × 0.125 = 28 ℃：没有加热时的温度
+    imu::Imu capability;
+    assert(capability.init(imu::Imu::Config{
+        &g_sensor, nullptr, &g_accel_pin, &g_gyro_pin, nullptr, fast_parameters(estimate::IDENTITY_AXIS_MAPPING)}));
+    assert(!capability.report().store_available && !capability.report().store_has_bias);
+    topic::Subscriber<topics::imu::Attitude> attitude_topic{topics::imu::attitude};
+    bring_up(capability);
+
+    set_gyro(0, 0, 17);
+    run(capability, 5000000U, [](std::uint32_t) {});
+    assert(capability.report().state == topics::imu::State::READY);
+    assert(capability.report().bias_source == imu::Imu::BiasSource::QUICK);
+    assert(!capability.report().precise_applied);
+    assert(capability.report().store_written == 0U && capability.report().store_busy == 0U &&
+           capability.report().store_dropped == 0U);
+    topics::imu::Attitude attitude{};
+    assert(attitude_topic.update(attitude) && attitude.valid);
+    assert(std::fabs(attitude.gyro_rad_per_sec[2]) < 2e-4F);
+    assert(g_nvs.is_erased(0U, 1U)); // 没给的区不会去碰
+    std::puts("imu bare: 全部通过");
+    return 0;
+}
+
 int scenario_reject()
 {
     setup_sensor();
     imu::Imu capability;
     imu::Imu::Parameters parameters = fast_parameters(estimate::IDENTITY_AXIS_MAPPING);
-    assert(!capability.init(
-        imu::Imu::Config{&g_sensor, nullptr, &g_accel_pin, &g_gyro_pin, &g_nvs, parameters})); // 没有加热器
-    // 缺外设：中断引脚、零偏记录区
+    // 缺外设：传感器、中断引脚
+    assert(!capability.init(imu::Imu::Config{nullptr, &g_heater, &g_accel_pin, &g_gyro_pin, &g_nvs, parameters}));
     assert(!capability.init(imu::Imu::Config{&g_sensor, &g_heater, nullptr, &g_gyro_pin, &g_nvs, parameters}));
     assert(!capability.init(imu::Imu::Config{&g_sensor, &g_heater, &g_accel_pin, nullptr, &g_nvs, parameters}));
-    assert(!capability.init(imu::Imu::Config{&g_sensor, &g_heater, &g_accel_pin, &g_gyro_pin, nullptr, parameters}));
     parameters.mounting = estimate::AxisMapping{{0U, 0U, 2U}, {1, 1, 1}};
     assert(!capability.init(
         imu::Imu::Config{&g_sensor, &g_heater, &g_accel_pin, &g_gyro_pin, &g_nvs, parameters})); // 安装方向不是旋转
@@ -653,6 +678,10 @@ int main(int argc, char **argv)
     if (argc == 2 && std::strcmp(argv[1], "busy_boot_timeout") == 0)
     {
         return scenario_busy_boot_timeout();
+    }
+    if (argc == 2 && std::strcmp(argv[1], "bare") == 0)
+    {
+        return scenario_bare();
     }
     if (argc == 2 && std::strcmp(argv[1], "reject") == 0)
     {

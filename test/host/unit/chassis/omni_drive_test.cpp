@@ -25,10 +25,8 @@ constexpr std::array<float, OmniDrive::STEER_COUNT> NO_STEER{};
 OmniDrive::Parameters parameters()
 {
     OmniDrive::Parameters value{};
-    value.wheels = {{{0.2F, 0.2F, 0.75F * PI},
-                     {-0.2F, 0.2F, -0.75F * PI},
-                     {-0.2F, -0.2F, -0.25F * PI},
-                     {0.2F, -0.2F, 0.25F * PI}}};
+    value.wheels = {
+        {{0.2F, 0.2F, 0.75F * PI}, {-0.2F, 0.2F, -0.75F * PI}, {-0.2F, -0.2F, -0.25F * PI}, {0.2F, -0.2F, 0.25F * PI}}};
     value.wheel_radius_m = RADIUS;
     value.maximum_wheel_speed_mps = 3.0F;
     value.maximum_speed_mps = 2.0F;

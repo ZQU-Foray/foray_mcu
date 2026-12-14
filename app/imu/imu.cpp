@@ -79,8 +79,7 @@ bool nvs_erase(void *context) noexcept
 
 bool Imu::init(const Config &config) noexcept
 {
-    if (config.imu == nullptr || config.heater == nullptr || config.accel_interrupt == nullptr ||
-        config.gyro_interrupt == nullptr || config.nvs == nullptr ||
+    if (config.imu == nullptr || config.accel_interrupt == nullptr || config.gyro_interrupt == nullptr ||
         !estimate::is_valid_axis_mapping(config.parameters.mounting) || config.parameters.publish_period_us == 0U ||
         !std::isfinite(config.parameters.heater_target_celsius) ||
         !std::isfinite(config.parameters.bias_update_temperature_celsius) ||
@@ -100,8 +99,11 @@ bool Imu::init(const Config &config) noexcept
     // 零偏-温度记录：区满或中间有坏记录时在这里压缩（整区擦除），必须在只有启动代码跑的时候。
     // 启动期遇忙就等（启动期是单线程，中断开着，外部 Flash 的编程完成靠中断）；init() 之后进任务，忙就推迟。
     storage_access_ = StorageAccess{config.nvs, true};
-    const estimate::BiasStore::Storage storage{
-        &storage_access_, nvs_size, nvs_granularity, nvs_read, nvs_write, nvs_erase};
+    // 板子没有存储区时不给后端：记录层按"没有存储"运行，每次上电走静止窗口。
+    const estimate::BiasStore::Storage storage =
+        config.nvs != nullptr
+            ? estimate::BiasStore::Storage{&storage_access_, nvs_size, nvs_granularity, nvs_read, nvs_write, nvs_erase}
+            : estimate::BiasStore::Storage{};
     if (!store_.init(storage, config.parameters.bias_store))
     {
         return false;
@@ -132,11 +134,14 @@ bool Imu::init(const Config &config) noexcept
     {
         return false;
     }
-    if (!config.heater->init() || !config.heater->set_target_celsius(config.parameters.heater_target_celsius))
+    if (config.heater != nullptr)
     {
-        return false;
+        if (!config.heater->init() || !config.heater->set_target_celsius(config.parameters.heater_target_celsius))
+        {
+            return false;
+        }
+        config.heater->set_enabled(true);
     }
-    config.heater->set_enabled(true);
 
     report_ = Report{};
     report_.state = topics::imu::State::SETTLING;
@@ -179,7 +184,10 @@ void Imu::step(hal::os::Microseconds now) noexcept
     {
         handle_sample(record, gyroscope);
     }
-    config_.heater->process(imu.get_temperature());
+    if (config_.heater != nullptr)
+    {
+        config_.heater->process(imu.get_temperature());
+    }
     report_.sensor_ready = imu.is_ready();
     report_.sensor_error = imu.get_state() == device::Bmi088::State::ERROR;
 

@@ -22,10 +22,8 @@ constexpr float SQRT_HALF{0.70710678119F};
 Omni::Config config()
 {
     Omni::Config value{};
-    value.wheels = {{{0.2F, 0.2F, 0.75F * PI},
-                     {-0.2F, 0.2F, -0.75F * PI},
-                     {-0.2F, -0.2F, -0.25F * PI},
-                     {0.2F, -0.2F, 0.25F * PI}}};
+    value.wheels = {
+        {{0.2F, 0.2F, 0.75F * PI}, {-0.2F, 0.2F, -0.75F * PI}, {-0.2F, -0.2F, -0.25F * PI}, {0.2F, -0.2F, 0.25F * PI}}};
     value.maximum_wheel_speed_mps = 3.0F;
     return value;
 }

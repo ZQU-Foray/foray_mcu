@@ -83,8 +83,7 @@ struct Plant
                 force_x += force * ux;
                 force_y += force * uy;
                 moment += force * (X[index] * uy - Y[index] * ux);
-                rate[index] +=
-                    (torque[index] - WHEEL_DAMPING * rate[index] - RADIUS * force) / WHEEL_INERTIA * step;
+                rate[index] += (torque[index] - WHEEL_DAMPING * rate[index] - RADIUS * force) / WHEEL_INERTIA * step;
                 angle[index] += rate[index] * step;
             }
             const double acceleration_x = force_x / MASS + wz * vy;
@@ -148,11 +147,8 @@ struct Rig
     /** 重新 init 底盘、车停在原点；时间继续往前走。 */
     void restart(const Chassis::Parameters &value)
     {
-        require(chassis.init(Chassis::Config{{&wheels[0], &wheels[1], &wheels[2], &wheels[3]},
-                                             {},
-                                             value,
-                                             capture.data(),
-                                             capture.size()}),
+        require(chassis.init(Chassis::Config{
+                    {&wheels[0], &wheels[1], &wheels[2], &wheels[3]}, {}, value, capture.data(), capture.size()}),
                 "底盘 init 失败");
         plant = Plant{};
         torque = {};
