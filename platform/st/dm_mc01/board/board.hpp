@@ -49,7 +49,7 @@ inline constexpr bool SPI_ASYNC{true};
 // ---- UART：波特率与帧格式由 CubeMX2 配置 ----
 // UART7：SBUS 接口（100 kbps、8E2），只接了 RX，write() 返回 UNSUPPORTED。
 inline port::uart::Port UART_SBUS{0U};
-// USART2、UART5：两路 RS485，2 Mbps 8N1，方向由 DE 硬件切换。半双工：同一对线上两端不能同时发。
+// USART2、UART5：两路 RS485，1 Mbps 8N1（与 DM-MC02 的板间链路相同），方向由 DE 硬件切换。半双工：同一对线上两端不能同时发。
 inline port::uart::Port UART_RS485_1{1U};
 inline port::uart::Port UART_RS485_2{2U};
 // USART1、USART3：115200 bps 8N1，收发都可用。

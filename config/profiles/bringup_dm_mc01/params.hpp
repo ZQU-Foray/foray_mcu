@@ -51,7 +51,7 @@ inline constexpr bringup::Indicator::Parameters INDICATOR = []
 }();
 
 // RS485 自检：两个口各一份，默认都是应答端；对接后用调试器把其中一个设为发起端。
-// 2 Mbps 下请求、应答各 32 字节约 0.16 ms；周期与超时同 DM-MC02
+// 1 Mbps 下请求、应答各 32 字节约 0.32 ms；波特率、周期与超时同 DM-MC02
 inline constexpr bringup::LinkCheck::Parameters LINK_CHECK = []
 {
     bringup::LinkCheck::Parameters p{};

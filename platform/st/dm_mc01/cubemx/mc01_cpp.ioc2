@@ -6292,7 +6292,7 @@ solution:
               },
               "basic": {
                 "mode": "async",
-                "baud_rate": 2000000,
+                "baud_rate": 1000000,
                 "word_length": "8",
                 "parity": "NONE",
                 "stop_bit": "1",
@@ -6905,7 +6905,7 @@ solution:
               },
               "basic": {
                 "mode": "async",
-                "baud_rate": 2000000,
+                "baud_rate": 1000000,
                 "word_length": "8",
                 "parity": "NONE",
                 "stop_bit": "1",
