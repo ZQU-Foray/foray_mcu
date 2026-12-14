@@ -20,28 +20,29 @@
 namespace params
 {
 
-// 4 个全向轮（M3508 + C620），都在 CAN1；角位按 左上、左下、右下、右上（逆时针）。ID 是占位，按实车改
+// 4 个全向轮（M3508 换 268:17 减速箱 + C620），都在 CAN1。
+// 电调 ID 从左上起逆时针：左上 1、左下 2、右下 3、右上 4，与代码里的角位顺序相同
 inline constexpr std::array<std::uint8_t, 4> WHEEL_ESC_ID{1U, 2U, 3U, 4U};
 
 // 轮关节的最大力矩与最大转速：驱动与底盘能力用同一份。
-// 3 N·m 是 M3508 原装 19.2 减速箱的连续额定；C620 按 3 ms 收不到指令就不出力处理
-inline constexpr float WHEEL_MAXIMUM_TORQUE_NEWTON_METER{3.0F};
-inline constexpr float WHEEL_MAXIMUM_SPEED_RAD_PER_SECOND{40.0F};
+// 与步兵底盘的车轮相同：机械上限取手册堵转 3.69 N·m，连续额定 2.46 由转速环的输出限幅管
+inline constexpr float WHEEL_MAXIMUM_TORQUE_NEWTON_METER{3.69F};
+inline constexpr float WHEEL_MAXIMUM_SPEED_RAD_PER_SECOND{30.0F};
 
 inline constexpr std::array<device::JointMechanics, 4> WHEEL_MECHANICS = []
 {
     std::array<device::JointMechanics, 4> p{};
     for (device::JointMechanics &wheel : p)
     {
-        wheel.gear_ratio = 1.0F; // 减速箱已含在电机型号里，轮子直接装在输出轴上
+        wheel.gear_ratio = 1.0F; // 268/17 已含在电机型号里，轮子直接装在输出轴上
         wheel.command_timeout_us = 3000U;
         wheel.maximum_torque_newton_meter = WHEEL_MAXIMUM_TORQUE_NEWTON_METER;
     }
     // 方向：轮子正转时，轮心要朝下面 CHASSIS 里写的 direction_rad 走。架空轮子逐个标定
-    p[0].direction = 1; // 左上
-    p[1].direction = 1; // 左下
-    p[2].direction = 1; // 右下
-    p[3].direction = 1; // 右上
+    p[0].direction = 1; // 左上（ID 1）
+    p[1].direction = 1; // 左下（ID 2）
+    p[2].direction = 1; // 右下（ID 3）
+    p[3].direction = 1; // 右上（ID 4）
     return p;
 }();
 
@@ -51,7 +52,7 @@ inline constexpr chassis::OmniChassis::Parameters CHASSIS = []
     constexpr float PI{3.14159265359F};
     OmniChassis::Parameters p{};
 
-    // 增益是 M3508 换 268:17 减速箱时的台架空载值，先借用；装车后在轮子上重新整定
+    // 增益是同一型号（268:17）的台架空载整定值；装车后在轮子上复调
     chassis::Gains speed{};
     speed.kp = 0.5F;
     speed.ki = 2.5F;
@@ -78,7 +79,7 @@ inline constexpr chassis::OmniChassis::Parameters CHASSIS = []
     p.tunable.drive.wheels[3] = {0.20F, -0.20F, 0.25F * PI};   // 右上
     p.tunable.drive.wheel_radius_m = 0.076F;
     // 速度与加速度先按落地低速给，上车后逐步放开
-    p.tunable.drive.maximum_wheel_speed_mps = 1.50F; // ≤ 0.076 × 40 = 3.04
+    p.tunable.drive.maximum_wheel_speed_mps = 1.50F; // ≤ 0.076 × 30 = 2.28
     p.tunable.drive.maximum_speed_mps = 0.50F;
     p.tunable.drive.maximum_rate_rad_per_second = 2.0F;
     p.tunable.drive.acceleration_mps2 = 1.0F;
@@ -93,7 +94,7 @@ inline constexpr chassis::OmniChassis::Parameters CHASSIS = []
     return p;
 }();
 
-// IMU（外接 BMI088）：给 chassis.state 的 wz 用。陀螺先用 1000 Hz / 116 Hz 档。安装方向是占位，上板核对。
+// IMU（外接 BMI088）：给 chassis.state 的 wz 用。陀螺先用 1000 Hz / 116 Hz 档。z 轴朝上；x 轴是否朝车头还没核对。
 // 不加热、不存零偏：每次上电要静止约 0.5 s；精确标定等不到恒温，不会触发
 inline constexpr imu::Imu::Parameters IMU = []
 {
@@ -108,7 +109,8 @@ inline constexpr imu::Imu::Parameters IMU = []
     return p;
 }();
 
-// 电流计分电板：每个轮用分电板的哪一路，0xFF = 未接。占位，接线确定后改
+// 电流计分电板：每个轮用分电板的哪一路，0xFF = 未接。
+// 分电板的路与电调 ID 一一对应：第 0 路接 ID 1，依此类推
 inline constexpr power_meter::PowerMeter::Parameters POWER_METER = []
 {
     power_meter::PowerMeter::Parameters p{};

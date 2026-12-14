@@ -36,10 +36,10 @@ static_assert(!device::Bmi088::REQUIRES_SPI_ASYNC || board::SPI_ASYNC, "BMI088 �
 
 // 编译期检查：1 kHz 的带宽（4 台电机：4 条反馈 + 1 条控制帧）。
 constexpr device::DjiMotor::Config LOAD_CONFIG{
-    {device::DjiMotor::Motor{nullptr, device::dji::M3508, 1U, device::JointMechanics{}},
-     device::DjiMotor::Motor{nullptr, device::dji::M3508, 2U, device::JointMechanics{}},
-     device::DjiMotor::Motor{nullptr, device::dji::M3508, 3U, device::JointMechanics{}},
-     device::DjiMotor::Motor{nullptr, device::dji::M3508, 4U, device::JointMechanics{}}},
+    {device::DjiMotor::Motor{nullptr, device::dji::M3508_268_17, 1U, device::JointMechanics{}},
+     device::DjiMotor::Motor{nullptr, device::dji::M3508_268_17, 2U, device::JointMechanics{}},
+     device::DjiMotor::Motor{nullptr, device::dji::M3508_268_17, 3U, device::JointMechanics{}},
+     device::DjiMotor::Motor{nullptr, device::dji::M3508_268_17, 4U, device::JointMechanics{}}},
     4U};
 static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(LOAD_CONFIG, 1000U)) <= 80U,
               "CAN1 在 1 kHz 下超载");
@@ -54,7 +54,7 @@ device::DjiMotor::Config wheel_motors()
     for (std::size_t index = 0U; index < Chassis::WHEEL_COUNT; ++index)
     {
         config.motors[index] = {
-            &g_wheels[index], device::dji::M3508, params::WHEEL_ESC_ID[index], params::WHEEL_MECHANICS[index]};
+            &g_wheels[index], device::dji::M3508_268_17, params::WHEEL_ESC_ID[index], params::WHEEL_MECHANICS[index]};
     }
     return config;
 }
