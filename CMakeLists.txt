@@ -1,7 +1,7 @@
 # foray_mcu 构建入口：顶层只做工具链检查、选项与组合（评审报告 §5.2、§5.4）。
 #
 # 三种构建，用 CMakePresets.json 选择：
-#   固件  cmake --preset arm-debug | arm-release    交叉编译，唯一的开关是 -DPROFILE=<名称>，
+#   固件  cmake --preset arm-debug | arm-release    交叉编译（DM-MC01 用 arm-m33-debug | arm-m33-release），唯一的开关是 -DPROFILE=<名称>，
 #                                                   板卡、能力、参数都来自 config/profiles/<名称>/profile.cmake
 #   宿主  cmake --preset host-tests                 框架 + platform/mock + 能力（app/，不含任务运行器）+ 宿主测试（ctest）
 #   框架  cmake --preset framework | framework-m0plus
@@ -115,7 +115,9 @@ elseif(CMAKE_CROSSCOMPILING)
     add_executable(${firmware})
     target_link_libraries(${firmware} PRIVATE assembly_${PROFILE_ID} port_${BOARD_ID})
     add_firmware_outputs(${firmware})
-    add_flash_targets(${firmware} "${BOARD_OPENOCD_CONFIG}")
+    if(BOARD_OPENOCD_CONFIG) # OpenOCD 不支持的芯片不给配置，也就没有 flash target
+        add_flash_targets(${firmware} "${BOARD_OPENOCD_CONFIG}")
+    endif()
 else()
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         message(FATAL_ERROR "宿主构建需要 GCC 或 Clang（当前为 ${CMAKE_CXX_COMPILER_ID}）")

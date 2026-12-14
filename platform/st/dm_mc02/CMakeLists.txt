@@ -15,6 +15,7 @@
 #   - 手写的 port 带严格告警（-Wextra -Werror），厂商与生成代码不带。
 set(cubemx_dir "${CMAKE_CURRENT_SOURCE_DIR}/cubemx")
 set(port_dir "${CMAKE_CURRENT_SOURCE_DIR}/port")
+set(common_dir "${PROJECT_SOURCE_DIR}/platform/st/common") # ST 各板共用：实现类的声明、Notifier
 
 # CubeMX 生成的宏与 include 路径（迁移源 cmake/stm32cubemx/CMakeLists.txt 的 MX_Defines_Syms 与 MX_Include_Dirs）。
 set(cubemx_definitions
@@ -188,7 +189,7 @@ add_library(port_${BOARD_ID} OBJECT
     port/UsbCdc.h)
 enable_strict_warnings(port_${BOARD_ID})
 # OS 实现的板级钩子在 port/os/critical_section.cpp 里，声明在 platform/os/os_port.hpp
-target_include_directories(port_${BOARD_ID} PRIVATE "${PROJECT_SOURCE_DIR}/platform/os")
+target_include_directories(port_${BOARD_ID} PRIVATE "${PROJECT_SOURCE_DIR}/platform/os" "${common_dir}/port")
 # board：board.hpp（外设对象、外设个数）与 peripherals.hpp（实现类），port 用它核对外设表；utils_concurrency：接收队列。
 target_link_libraries(port_${BOARD_ID} PRIVATE hal hal_os utils_concurrency board_${BOARD_ID})
 link_object_library(port_${BOARD_ID}
@@ -206,9 +207,10 @@ set(linker_script "${cubemx_dir}/STM32H723xG_flash.ld")
 # 自定义段（.axi_bss）放 board/overlay.ld，作为第二个 -T 追加，不改生成的脚本（Q9）。
 # 两个 -T 必须在同一次调用里给，保证生成脚本在前。
 set(linker_overlay "${CMAKE_CURRENT_SOURCE_DIR}/board/overlay.ld")
-add_library(board_${BOARD_ID} OBJECT "${linker_script}" "${linker_overlay}" board/board.hpp board/peripherals.hpp)
+add_library(board_${BOARD_ID} OBJECT "${linker_script}" "${linker_overlay}" board/board.hpp board/peripherals.hpp
+    "${common_dir}/board/stm32_peripherals.hpp")
 set_target_properties(board_${BOARD_ID} PROPERTIES LINKER_LANGUAGE C)
-target_include_directories(board_${BOARD_ID} INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/board")
+target_include_directories(board_${BOARD_ID} INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/board" "${common_dir}/board")
 target_link_libraries(board_${BOARD_ID} INTERFACE hal)
 target_link_options(board_${BOARD_ID} INTERFACE "-T${linker_script}" "-T${linker_overlay}")
 set_property(TARGET board_${BOARD_ID} APPEND PROPERTY INTERFACE_LINK_DEPENDS

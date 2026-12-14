@@ -4391,6 +4391,105 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - **能力在 `init()` 里自己登记**（`Config` 带登记表指针与名字）：能力要知道登记表与命名。否决。
 - **本步就做通信口**：协议未定（负责人选了后定）。
 
+## Decision-20261208-01（G5 提前并分三步；G5a：DM-MC01（STM32C593）裸机 bringup，同厂商共用代码放 `platform/st/common`，Accepted）
+
+- **Date**：2026-12-08
+- **Status**：**Accepted**（负责人 2026-12-08："登记吧，然后开始写 c593 的裸机 bringup，也就是先做 g5"）。细节由 AI 定，代码由 AI 编写，负责人上板
+- **Source**：Decision-20261204-02 第 5 条（按厂商的板级适配）；架构 §3.7"同一厂商的板之间要共用代码时先登记"；plan.md G5
+- **修订**：
+  - plan.md 的顺序：G5 排到 G4b（参数通信口）之前，并分成 G5a、G5b、G5c；
+  - 第二块板从 F407 C 板改为 DM-MC01：先用手上的板检验"换芯片不改上层"，F407 仍在阶段 B；
+  - 规则 12：`platform/st/` 下加 `dm_mc01` 与共用目录 `common`；
+  - 规则 16 第 3 处、规则 7：C5 的生成工程没有 USER CODE 区，启动入口的调用写在生成区之外（第 3 点）。
+- **影响范围**：`platform/st/common`、`platform/st/dm_mc01`（新增）；`platform/st/dm_mc02` 只把五个实现类的声明与 `Notifier` 移到共用目录，生成的固件不变；新的工具链文件与 preset；`config/` 加一个 profile 与组合根；`arch_check.py`、CI、文档。`src/`、`app/` 不改。
+
+**Context**：
+
+- DM-MC01 V2：STM32C593RET6，Cortex-M33 144 MHz，单精度 FPU，512 KB Flash、256 KB RAM，没有 D-cache。板载 BMI088、蜂鸣器、SBUS、两路 CAN、两路 RS485；没有外部 Flash。
+- C5 只有 CubeMX2 与 HAL2：句柄类型、函数签名、回调都和 H7、F4 的 HAL 不同，外设的 `.cpp` 不能共用。能共用的是实现类的声明（只存下标、不含厂商类型）与 `Notifier`。
+- HAL2 的几处行为决定了 port 的写法（读 2.1.0 源码得出，未上板）：
+  - 生成配置里 `USE_HAL_CHECK_PROCESS_STATE` 为 0，HAL 不检查句柄是否空闲，重复启动不会报错；
+  - 串口的接收 DMA 是循环链表模式，空闲、半满、满三种事件都不停 DMA；接收超时只要开着，在"接收到空闲"模式下就被当成错误，接收随之停止；
+  - SPI 全双工结束（EOT）时发送 DMA 的中断可能还没处理，这时启动下一次传输会失败在一半。
+
+**Decision**：
+
+1. **G5 分三步**：
+   - **G5a**（本条）：DM-MC01 裸机 bringup，外设按"共用实现 + 板级映射表"写；
+   - **G5b**：DM-MC02 的 HAL1 实现改成同样的结构，两块板台架回归；
+   - **G5c**：`board.hpp` 与映射表从 `.ioc`、`.ioc2` 生成。
+   - 分开的理由：G5a 不动 DM-MC02 的行为，`dev` 随时能上车；有了第二块板，再抽 HAL1 的共用部分才知道哪些真的共用。
+2. **同厂商共用代码放 `platform/st/common/`**，内部沿用板目录的两分：
+   - `board/stm32_peripherals.hpp`：CAN、GPIO、PWM、SPI、UART 五个实现类的声明，给各板的 `board.hpp` 用，可见范围与规则 1 相同；
+   - `port/notifier.hpp`：中断通知；
+   - `port/hal2/`：HAL2 系列的外设实现、时基与临界区。它们编进各板的 `port_<板>`，从本板的 `port/board_map.hpp` 取映射表，表长与 `board.hpp` 的个数用 `static_assert` 核对。`common` 不是板，没有自己的 target。
+3. **DM-MC01 的板级**（`platform/st/dm_mc01`，profile `bringup_dm_mc01`，`BOARD_OS` 只有 `baremetal`）：
+   - `cubemx/` 放 CubeMX2 导出物与 `.ioc2`，只留构建用到的厂商文件，不手改。导出的 `main.c` 没有 USER CODE 区，不编译；
+   - 入口写在生成区之外的 `port/main.cpp`：`mx_system_init()` → `boot_init()` → `boot_init_rtos()`（裸机上不返回）。任何一步失败就停在死循环里，由调试器看。因此允许 `port` 依赖 `boot`；
+   - 主循环与中断共用一个栈，生成脚本只给 1 KB。`board/overlay.ld` 重新给栈的符号赋值，改用 RAM 顶部的 16 KB，并用 `ASSERT` 防止压到静态数据；启动代码把栈底写进 MSPLIM，溢出会触发硬件异常；
+   - 外设中断都在优先级 5，临界区用 BASEPRI，与 DM-MC02 相同。时基用 TIM5。
+4. **首版能力**：心跳、监视、IMU、CAN×2（只收）、SBUS、RS485 自检、蜂鸣器。不含 USB（CubeMX2 的导出只有 PCD，没有 CDC 类）、参数存储（没有外部 Flash）与达妙电机检查（会让电机转动）。加热不开：DM-MC02 的热模型不适用于这块板，加热电源脚保持关。
+5. **姿态解算的 double**（例外 X-06）：C593 没有双精度 FPU，`vqf.cpp` 走软件库。bringup 先接受，陀螺用 1000 Hz 档；上板量出耗时后，再定改单精度还是加编译期检查。
+6. **烧录**：OpenOCD 0.12.0 没有 STM32C5 的配置，厂商例程用 pyOCD 加 ST 的 DFP 包。`board.cmake` 可以不给 OpenOCD 配置，这时不生成 `flash` target；pyOCD 的用法写在 `tool/flash/README.md`。
+
+**验收**：
+
+- `src/`、`app/` 零改动；DM-MC02 四个固件的 `.bin` 与改动前逐字节相同；
+- DM-MC01 固件 Debug、Release 零告警，依赖图、HAL 回调、接口类检查通过；
+- 上板：心跳与监视正常；IMU 就绪、姿态随板转动；两路 CAN 能收；SBUS 能解出帧；两个 RS485 口对接互发无坏帧；主循环单轮最长耗时有记录。
+
+**Alternatives / Rejected**：
+
+- **先把 DM-MC02 改成共用结构，再加新板**：要先动正在用的板，而且只凭一块板猜不准该共用什么。否决。
+- **共用代码直接放 `platform/st/`**：和板目录混在一层，规则 1、12 的路径判断要另写。否决。
+- **在导出的 `main.c` 里加 `boot_*` 调用**：没有 USER CODE 区，重新导出就丢。否决。
+- **直接改生成的链接脚本**：违反生成区冻结。否决。
+
+## Decision-20261208-02（DM-MC01 也跑 FreeRTOS；内核源码放 `platform/os/third_party/freertos`，Accepted）
+
+- **Date**：2026-12-08
+- **Status**：**Accepted**（负责人 2026-12-08："c593 也要跑 rtos"）。细节由 AI 定
+- **Source**：Decision-20261208-01；Decision-20261205-01（OS 契约的 FreeRTOS 与裸机实现）
+- **修订** Decision-20261208-01：
+  - 第 3 点的 `BOARD_OS` 改为 `freertos` 与 `baremetal`。`bringup_dm_mc01` 改跑 FreeRTOS，裸机版改名 `bringup_baremetal_dm_mc01`（`BASE` 写法），与 DM-MC02 一致；
+  - Context 里的"板载 BMI088"有误：这块板的 BMI088 是外接的（负责人 2026-12-08）。没接时没有 IMU 数据属正常，IMU 一项等接上后再验收。
+- **影响范围**：`platform/os/third_party`（新增）、`platform/st/dm_mc01`、`config/`、CI 与文档。`src/`、`app/`、DM-MC02 与它的固件不改。
+
+**Context**：CubeMX2 的 C5 导出工程不带 RTOS。本机的 STM32Cube H7 固件包 1.13.0 里有 FreeRTOS V10.6.2 的 Cortex-M33 无 TrustZone 移植层（`ARM_CM33_NTZ`），内核源码与 DM-MC02 生成区里的相同。
+
+**Decision**：
+
+1. **内核**：FreeRTOS V10.6.2，从上述固件包原样拷到 `platform/os/third_party/freertos`，只取 `tasks.c`、`queue.c`、`list.c`、`timers.c`、头文件、`ARM_CM33_NTZ` 移植层与 LICENSE，不改。生成工程不带内核的板都从这里取；DM-MC02 仍用生成区里的。
+2. **不用 CMSIS-RTOS2，不用内核堆**：`configSUPPORT_DYNAMIC_ALLOCATION` 为 0，任务都静态创建。
+3. **配置** `port/rtos/FreeRTOSConfig.h` 手写。节拍 1 kHz、优先级 56 级、可调用内核的中断上限 5、Signal 用的 2 个通知槽，都与 DM-MC02 相同。
+4. **SysTick 由 HAL 与内核共用**：生成的 `SysTick_Handler` 先推进 HAL 时基，再调 `HAL_CORTEX_SYSTICK_Callback`；port 覆盖这个回调，内核启动后推进内核节拍。移植层自己的 `SysTick_Handler` 用编译宏改名，不参加链接。
+5. **入口**：`main()` 在 `boot_init_rtos()` 返回后建默认任务（优先级 24，每 1 ms 调一次 `boot_run()`），再启动内核。裸机版不返回，内核照样编译但不运行，与 DM-MC02 相同。
+
+**验收**：两个 profile 的 Debug、Release 零告警，检查通过；DM-MC02 的 `.bin` 不变；上板后各任务按周期运行，任务栈余量有记录。
+
+**Alternatives / Rejected**：
+
+- **直接引用 DM-MC02 生成区里的内核**：一块板依赖另一块板的生成区，而且那里没有 M33 移植层。否决。
+- **HAL 时基改用另一个定时器，SysTick 给内核**：要多占一个定时器并重新导出，两者节拍都是 1 ms，共用就够。否决。
+
+## Decision-20261208-03（DM-MC01 的系统时钟改由外部晶振锁定，Accepted）
+
+- **Date**：2026-12-08
+- **Status**：**Accepted**（负责人 2026-12-08："换成外部时钟 是有硬件时钟的"）
+- **Source**：Decision-20261208-01、-02；上板实测板上时基比主机快 0.58%
+- **影响范围**：生成区 `platform/st/dm_mc01/cubemx`（改 `mc01_cpp.ioc2` 后重新导出）与宿主机上的基座工程 mc01。`src/`、`app/`、DM-MC02 不改。
+
+**Context**：原配置照达妙例程，系统时钟用内部 RC（HSI 144 MHz），只有 CAN 与 ADC 用 PSI（160 MHz，由板上 8 MHz 晶振锁定）。PSI 只有一个输出频率，可选 100、144、160 MHz；内核最高 144 MHz。
+
+**Decision**：
+
+1. PSI 改为 144 MHz（8 MHz 的 18 倍），系统时钟改用 PSI。内核与总线频率不变，定时器、串口、SPI 的分频都不用动。
+2. CAN 仍用 PSI。1 Mbps 的位时序按 144 MHz 重算：分频 1，seg1 107，seg2 36，同步跳转 36；采样点仍是 75%。
+3. ADC 时钟随之从 20 MHz 变成 18 MHz，现在没有代码用 ADC。USB 的 48 MHz 仍来自 HSI。
+4. 晶振不起振时 `mx_system_init()` 失败，固件停在 `g_boot_stage` 0，不退回内部 RC。
+
+**验收**：固件零告警、检查通过；上板读回时钟寄存器，板上时基与主机之差在万分之二以内，心跳与任务统计正常；CAN 收发留到第二轮接外设时验。
+
 ## Decision-20261208-04（姿态解算改成单精度，所有芯片用同一份；关闭例外 X-06，Accepted）
 
 - **Date**：2026-12-08
