@@ -1,6 +1,6 @@
 // 组合流程：登记表 + 底盘能力 + mock 的区——改参数 → 能力下一拍生效 → 保存 → 模拟重启
 // （参数组回到 params.hpp、新建登记表载入快照）→ 能力第一拍生效。链接 app_chassis：
-// 用的是真的 chassis::Chassis 与它的 103 项字段表。
+// 用的是真的 chassis::SwerveChassis 与它的 103 项字段表。
 #include "chassis/chassis.hpp"
 #include "driver/motor/joint.hpp"
 #include "middleware/param/registry.hpp"
@@ -18,12 +18,12 @@ namespace
 
 using SaveResult = param::Registry::SaveResult;
 
-constexpr std::size_t JOINT_COUNT{chassis::Chassis::JOINT_COUNT};
-constexpr std::size_t WHEEL_COUNT{chassis::Chassis::WHEEL_COUNT};
+constexpr std::size_t JOINT_COUNT{chassis::SwerveChassis::JOINT_COUNT};
+constexpr std::size_t WHEEL_COUNT{chassis::SwerveChassis::WHEEL_COUNT};
 
-chassis::Drive::Parameters drive_parameters()
+chassis::SwerveDrive::Parameters drive_parameters()
 {
-    return chassis::Drive::Parameters{
+    return chassis::SwerveDrive::Parameters{
         {{{0.2F, 0.2F}, {-0.2F, 0.2F}, {-0.2F, -0.2F}, {0.2F, -0.2F}}},
         0.06F,
         1.75F,
@@ -38,9 +38,9 @@ chassis::Drive::Parameters drive_parameters()
     };
 }
 
-constexpr chassis::Chassis::Parameters make_parameters()
+constexpr chassis::SwerveChassis::Parameters make_parameters()
 {
-    chassis::Chassis::Parameters p{};
+    chassis::SwerveChassis::Parameters p{};
     for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
     {
         p.tunable.speed[index] = {0.5F, 0.0F, 0.0F, 0.0F, 2.46F};
@@ -61,15 +61,15 @@ constexpr chassis::Chassis::Parameters make_parameters()
 }
 
 // drive 里有 std::array，constexpr 的 Parameters 得在函数里拼好再返回
-chassis::Chassis::Parameters parameters()
+chassis::SwerveChassis::Parameters parameters()
 {
-    chassis::Chassis::Parameters p = make_parameters();
+    chassis::SwerveChassis::Parameters p = make_parameters();
     p.tunable.drive = drive_parameters();
     return p;
 }
 
 constexpr std::size_t CAPTURE_CAPACITY{4U};
-std::array<chassis::Chassis::CaptureSample, CAPTURE_CAPACITY> g_capture;
+std::array<chassis::SwerveChassis::CaptureSample, CAPTURE_CAPACITY> g_capture;
 std::array<device::Joint, JOINT_COUNT> g_joints;
 
 bool bind_joints()
@@ -89,10 +89,10 @@ bool bind_joints()
     return true;
 }
 
-chassis::Chassis::Tunable pending_of(chassis::Chassis &capability)
+chassis::SwerveChassis::Tunable pending_of(chassis::SwerveChassis &capability)
 {
     const param::GroupView view = capability.parameters().view();
-    chassis::Chassis::Tunable value{};
+    chassis::SwerveChassis::Tunable value{};
     std::memcpy(&value, view.pending, sizeof(value));
     return value;
 }
@@ -102,17 +102,17 @@ chassis::Chassis::Tunable pending_of(chassis::Chassis &capability)
 int main()
 {
     mock::reset();
-    const chassis::Chassis::Parameters config = parameters();
+    const chassis::SwerveChassis::Parameters config = parameters();
     assert(bind_joints());
 
     // 上电：能力 init（参数组是 params.hpp 的值）→ 登记表 add → load（空区）
     mock::nvs::Region region;
-    chassis::Chassis capability;
-    assert(capability.init(chassis::Chassis::Config{{&g_joints[0], &g_joints[1], &g_joints[2], &g_joints[3]},
-                                                    {&g_joints[4], &g_joints[5], &g_joints[6], &g_joints[7]},
-                                                    config,
-                                                    g_capture.data(),
-                                                    g_capture.size()}));
+    chassis::SwerveChassis capability;
+    assert(capability.init(chassis::SwerveChassis::Config{{&g_joints[0], &g_joints[1], &g_joints[2], &g_joints[3]},
+                                                          {&g_joints[4], &g_joints[5], &g_joints[6], &g_joints[7]},
+                                                          config,
+                                                          g_capture.data(),
+                                                          g_capture.size()}));
     param::Registry registry;
     assert(registry.init(param::Registry::Config{&region}));
     assert(registry.add("chassis", capability.parameters()));
@@ -121,7 +121,7 @@ int main()
     assert(registry.report().snapshot_sequence == 0U);
 
     // 改一个参数（与调试器走同一条路：写 pending_ 再要求生效），下一拍生效
-    chassis::Chassis::Tunable tunable = pending_of(capability);
+    chassis::SwerveChassis::Tunable tunable = pending_of(capability);
     tunable.speed[0].kp = 0.25F;
     capability.parameters().request(tunable);
     assert(capability.parameters().sequence() == 1U);
@@ -158,7 +158,7 @@ int main()
     capability.step(hal::os::now_us());
     assert(capability.parameters().applied_sequence() == capability.parameters().sequence());
     assert(capability.parameters().rejected_count() == 0U);
-    const chassis::Chassis::Tunable loaded = pending_of(capability);
+    const chassis::SwerveChassis::Tunable loaded = pending_of(capability);
     assert(loaded.speed[0].kp == 0.25F);
     assert(loaded.speed[1].kp == config.tunable.speed[1].kp);
     assert(loaded.position[4].kp == config.tunable.position[4].kp);

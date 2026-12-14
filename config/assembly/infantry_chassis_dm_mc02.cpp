@@ -55,14 +55,14 @@ static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(LOAD_
 device::CanBus g_can_1{board::CAN_1};
 device::CanBus g_can_2{board::CAN_2};
 // 关节索引与电调 ID 的对应：车轮 左上/左下/右下/右上 = CAN1 ID 1–4；舵同序 = CAN2 ID 1–4。
-std::array<device::Joint, chassis::Chassis::WHEEL_COUNT> g_wheels;
-std::array<device::Joint, chassis::Chassis::STEER_COUNT> g_steers;
+std::array<device::Joint, chassis::SwerveChassis::WHEEL_COUNT> g_wheels;
+std::array<device::Joint, chassis::SwerveChassis::STEER_COUNT> g_steers;
 
 device::DjiMotor::Config wheel_motors()
 {
     device::DjiMotor::Config config{};
-    config.count = chassis::Chassis::WHEEL_COUNT;
-    for (std::size_t index = 0U; index < chassis::Chassis::WHEEL_COUNT; ++index)
+    config.count = chassis::SwerveChassis::WHEEL_COUNT;
+    for (std::size_t index = 0U; index < chassis::SwerveChassis::WHEEL_COUNT; ++index)
     {
         config.motors[index] = {
             &g_wheels[index], device::dji::M3508_268_17, params::WHEEL_ESC_ID[index], params::WHEEL_MECHANICS[index]};
@@ -73,8 +73,8 @@ device::DjiMotor::Config wheel_motors()
 device::DjiMotor::Config steer_motors()
 {
     device::DjiMotor::Config config{};
-    config.count = chassis::Chassis::STEER_COUNT;
-    for (std::size_t index = 0U; index < chassis::Chassis::STEER_COUNT; ++index)
+    config.count = chassis::SwerveChassis::STEER_COUNT;
+    for (std::size_t index = 0U; index < chassis::SwerveChassis::STEER_COUNT; ++index)
     {
         config.motors[index] = {
             &g_steers[index], device::dji::GM6020_CURRENT, params::STEER_ESC_ID[index], params::STEER_MECHANICS[index]};
@@ -91,10 +91,10 @@ actuator::PowerOutputs g_power_outputs;
 device::Bmi088 g_bmi088{board::SPI_IMU_ACCEL, board::SPI_IMU_GYRO};
 device::Bmi088Heater g_heater{board::PWM_IMU_HEATER, params::HEATER};
 imu::Imu g_imu;
-chassis::Chassis g_chassis;
+chassis::SwerveChassis g_chassis;
 // 底盘录制的存储：151 552 B，放 AXI SRAM（DTCM 放不下）；启动时不清零，底盘只读自己写过的部分
 constexpr std::size_t CHASSIS_CAPTURE_CAPACITY{1024U};
-__attribute__((section(".axi_bss"))) std::array<chassis::Chassis::CaptureSample, CHASSIS_CAPTURE_CAPACITY>
+__attribute__((section(".axi_bss"))) std::array<chassis::SwerveChassis::CaptureSample, CHASSIS_CAPTURE_CAPACITY>
     g_chassis_capture;
 chassis::Status g_chassis_status;
 referee::Referee g_referee{board::UART_10};
@@ -105,7 +105,7 @@ power_meter::PowerMeter g_power_meter;
 board_link::ChassisNode g_board_link;
 
 // 安全门管全部 8 个关节：上电锁住，云台板经链路放开（arm_sequence 变化）才能出力
-constexpr std::array<device::Joint *, chassis::Chassis::JOINT_COUNT> CHASSIS_JOINTS{
+constexpr std::array<device::Joint *, chassis::SwerveChassis::JOINT_COUNT> CHASSIS_JOINTS{
     &g_wheels[0], &g_wheels[1], &g_wheels[2], &g_wheels[3], &g_steers[0], &g_steers[1], &g_steers[2], &g_steers[3]};
 actuator::SafetyGate g_safety_gate;
 
@@ -204,11 +204,11 @@ bool boot_init(void)
            g_can_1.init() && g_can_2.init() && g_dji_can_1.init() && g_dji_can_2.init() &&
            g_safety_gate.init(
                actuator::SafetyGate::Config{CHASSIS_JOINTS.data(), CHASSIS_JOINTS.size(), params::SAFETY}) &&
-           g_chassis.init(chassis::Chassis::Config{{&g_wheels[0], &g_wheels[1], &g_wheels[2], &g_wheels[3]},
-                                                   {&g_steers[0], &g_steers[1], &g_steers[2], &g_steers[3]},
-                                                   params::CHASSIS,
-                                                   g_chassis_capture.data(),
-                                                   g_chassis_capture.size()}) &&
+           g_chassis.init(chassis::SwerveChassis::Config{{&g_wheels[0], &g_wheels[1], &g_wheels[2], &g_wheels[3]},
+                                                         {&g_steers[0], &g_steers[1], &g_steers[2], &g_steers[3]},
+                                                         params::CHASSIS,
+                                                         g_chassis_capture.data(),
+                                                         g_chassis_capture.size()}) &&
            g_chassis_status.init(chassis::Status::Config{{&g_wheels[0], &g_wheels[1], &g_wheels[2], &g_wheels[3]},
                                                          {&g_steers[0], &g_steers[1], &g_steers[2], &g_steers[3]},
                                                          &g_chassis.report()}) &&

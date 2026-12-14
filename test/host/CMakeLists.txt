@@ -60,8 +60,8 @@ host_test(chassis
     SOURCES unit/chassis/chassis_test.cpp
     LINK app_chassis driver_motor_dji platform_mock)
 # 整车的指令换算与舵轮逆解：纯计算，不碰关节。
-host_test(chassis_drive
-    SOURCES unit/chassis/drive_test.cpp
+host_test(chassis_swerve_drive
+    SOURCES unit/chassis/swerve_drive_test.cpp
     LINK app_chassis)
 # 底盘整车模式：8 个关节由测试经 JointLink 扮演驱动，车体、轮、舵是 vehicle_sim.hpp 的模型；
 # command.chassis 由测试发布（云台的 yaw 在世界系里给定，θ = 云台 yaw − 车体 yaw）。场景按参数分进程运行。
@@ -384,7 +384,7 @@ host_test(crc32
 host_test(param_gimbal
     SOURCES unit/param/param_gimbal_test.cpp
     LINK app_gimbal platform_mock)
-# 同上，底盘：103 项字段表、真的 chassis::Chassis、录制缓冲照旧
+# 同上，底盘：103 项字段表、真的 chassis::SwerveChassis、录制缓冲照旧
 host_test(param_chassis
     SOURCES unit/param/param_chassis_test.cpp
     LINK app_chassis platform_mock)

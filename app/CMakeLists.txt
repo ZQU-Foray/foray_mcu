@@ -39,15 +39,19 @@ app_library(app_actuator
     actuator/power_outputs.hpp)
 target_link_libraries(app_actuator PUBLIC app_topics middleware_topic driver_motor hal_os)
 
-# app_chassis：4 轮 + 4 舵：整车速度模式（状态机、舵轮逆解）与逐关节手动模式，外加录制。
+# app_chassis：轮式底盘：整车速度模式（状态机、按构型选策略做逆解）与逐关节手动模式，外加录制。
 # 关节由组合根注入；能力不认识电机品牌。Status 发布 chassis.state。
 app_library(app_chassis
     chassis/chassis.cpp
     chassis/chassis.hpp
-    chassis/drive.cpp
-    chassis/drive.hpp
+    chassis/command_shaper.cpp
+    chassis/command_shaper.hpp
+    chassis/fields.hpp
     chassis/status.cpp
-    chassis/status.hpp)
+    chassis/status.hpp
+    chassis/swerve_drive.cpp
+    chassis/swerve_drive.hpp
+    chassis/types.hpp)
 target_link_libraries(app_chassis PUBLIC
     app_topics
     middleware_param

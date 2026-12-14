@@ -2,6 +2,7 @@
 // referee.link、power.measurement 与 imu.attitude 由测试发布，订阅 chassis.state。
 // 覆盖：参数检查（含底盘报告的指针）、关节故障的位序（离线、报故障）、安全门锁住（任一关节被禁止）、
 // 裁判系统在线、电流计在线的边界（49 ms 还算、50 ms 不算）、阶段与实测速度、IMU 的 wz 与它的回退。
+#include "chassis/chassis.hpp"
 #include "chassis/status.hpp"
 #include "mock_os.hpp"
 #include "topics/chassis.hpp"
@@ -40,9 +41,9 @@ int main()
     hal::os::Microseconds now{1000U};
     mock::set_now_us(now);
 
-    std::array<Joint, chassis::Chassis::WHEEL_COUNT> wheels{};
-    std::array<Joint, chassis::Chassis::STEER_COUNT> steers{};
-    chassis::Chassis::Report chassis_report{};
+    std::array<Joint, chassis::SwerveChassis::WHEEL_COUNT> wheels{};
+    std::array<Joint, chassis::SwerveChassis::STEER_COUNT> steers{};
+    chassis::SwerveChassis::Report chassis_report{};
     chassis::Status::Config config{{&wheels[0], &wheels[1], &wheels[2], &wheels[3]},
                                    {&steers[0], &steers[1], &steers[2], &steers[3]},
                                    &chassis_report};
@@ -131,16 +132,16 @@ int main()
     assert(status.report().last.joint_fault == message.joint_fault);
 
     // 阶段取底盘能力的报告：手动模式协议里没有，发 DISABLED
-    chassis_report.phase = chassis::Chassis::Phase::ALIGN;
+    chassis_report.phase = chassis::SwerveChassis::Phase::ALIGN;
     message = step();
     assert(message.phase == topics::chassis::Phase::ALIGN);
-    chassis_report.phase = chassis::Chassis::Phase::RUN;
+    chassis_report.phase = chassis::SwerveChassis::Phase::RUN;
     message = step();
     assert(message.phase == topics::chassis::Phase::RUN);
-    chassis_report.phase = chassis::Chassis::Phase::MANUAL;
+    chassis_report.phase = chassis::SwerveChassis::Phase::MANUAL;
     message = step();
     assert(message.phase == topics::chassis::Phase::DISABLED);
-    chassis_report.phase = chassis::Chassis::Phase::DISABLED;
+    chassis_report.phase = chassis::SwerveChassis::Phase::DISABLED;
     message = step();
     assert(message.phase == topics::chassis::Phase::DISABLED);
 

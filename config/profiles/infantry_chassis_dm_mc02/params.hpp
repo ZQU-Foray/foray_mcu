@@ -77,9 +77,9 @@ inline constexpr std::array<device::JointMechanics, 4> STEER_MECHANICS = []
 //   台架是空载，上负载后要复调；0.2 rad/s 以下由静摩擦支配，底盘层要限制最小轮速。
 // - 舵位置环 8/0.2、输出限 5 rad/s；速度环 0.03/0.15、积分限 0.6、输出限 1.0 N·m；总限 2.0（电气 2.223）。
 //   都是台架空轴整定值，装到舵向机构后复核。
-inline constexpr chassis::Chassis::Parameters CHASSIS = []
+inline constexpr chassis::SwerveChassis::Parameters CHASSIS = []
 {
-    using chassis::Chassis;
+    using Chassis = chassis::SwerveChassis;
     Chassis::Parameters p{};
 
     Chassis::Gains wheel_speed{};

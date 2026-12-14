@@ -1,32 +1,38 @@
-#ifndef CHASSIS_DRIVE_HPP
-#define CHASSIS_DRIVE_HPP
+#ifndef CHASSIS_SWERVE_DRIVE_HPP
+#define CHASSIS_SWERVE_DRIVE_HPP
 
+#include "chassis/command_shaper.hpp"
 #include "hal/os/clock.hpp"
 #include "lib/kinematics/swerve.hpp"
-#include "topics/command.hpp"
+#include "middleware/param/field.hpp"
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
-// 底盘的整车指令换算：云台系的速度指令 → 钳位、加速度斜坡 → 按 θ 转到车体系 → 舵轮逆解。
+// 舵轮底盘的策略：整形后的车体系速度 → 舵轮逆解。四个轮 + 四个舵。
 // 纯计算：不碰关节、不碰 topic 实例、不读时间，任务与宿主测试里都能用。
 
 namespace chassis
 {
 
 /**
- * @brief 整车速度指令 → 四个模块的轮速与舵角。
+ * @brief 整车速度指令 → 四个模块的轮速与舵角（BasicChassis 的策略）。
  *
- * - 平移与自转的加速度斜坡都加在云台系：小陀螺时云台系的目标不随底盘转动，斜坡才不会一直追一个转动的方向。
+ * - 钳位、跟随、斜坡与转到车体系由 CommandShaper 做。
  * - 逆解的"当前舵角"由调用方给上一拍的目标：用实测值的话，零速保持会把实测当目标、舵没有回复力。
  * - 对位（aligning）时不走斜坡，舵角按钳位后的目标速度算，轮速给 0。
  */
-class Drive final
+class SwerveDrive final
 {
   public:
     static constexpr std::size_t MODULE_COUNT{kinematics::Swerve::MODULE_COUNT};
+    static constexpr std::size_t WHEEL_COUNT{MODULE_COUNT};
+    static constexpr std::size_t STEER_COUNT{MODULE_COUNT};
 
-    /** 全是 32 位量（调试器在线改），放在 Chassis::Parameters 里。 */
+    using Input = DriveInput;
+
+    /** 全是 32 位量（调试器在线改），放在底盘的 Tunable 里。 */
     struct Parameters
     {
         std::array<kinematics::ModulePosition, MODULE_COUNT> modules; // m，车体系，顺序同关节
@@ -42,16 +48,74 @@ class Drive final
         hal::os::Microseconds extrapolation_limit_us; // θ 最多往前推这么久
     };
 
-    struct Input
+    /** 整车模式的参数。 */
+    struct VehicleParameters
     {
-        topics::command::ChassisMode mode; // FOLLOW、SPIN、FREE；DISABLED 返回 false
-        float vx;                          // m/s，云台系
-        float vy;
-        float wz;                     // rad/s，SPIN、FREE 用，FOLLOW 忽略
-        float yaw_joint_rad;          // θ
-        float yaw_joint_rate;         // θ̇
-        hal::os::Microseconds age_us; // 现在离 θ 的时刻过了多久（调用方保证不为负）
+        std::uint32_t enabled;                    // 0：整车模式关着，1：开
+        float align_tolerance_rad;                // 四个舵误差都不超过它，就从 ALIGN 进 RUN
+        float steer_rate_feedforward;             // 舵速前馈系数，0 = 关
+        hal::os::Microseconds command_timeout_us; // 这么久收不到 command.chassis 就停
     };
+
+    /** Parameters 的可调字段，偏移相对 Parameters。 */
+    static constexpr std::array<param::Field, 18> PARAMETER_FIELDS{{
+        {"drive.modules[0].x",
+         param::FieldType::FLOAT,
+         param::element_offset(offsetof(Parameters, modules), sizeof(kinematics::ModulePosition), 0U) +
+             offsetof(kinematics::ModulePosition, x)},
+        {"drive.modules[0].y",
+         param::FieldType::FLOAT,
+         param::element_offset(offsetof(Parameters, modules), sizeof(kinematics::ModulePosition), 0U) +
+             offsetof(kinematics::ModulePosition, y)},
+        {"drive.modules[1].x",
+         param::FieldType::FLOAT,
+         param::element_offset(offsetof(Parameters, modules), sizeof(kinematics::ModulePosition), 1U) +
+             offsetof(kinematics::ModulePosition, x)},
+        {"drive.modules[1].y",
+         param::FieldType::FLOAT,
+         param::element_offset(offsetof(Parameters, modules), sizeof(kinematics::ModulePosition), 1U) +
+             offsetof(kinematics::ModulePosition, y)},
+        {"drive.modules[2].x",
+         param::FieldType::FLOAT,
+         param::element_offset(offsetof(Parameters, modules), sizeof(kinematics::ModulePosition), 2U) +
+             offsetof(kinematics::ModulePosition, x)},
+        {"drive.modules[2].y",
+         param::FieldType::FLOAT,
+         param::element_offset(offsetof(Parameters, modules), sizeof(kinematics::ModulePosition), 2U) +
+             offsetof(kinematics::ModulePosition, y)},
+        {"drive.modules[3].x",
+         param::FieldType::FLOAT,
+         param::element_offset(offsetof(Parameters, modules), sizeof(kinematics::ModulePosition), 3U) +
+             offsetof(kinematics::ModulePosition, x)},
+        {"drive.modules[3].y",
+         param::FieldType::FLOAT,
+         param::element_offset(offsetof(Parameters, modules), sizeof(kinematics::ModulePosition), 3U) +
+             offsetof(kinematics::ModulePosition, y)},
+        {"drive.wheel_radius_m", param::FieldType::FLOAT, offsetof(Parameters, wheel_radius_m)},
+        {"drive.maximum_wheel_speed_mps", param::FieldType::FLOAT, offsetof(Parameters, maximum_wheel_speed_mps)},
+        {"drive.standstill_speed_mps", param::FieldType::FLOAT, offsetof(Parameters, standstill_speed_mps)},
+        {"drive.maximum_speed_mps", param::FieldType::FLOAT, offsetof(Parameters, maximum_speed_mps)},
+        {"drive.maximum_rate_rad_per_second",
+         param::FieldType::FLOAT,
+         offsetof(Parameters, maximum_rate_rad_per_second)},
+        {"drive.acceleration_mps2", param::FieldType::FLOAT, offsetof(Parameters, acceleration_mps2)},
+        {"drive.angular_acceleration_rad_per_second2",
+         param::FieldType::FLOAT,
+         offsetof(Parameters, angular_acceleration_rad_per_second2)},
+        {"drive.follow_kp", param::FieldType::FLOAT, offsetof(Parameters, follow_kp)},
+        {"drive.follow_kd", param::FieldType::FLOAT, offsetof(Parameters, follow_kd)},
+        {"drive.extrapolation_limit_us", param::FieldType::UINT32, offsetof(Parameters, extrapolation_limit_us)},
+    }};
+
+    /** VehicleParameters 的可调字段，偏移相对 VehicleParameters。 */
+    static constexpr std::array<param::Field, 4> VEHICLE_FIELDS{{
+        {"vehicle.enabled", param::FieldType::UINT32, offsetof(VehicleParameters, enabled)},
+        {"vehicle.align_tolerance_rad", param::FieldType::FLOAT, offsetof(VehicleParameters, align_tolerance_rad)},
+        {"vehicle.steer_rate_feedforward",
+         param::FieldType::FLOAT,
+         offsetof(VehicleParameters, steer_rate_feedforward)},
+        {"vehicle.command_timeout_us", param::FieldType::UINT32, offsetof(VehicleParameters, command_timeout_us)},
+    }};
 
     struct Output
     {
@@ -64,6 +128,9 @@ class Drive final
 
     /** 参数是否可用：Swerve 的配置能初始化，其余是有限正数（跟随增益可以为零）。 */
     [[nodiscard]] static bool parameters_valid(const Parameters &parameters) noexcept;
+
+    /** 舵对位与前馈的参数是否可用；enabled 与超时由底盘能力检查。 */
+    [[nodiscard]] static bool vehicle_valid(const VehicleParameters &parameters) noexcept;
 
     [[nodiscard]] bool init(const Parameters &parameters) noexcept; // 斜坡清零
 
@@ -93,12 +160,10 @@ class Drive final
 
     kinematics::Swerve swerve_{};
     Parameters parameters_{};
-    float ramp_vx_{0.0F}; // 云台系
-    float ramp_vy_{0.0F};
-    float ramp_wz_{0.0F};
+    CommandShaper shaper_{};
     bool initialized_{false};
 };
 
 } // namespace chassis
 
-#endif // CHASSIS_DRIVE_HPP
+#endif // CHASSIS_SWERVE_DRIVE_HPP

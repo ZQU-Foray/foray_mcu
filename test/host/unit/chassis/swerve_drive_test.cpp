@@ -1,6 +1,6 @@
-// chassis::Drive：云台系指令 → 钳位、加速度斜坡、按 θ 转到车体系、舵轮逆解；轮速里程计。
+// chassis::SwerveDrive：云台系指令 → 钳位、加速度斜坡、按 θ 转到车体系、舵轮逆解；轮速里程计。
 // 纯计算，不碰关节与 topic 实例。
-#include "chassis/drive.hpp"
+#include "chassis/swerve_drive.hpp"
 #include "lib/kinematics/swerve.hpp"
 #include "topics/command.hpp"
 
@@ -13,7 +13,7 @@
 namespace
 {
 
-using chassis::Drive;
+using Drive = chassis::SwerveDrive;
 using topics::command::ChassisMode;
 
 constexpr float PI{3.14159265359F};

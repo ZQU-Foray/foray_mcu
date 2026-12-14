@@ -18,7 +18,7 @@
 namespace
 {
 
-using chassis::Chassis;
+using Chassis = chassis::SwerveChassis;
 using device::DjiMotor;
 using device::Joint;
 using device::JointMechanics;
@@ -34,9 +34,9 @@ void reset()
 }
 
 // 整车参数（与 drive_test、vehicle_test 同一套）：模块 ±0.2 m、轮半径 0.06、单轮上限 1.75
-chassis::Drive::Parameters drive_parameters()
+chassis::SwerveDrive::Parameters drive_parameters()
 {
-    return chassis::Drive::Parameters{
+    return chassis::SwerveDrive::Parameters{
         {{{0.2F, 0.2F}, {-0.2F, 0.2F}, {-0.2F, -0.2F}, {0.2F, -0.2F}}},
         0.06F,
         1.75F,

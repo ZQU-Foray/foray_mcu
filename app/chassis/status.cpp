@@ -13,9 +13,14 @@ bool Status::init(const Config &config) noexcept
             return false;
         }
     }
-    for (const device::Joint *joint : config.steers)
+    if (config.steer_count > MAX_STEERS)
     {
-        if (joint == nullptr)
+        return false;
+    }
+    for (std::size_t index = 0U; index < MAX_STEERS; ++index)
+    {
+        // 个数以内的都要给；个数以外还给了，多半是个数写错了
+        if ((config.steers[index] != nullptr) != (index < config.steer_count))
         {
             return false;
         }
@@ -72,7 +77,7 @@ void Status::step(hal::os::Microseconds now) noexcept
 
     bool inhibited = false;
     std::uint8_t fault = 0U;
-    for (std::size_t index = 0U; index < Chassis::WHEEL_COUNT; ++index)
+    for (std::size_t index = 0U; index < MAX_WHEELS; ++index)
     {
         const device::Joint &joint = *config_.wheels[index];
         inhibited = inhibited || joint.inhibited();
@@ -81,7 +86,7 @@ void Status::step(hal::os::Microseconds now) noexcept
             fault = static_cast<std::uint8_t>(fault | (1U << (topics::chassis::WHEEL_FAULT_SHIFT + index)));
         }
     }
-    for (std::size_t index = 0U; index < Chassis::STEER_COUNT; ++index)
+    for (std::size_t index = 0U; index < config_.steer_count; ++index)
     {
         const device::Joint &joint = *config_.steers[index];
         inhibited = inhibited || joint.inhibited();
@@ -93,11 +98,11 @@ void Status::step(hal::os::Microseconds now) noexcept
 
     // 手动模式协议里没有：发 DISABLED；其余原样转
     topics::chassis::Phase phase = topics::chassis::Phase::DISABLED;
-    if (config_.chassis->phase == Chassis::Phase::ALIGN)
+    if (config_.chassis->phase == Phase::ALIGN)
     {
         phase = topics::chassis::Phase::ALIGN;
     }
-    else if (config_.chassis->phase == Chassis::Phase::RUN)
+    else if (config_.chassis->phase == Phase::RUN)
     {
         phase = topics::chassis::Phase::RUN;
     }

@@ -20,7 +20,7 @@
 namespace
 {
 
-using chassis::Chassis;
+using Chassis = chassis::SwerveChassis;
 using topics::command::ChassisMode;
 
 constexpr std::size_t WHEEL_COUNT{Chassis::WHEEL_COUNT};
@@ -58,9 +58,9 @@ constexpr hal::os::Microseconds us(double seconds)
 }
 
 // 整车参数：模块 ±0.2 m、轮半径 0.06、单轮上限 1.75、平移上限 2、角速度上限 8
-chassis::Drive::Parameters drive_parameters()
+chassis::SwerveDrive::Parameters drive_parameters()
 {
-    return chassis::Drive::Parameters{
+    return chassis::SwerveDrive::Parameters{
         {{{0.2F, 0.2F}, {-0.2F, 0.2F}, {-0.2F, -0.2F}, {0.2F, -0.2F}}},
         0.06F,
         1.75F,
@@ -76,7 +76,7 @@ chassis::Drive::Parameters drive_parameters()
 }
 
 // 关节增益：轮 0–3 速度环 0.5/2.5、舵 4–7 角度环 15、速度环 0.15/0.5
-chassis::Chassis::Parameters parameters(std::uint32_t vehicle_enabled)
+chassis::SwerveChassis::Parameters parameters(std::uint32_t vehicle_enabled)
 {
     Chassis::Parameters value{};
     for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
