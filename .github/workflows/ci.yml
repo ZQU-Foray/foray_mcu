@@ -135,13 +135,15 @@ jobs:
           cmake --preset arm-debug -B build/arm-debug-gimbal -DPROFILE=infantry_gimbal_dm_mc02
           cmake --preset arm-debug -B build/arm-debug-chassis -DPROFILE=infantry_chassis_dm_mc02
           cmake --preset arm-m33-debug
+          cmake --preset arm-m33-debug -B build/arm-m33-debug-sentry -DPROFILE=sentry_chassis_dm_mc01
 
       - name: 命名检查（全量）
         shell: bash
         run: |
           if ! python tool/ci/naming.py --check \
                -p build/arm-debug -p build/arm-release -p build/host-tests -p build/framework \
-               -p build/arm-debug-gimbal -p build/arm-debug-chassis -p build/arm-m33-debug; then
+               -p build/arm-debug-gimbal -p build/arm-debug-chassis -p build/arm-m33-debug \
+               -p build/arm-m33-debug-sentry; then
             echo "::error::C++ 命名不符合 .clang-tidy。本地生成这些编译数据库后执行 python tool/ci/naming.py --fix（clang-tidy ${CLANG_TIDY_VERSION}），模板与注释里的遗漏需手工补齐。"
             exit 1
           fi
@@ -324,6 +326,15 @@ jobs:
             --graphviz=build/arm-m33-debug-baremetal/graph/targets.dot
           cmake --build build/arm-m33-debug-baremetal
 
+      - name: 构建固件（哨兵底盘节点 sentry_chassis_dm_mc01）
+        shell: bash
+        run: |
+          cmake --preset arm-m33-debug -B build/arm-m33-debug-sentry -DPROFILE=sentry_chassis_dm_mc01 \
+            --graphviz=build/arm-m33-debug-sentry/graph/targets.dot
+          cmake --build build/arm-m33-debug-sentry
+          cmake --preset arm-m33-release -B build/arm-m33-release-sentry -DPROFILE=sentry_chassis_dm_mc01
+          cmake --build build/arm-m33-release-sentry
+
       - name: 依赖图检查（固件）
         shell: bash
         run: |
@@ -333,6 +344,7 @@ jobs:
           python3 tool/ci/arch_check.py graph build/arm-debug-baremetal/graph/targets.dot --mode firmware
           python3 tool/ci/arch_check.py graph build/arm-m33-debug/graph/targets.dot --mode firmware
           python3 tool/ci/arch_check.py graph build/arm-m33-debug-baremetal/graph/targets.dot --mode firmware
+          python3 tool/ci/arch_check.py graph build/arm-m33-debug-sentry/graph/targets.dot --mode firmware
 
       - name: HAL 回调与接口类符号检查（规则 16、19）
         shell: bash

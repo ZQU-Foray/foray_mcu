@@ -516,7 +516,7 @@ EXECUTABLE  firmware_<profile>
 | `host-tests` | host-tests preset 的 ctest；宿主依赖图 | 不变 |
 | `test-python` | `pytest`（现在是脚手架的测试 `tool/scaffold/test_new_capability.py`） | G4 起有测试可跑 |
 | `framework` | 只取出框架文件（`git archive`，含 `platform/os` 与 `platform/mock`），在副本里：framework preset 构建 + `graph --mode framework`；framework-m0plus 构建 + `atomics` | F1 新增（Decision-20261031-06）；X-17 关闭后 M0+ 编译全部框架（Decision-20261101-02）；G3 起裸机实现 `os_baremetal` 一起编译与检查 |
-| `firmware` | arm-debug、arm-release 构建（bringup、云台、底盘与裸机 bringup 四个 profile）；arm-m33-debug、arm-m33-release 构建（`bringup_dm_mc01`，另有裸机版的 Debug）；固件依赖图；HAL 回调与接口类符号检查（`arch_check.py callbacks`、`interfaces`）；段大小报告（`symbols.py report`，写入作业摘要） | F2 第 1 步：与 P1 存档的符号对照退役，加入回调检查与段大小报告（Decision-20261031-08）；G2b 加入 `interfaces`（规则 19）；G3 加入裸机 bringup（`bringup_baremetal_dm_mc02`） |
+| `firmware` | arm-debug、arm-release 构建（bringup、云台、底盘与裸机 bringup 四个 profile）；arm-m33-debug、arm-m33-release 构建（`bringup_dm_mc01` 与哨兵底盘 `sentry_chassis_dm_mc01`，另有裸机版的 Debug）；固件依赖图；HAL 回调与接口类符号检查（`arch_check.py callbacks`、`interfaces`）；段大小报告（`symbols.py report`，写入作业摘要） | F2 第 1 步：与 P1 存档的符号对照退役，加入回调检查与段大小报告（Decision-20261031-08）；G2b 加入 `interfaces`（规则 19）；G3 加入裸机 bringup（`bringup_baremetal_dm_mc02`） |
 
 ### 5.4 一级目录白名单（规则 12）
 
