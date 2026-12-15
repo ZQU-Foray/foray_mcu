@@ -11,8 +11,8 @@ foray_mcu/
 ├── .gitignore / .gitattributes / .clang-format / .clang-tidy   仓库规则、格式与命名配置
 ├── .git-blame-ignore-revs     git blame 忽略的纯格式/纯改名提交
 ├── .foray-layer / CODEOWNERS  组织合规件（layer: MCU；@ZQU-Foray/电控组）
-├── .github/workflows/ci.yml   CI：引用组织仓的可复用工作流，lint-python、test-python、cxx / lint-c（format.py）；其余检查合入前本地跑（architecture.md §5.3）
-├── .github/actions/setup-arm-gcc/   安装 xPack Arm GNU 工具链与 Ninja（原 firmware、framework 作业用，现在没有作业引用）
+├── .github/workflows/ci.yml   CI：lint-python、test-python、cxx / lint-c（组织仓的可复用工作流，clang-format 固定 18.1.8）；本仓作业 host-tests、framework、firmware
+├── .github/actions/setup-arm-gcc/   framework、firmware 作业共用：安装 xPack Arm GNU 工具链与 Ninja
 ├── README.md / AGENTS.md / plan.md / tree.md / decision.md   五件套
 ├── .clangd                    clangd 设置（P2 从迁移源的 DM_MC02 移来）
 ├── CMakeLists.txt / CMakePresets.json   根工程（P1）：固件唯一开关 -DPROFILE；preset arm-debug、arm-release、host-tests、framework、framework-m0plus（框架独立构建，-DFRAMEWORK_ONLY=ON，F1）

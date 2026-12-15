@@ -78,11 +78,11 @@
 
 - 本仓 `layer: MCU`，**不在 L1–L5 分层内**，位于 L2 下行 HAL 之下；`depends_on_layers: [X2]`，仅 vendor 消费 `foray_interfaces` 生成头文件。
 - 组织合规件：`.foray-layer`、`CODEOWNERS`（`@ZQU-Foray/电控组`）、`.github/workflows/ci.yml` 已落地（CI 原设计见 Decision-20261026-01，现状见 Decision-20261215-04）；`docs/ai/architecture.md` v2（Decision-20261027-01）。
-- CI（`ci.yml`）2026-12-11 起引用组织仓 `ZQU-Foray/.github` 的可复用工作流，只跑 `lint-python`（ruff、black）、`test-python`（pytest）与 `cxx / lint-c`（`tool/ci/format.py --check`），现状见 Decision-20261215-04。`lint-c` 装的是组织锁定的 clang-format 23.1.5，与本仓的 18.1.8 不符，一直失败，修法待负责人定；格式以本地 `python tool/ci/format.py --check`（clang-format 18.1.8）为准，提交前本地执行 `--fix`。
-- 其余检查不在 CI 里，合入 `dev` 前由 Lead 在本地跑，命令见[框架使用指南](docs/ai/guide/框架使用指南.md) §7，结果写进 plan.md 的进度记录：
+- CI（`ci.yml`，Decision-20261215-04）：公共门禁 `lint-python`（ruff、black）、`test-python`（pytest）、`cxx / lint-c`（`tool/ci/format.py --check`）引用组织仓 `ZQU-Foray/.github` 的可复用工作流，其中 `lint-c` 固定装 clang-format 18.1.8；本仓自己的作业 `host-tests`、`framework`、`firmware` 写在本仓 `ci.yml` 里（不往组织仓加）。提交前本地执行 `python tool/ci/format.py --fix`。
+- 合入 `dev` 前要过的检查（命令见[框架使用指南](docs/ai/guide/框架使用指南.md) §7，结果写进 plan.md 的进度记录）；除命名检查外 CI 都会再跑一遍：
   - 宿主测试（host-tests preset 的 ctest）与宿主依赖图；
   - 框架独立构建：在只含框架文件的副本里构建，并为 Cortex-M0+ 构建框架、检查没有原子读改写的库调用（Decision-20261031-06）；
   - 固件：DM-MC02 的 `bringup_dm_mc02`、`bringup_baremetal_dm_mc02`、`infantry_gimbal_dm_mc02`、`infantry_chassis_dm_mc02`、`sentry_gimbal_dm_mc02`，DM-MC01 的 `bringup_dm_mc01`、`bringup_baremetal_dm_mc01`、`sentry_chassis_dm_mc01`，Debug 与 Release 零告警；固件依赖图、HAL 回调与接口类符号检查（规则 16、19）、段大小。与 P1 存档的符号对照已在 F2 第 1 步退役（Decision-20261031-08），纯移动、纯改名的提交仍用 `tool/ci/symbols.py compare` 自证；
   - `tool/ci/arch_check.py scan` 检查依赖规则（新增一类 target 或迁移期例外，先登记再改脚本）；
-  - `tool/ci/naming.py --check` 检查 C++ 命名（clang-tidy 18.1.8，编译数据库为根工程 arm-debug、arm-release、host-tests、framework 与各产品 profile 的 Debug；Windows 上 MSYS2 的 libstdc++ 16 与 clang 18 不兼容，本地检查用 Linux/WSL）。
+  - `tool/ci/naming.py --check` 检查 C++ 命名（只在本地跑；clang-tidy 18.1.8，编译数据库为根工程 arm-debug、arm-release、host-tests、framework 与各产品 profile 的 Debug；Windows 上 MSYS2 的 libstdc++ 16 与 clang 18 不兼容，本地检查用 Linux/WSL）。
 - 规则与组织仓库规范冲突时，以组织 `foray_docs/repository_structure.md` 为准，并在 [decision.md](decision.md) 登记。

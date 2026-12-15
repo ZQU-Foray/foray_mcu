@@ -1,6 +1,6 @@
 # 架构判据与依赖规则（foray_mcu）
 
-> **版本**：v2.25（2026-12-15）。修订记录见文末附录。
+> **版本**：v2.26（2026-12-15）。修订记录见文末附录。
 > **权威来源**：[decision.md](../../decision.md) 中的 Accepted 条目，v2 起以 Decision-20261027-01 为准。[评审报告 v1.0](reviews/2026-10-25-foray_mcu-架构评审报告.md) 是历史记录，与本文件冲突的部分以本文件为准。
 > **修改流程**：新增或修改规则、例外、白名单，先在 decision.md 登记，再改本文件和对应的 CI 检查（§10）。
 
@@ -507,25 +507,29 @@ EXECUTABLE  firmware_<profile>
 | 19 | 硬件契约的接口类只有 `protected` 的非虚析构，派生它的类只在 `platform/`（port、mock、host_sim）；别处包装外设先登记例外 | 文本扫描（`src/hal` 里没有 `virtual ~`；`platform/` 以外没有派生 `hal::<外设>::` 接口的类）+ `nm` 检查（固件里没有 `operator delete` 与 `__cxa_pure_virtual`） | 已执行（G2b，Decision-20261204-04；取代 G2 的"只有 platform 能读句柄编号"） |
 | 20 | 线程、互斥、队列、定时器契约（`hal/os` 的 `thread`、`mutex`、`queue`、`timer`）与任务运行器只给 `src/middleware/scheduler`、`platform/`、`test/` 与登记过的模块用；能力、驱动、算法库、其他中间件与 `config/profiles` 不得使用（能力只有 `init`/`step`，线程由任务表决定）。组合根可以用运行器 | 文本扫描（`src/`、`app/`、`config/profiles` 不得 include 这四个头与 `middleware/scheduler` 的头；放行 `src/hal/os` 与 `src/middleware/scheduler` 自己） | 已执行（G3，Decision-20261205-01） |
 
-### 5.3 CI 与合入前的本地检查
+### 5.3 CI 检查
 
-2026-12-11 起 `ci.yml` 引用组织仓 `ZQU-Foray/.github` 的可复用工作流，只剩三个作业（现状见 Decision-20261215-04）：
+`ci.yml` 的公共门禁引用组织仓 `ZQU-Foray/.github` 的可复用工作流，本仓自己的作业写在本仓 `ci.yml` 里（Decision-20261215-04）：
 
 | 作业 | 内容 |
 |---|---|
 | `lint-python` | 组织模板：`ruff check`、`black --check` |
 | `test-python` | 组织模板：`pytest`（`git ls-files` 列出的 `*test_*.py`、`*_test.py`，如脚手架的 `tool/scaffold/test_new_capability.py`） |
-| `cxx / lint-c` | 组织模板装 clang-format 23.1.5，再执行 `tool/ci/format.py --check`；`format.py` 要求 18，所以这一项现在一直失败，修法待负责人定。格式以本地的 `format.py --check`（clang-format 18.1.8）为准 |
+| `cxx / lint-c` | 组织模板；本仓覆盖安装命令，固定装 clang-format 18.1.8，再执行 `tool/ci/format.py --check` |
+| `host-tests` | 下表的文本扫描、宿主测试 |
+| `framework` | 下表的框架独立构建 |
+| `firmware` | 下表的固件 |
 
-下面这些检查不在 CI 里，合入 `dev` 前由 Lead 在本地跑（命令见[框架使用指南](guide/框架使用指南.md) §7），结果写进 plan.md 的进度记录：
+合入 `dev` 前，下表各项先在本地跑（命令见[框架使用指南](guide/框架使用指南.md) §7）；除命名外，CI 会再跑一遍：
 
 | 检查 | 内容 | 来由 |
 |---|---|---|
 | 依赖规则的文本扫描 | `arch_check.py scan` | F1 加入规则 13、17；F2 加入规则 1（`board.hpp`）、4、7、10、16（C 链接位置）；G2 加入规则 19；G2b 改写规则 19，规则 1 扩到 `peripherals.hpp`；G3 收紧规则 10，加入规则 20 |
-| 命名 | `naming.py --check`（clang-tidy 18.1.8），编译数据库为根工程 arm-debug、arm-release、host-tests、framework 与各产品 profile 的 Debug | P0.5 起；F1 加上 framework 的编译数据库 |
+| 命名（只在本地） | `naming.py --check`（clang-tidy 18.1.8），编译数据库为根工程 arm-debug、arm-release、host-tests、framework 与各产品 profile 的 Debug | P0.5 起；F1 加上 framework 的编译数据库 |
 | 宿主测试 | host-tests preset 的 ctest；宿主依赖图（`graph --mode host`） | — |
 | 框架独立构建 | 只取出框架文件（`git archive`，含 `platform/os` 与 `platform/mock`），在副本里：framework preset 构建 + `graph --mode framework`；framework-m0plus 构建 + `atomics` | F1（Decision-20261031-06）；X-17 关闭后 M0+ 编译全部框架（Decision-20261101-02）；G3 起裸机实现 `os_baremetal` 一起编译与检查 |
-| 固件 | DM-MC02 的 `bringup_dm_mc02`、`bringup_baremetal_dm_mc02`、`infantry_gimbal_dm_mc02`、`infantry_chassis_dm_mc02`、`sentry_gimbal_dm_mc02`，DM-MC01 的 `bringup_dm_mc01`、`bringup_baremetal_dm_mc01`、`sentry_chassis_dm_mc01`，Debug 与 Release 零告警；固件依赖图（`graph --mode firmware`）；HAL 回调与接口类符号检查（`arch_check.py callbacks`、`interfaces`，规则 16、19）；段大小与 `.bin` 的 sha256 | F2 第 1 步：与 P1 存档的符号对照退役，加入回调检查与段大小报告（Decision-20261031-08）；G2b 加入 `interfaces` |
+| 固件 | DM-MC02 的 `bringup_dm_mc02`、`bringup_baremetal_dm_mc02`、`infantry_gimbal_dm_mc02`、`infantry_chassis_dm_mc02`、`sentry_gimbal_dm_mc02`，DM-MC01 的 `bringup_dm_mc01`、`bringup_baremetal_dm_mc01`、`sentry_chassis_dm_mc01`，Debug 与 Release 零告警（CI 里有告警即失败）；固件依赖图（`graph --mode firmware`）；HAL 回调与接口类符号检查（`arch_check.py callbacks`、`interfaces`，规则 16、19）；段大小与 `.bin` 的 sha256 | F2 第 1 步：与 P1 存档的符号对照退役，加入回调检查与段大小报告（Decision-20261031-08）；G2b 加入 `interfaces` |
+
 ### 5.4 一级目录白名单（规则 12）
 
 | 目录 | 白名单 |
@@ -627,7 +631,7 @@ EXECUTABLE  firmware_<profile>
 
 - 4 空格缩进、LF、UTF-8、文件末尾保留一个换行；Allman 大括号、行宽 120、指针靠右。
 - `template <...>` 总是单独一行，类、函数、成员模板、前置声明与 `template <>` 特化都适用（Decision-20261028-01）。
-- clang-format 与 clang-tidy 统一用 18（固定 18.1.8；CI 的 `lint-c` 现在装的是 23.1.5，见 §5.3）。
+- clang-format 与 clang-tidy 统一用 18（固定 18.1.8；组织模板默认的 23.1.5 在本仓 `ci.yml` 里覆盖掉，§5.3）。
 - 生成区与厂商代码不格式化，范围由 `tool/ci/format.py` 定义（Decision-20261026-04）。
 - 格式化与改名必须各自单独提交，提交号写入 `.git-blame-ignore-revs`。
 
@@ -639,6 +643,7 @@ EXECUTABLE  firmware_<profile>
 
 ## 附录 修订记录
 
+- v2.26（2026-12-15）：§5.3 改为修复后的 CI：`lint-c` 固定 clang-format 18.1.8，`host-tests`、`framework`、`firmware` 放回本仓 `ci.yml`，命名只在本地（Decision-20261215-04）。
 - v2.25（2026-12-15）：§5.3 改写为 CI 现状（组织仓模板，三个作业）与合入前的本地检查；§5.1 与 §6 写明生成区、vendor 头的哈希校验还没有实现（Decision-20261215-04）。
 - v2.24（2026-12-15）：F407 C 板不再考虑，§0 去掉 G5b、G5c，§1.1 原则 2、§3.7 同步，§8.2 删去 F407 一行（Decision-20261215-03）。
 - v2.23（2026-12-08）：姿态解算改成单精度，§5.2 规则 14 去掉豁免，§7 关闭 X-06，§8.2 同步（Decision-20261208-04）。

@@ -4658,16 +4658,16 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 - **只做 G5b 的前半（DM-MC02 改成"实现 + 本板映射表"，不抽到 `common`）**：结构与 DM-MC01 对称，也是 G5c 的前提；但 G5c 也不做，剩下的收益只有对称，代价是改两台车都在用的 port 并做两块 DM-MC02 的台架回归。否决。
 
-## Decision-20261215-04（记录 CI 现状：组织仓模板接管后只剩三项检查，其余改为合入前本地跑；`lint-c` 因 clang-format 版本不符一直失败，Accepted（记录现状））
+## Decision-20261215-04（CI 现状与修复：`lint-c` 固定 clang-format 18.1.8，宿主测试、框架独立构建、固件检查放回本仓 `ci.yml`，Accepted）
 
 - **Date**：2026-12-15
-- **Status**：**Accepted（记录现状）**（负责人 2026-12-15 要求"更新全部文档"，文档要与 CI 的实际情况一致）。第 3 条的两件事由负责人定
+- **Status**：**Accepted**。先记录现状（负责人 2026-12-15 要求"更新全部文档"）；第 3 条的两件事负责人 2026-12-15 定（"按你推荐的方式完成就行"），见第 4 条
 - **Source**：组织仓对本仓 `ci.yml` 的改动，没有先在本仓登记：
   - #12（2026-12-11）：作业改为引用组织仓 `ZQU-Foray/.github` 的可复用工作流；
   - #14（2026-12-11）：`lint-c` 不再指定 clang-format 版本，改用组织模板统一锁定的版本；
   - #16（2026-12-11）：组织仓（`ZQU-Foray/.github#26`）只留 lint-python、test-python、cxx、ros2 四个公共门禁，删除 `ci-mcu.yml`；本仓去掉 `mcu` 作业，"后续把等价检查落到本仓测试，见 #15"；`ci.yml` 开头写明"本仓专属的检查请在本文件里写 job"。
 - **修订**：Decision-20261026-01 设计的 `lint-naming`、`lint-arch`、`host-tests`、`framework`、`firmware` 作业不再由 CI 执行；Decision-20261025-04（clang-format 18）不变。
-- **影响范围**：AGENTS.md §6、architecture.md §5.3（v2.25）、tree.md、plan.md、框架使用指南 §7 与 §8、`test/host/README.md`、`tool/control/README.md`。代码与 `ci.yml` 不改。
+- **影响范围**：`.github/workflows/ci.yml`；AGENTS.md §6、architecture.md §5.3（v2.25、v2.26）、tree.md、plan.md、框架使用指南 §7 与 §8、`test/host/README.md`。
 
 **Context**：现在的 CI 只有三个作业：
 
@@ -4686,12 +4686,20 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 3. **待负责人定**：
    - `lint-c` 怎么修：在本仓 `ci.yml` 覆盖 `lint-c-install-run`，固定装 18.1.8；或跟随组织的 23.1.5（要登记决策、做一次全量格式化提交并登记到 `.git-blame-ignore-revs`、`format.py` 的版本检查改为 23、本地工具换版本）；
    - 去掉的检查要不要以本仓自己的作业放回 `ci.yml`（#16 允许），放回哪些。宿主测试、框架独立构建、固件构建与符号检查（要装 Arm 工具链，`.github/actions/setup-arm-gcc` 还在）是最有用的三项。
+4. **负责人 2026-12-15 定**：
+   - `lint-c`：本仓 `ci.yml` 覆盖组织模板的 `lint-c-install-run`，固定装 clang-format 18.1.8（PyPI），装完核对版本；格式不变；
+   - 放回三个本仓作业（写在本仓 `ci.yml` 里，不加到组织仓）：
+     - `host-tests`：依赖规则的文本扫描（`arch_check.py scan`）、宿主依赖图、宿主测试；
+     - `framework`：在只含框架文件的副本里做宿主构建与依赖图检查，Cortex-M0+ 构建与原子检查；
+     - `firmware`：八个 profile 的 Debug 与 Release，编译输出有告警即失败（原 `firmware` 作业不查告警）；固件依赖图、HAL 回调与接口类符号检查、段大小与 `.bin` 的 sha256 写入作业摘要；
+   - 命名检查（clang-tidy，要先生成十几个编译数据库）不放回，合入前本地跑。
 
-**验收**：文档与 CI 的实际情况一致；本条不改代码。
+**验收**：文档与 CI 的实际情况一致；改后的 `ci.yml` 在 `dev` 上全部作业通过。
 
 **Alternatives / Rejected**：
 
-- **这一步就改 `ci.yml` 修好 `lint-c`**：要在本仓规定与组织统一版本之间取舍，负责人定；本条只记录现状。
+- **跟随组织的 clang-format 23.1.5**：要全量重新格式化、改 `format.py` 的版本检查、换本地工具，收益只是与组织版本一致。否决。
+- **命名检查也放回 CI**：要在 CI 里生成十几个编译数据库，作业最慢；命名问题少、本地跑足够。否决。
 
 ## 待登记
 
