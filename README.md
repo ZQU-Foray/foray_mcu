@@ -41,6 +41,7 @@ cmake --preset framework   && cmake --build --preset framework     # 框架独�
 - 不用 preset 时：`cmake -S . -B build/<目录> --toolchain cmake/toolchains/<工具链>.cmake -DPROFILE=<名称>`。
 - 两个产品节点：云台 `infantry_gimbal_dm_mc02`（IMU + 链路 + 遥控 + 仲裁 + 云台）与底盘 `infantry_chassis_dm_mc02`（4 轮 + 4 舵底盘、IMU、裁判系统、电流计、板间链路）。例如云台：`cmake --preset arm-release -B build/arm-release-gimbal -DPROFILE=infantry_gimbal_dm_mc02`，再 `cmake --build build/arm-release-gimbal`；底盘把 `gimbal` 换成 `chassis`。PC 端探测脚本 `tool/robolink/link_probe.py`，见 [tool/robolink/README.md](tool/robolink/README.md)。
 - 哨兵底盘节点 `sentry_chassis_dm_mc01`（DM-MC01：4 全向轮底盘、IMU、裁判系统、电流计、板间链路）：`cmake --preset sentry-chassis-release`，再 `cmake --build --preset sentry-chassis-release`；IDE 里选预设"固件 Release（哨兵底盘 × DM-MC01）"。上板用 Release。
+- 哨兵云台节点 `sentry_gimbal_dm_mc02`（DM-MC02：与步兵云台的结构相同，小 yaw + pitch、IMU、上位机链路、遥控、仲裁、板间链路；参数单独一份）：`cmake --preset sentry-gimbal-release`，再 `cmake --build --preset sentry-gimbal-release`。
 
 ## 4. 依赖
 
