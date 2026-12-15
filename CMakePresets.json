@@ -88,6 +88,26 @@
       }
     },
     {
+      "name": "sentry-gimbal-debug",
+      "inherits": "arm-base",
+      "displayName": "固件 Debug（哨兵云台 × DM-MC02）",
+      "description": "产品节点 sentry_gimbal_dm_mc02",
+      "cacheVariables": {
+        "PROFILE": "sentry_gimbal_dm_mc02",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "sentry-gimbal-release",
+      "inherits": "arm-base",
+      "displayName": "固件 Release（哨兵云台 × DM-MC02）",
+      "description": "产品节点 sentry_gimbal_dm_mc02",
+      "cacheVariables": {
+        "PROFILE": "sentry_gimbal_dm_mc02",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
       "name": "host-tests",
       "inherits": "base",
       "displayName": "宿主测试（框架 + platform/mock）",
@@ -155,6 +175,14 @@
     {
       "name": "sentry-chassis-release",
       "configurePreset": "sentry-chassis-release"
+    },
+    {
+      "name": "sentry-gimbal-debug",
+      "configurePreset": "sentry-gimbal-debug"
+    },
+    {
+      "name": "sentry-gimbal-release",
+      "configurePreset": "sentry-gimbal-release"
     },
     {
       "name": "host-tests",
