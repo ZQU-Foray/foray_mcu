@@ -110,11 +110,11 @@ inline constexpr imu::Imu::Parameters IMU = []
 }();
 
 // 电流计分电板：每个轮用分电板的哪一路，0xFF = 未接。
-// 分电板的路与电调 ID 一一对应：第 0 路接 ID 1，依此类推
+// 分电板的路与电调 ID 倒序（硬件设计所限）：ID 1（左上）接电流计 4（第 3 路），ID 2 接 3，ID 3 接 2，ID 4 接 1
 inline constexpr power_meter::PowerMeter::Parameters POWER_METER = []
 {
     power_meter::PowerMeter::Parameters p{};
-    p.channel_of_wheel = {0U, 1U, 2U, 3U}; // 左上、左下、右下、右上
+    p.channel_of_wheel = {3U, 2U, 1U, 0U}; // 左上、左下、右下、右上 → 电流计 4、3、2、1
     return p;
 }();
 
