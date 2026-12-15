@@ -34,14 +34,19 @@ using Chassis = chassis::OmniChassis;
 // 可选能力的编译期检查（架构 §3.1"能力分级"）：BMI088 驱动只用 SPI 异步事务
 static_assert(!device::Bmi088::REQUIRES_SPI_ASYNC || board::SPI_ASYNC, "BMI088 驱动需要板支持 SPI 异步");
 
-// 编译期检查：1 kHz 的带宽（4 台电机：4 条反馈 + 1 条控制帧）。
-constexpr device::DjiMotor::Config LOAD_CONFIG{
-    {device::DjiMotor::Motor{nullptr, device::dji::M3508_268_17, 1U, device::JointMechanics{}},
-     device::DjiMotor::Motor{nullptr, device::dji::M3508_268_17, 2U, device::JointMechanics{}},
-     device::DjiMotor::Motor{nullptr, device::dji::M3508_268_17, 3U, device::JointMechanics{}},
-     device::DjiMotor::Motor{nullptr, device::dji::M3508_268_17, 4U, device::JointMechanics{}}},
-    4U};
-static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(LOAD_CONFIG, 1000U)) <= 80U,
+// 编译期检查：1 kHz 的带宽（每台 1 条反馈 + 用到的控制帧）。电调 ID 取自 params，改 ID 时检查跟着变。
+constexpr device::DjiMotor::Config load_config()
+{
+    device::DjiMotor::Config config{};
+    config.count = params::WHEEL_ESC_ID.size();
+    for (std::size_t index = 0U; index < params::WHEEL_ESC_ID.size(); ++index)
+    {
+        config.motors[index] = device::DjiMotor::Motor{
+            nullptr, device::dji::M3508_268_17, params::WHEEL_ESC_ID[index], device::JointMechanics{}};
+    }
+    return config;
+}
+static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(load_config(), 1000U)) <= 80U,
               "CAN1 在 1 kHz 下超载");
 
 device::CanBus g_can_1{board::CAN_1};

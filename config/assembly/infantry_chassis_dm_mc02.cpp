@@ -34,22 +34,24 @@ namespace
 // 可选能力的编译期检查（架构 §3.1"能力分级"）：BMI088 驱动只用 SPI 异步事务
 static_assert(!device::Bmi088::REQUIRES_SPI_ASYNC || board::SPI_ASYNC, "BMI088 驱动需要板支持 SPI 异步");
 
-// 编译期检查：每条总线 1 kHz 的带宽（4 台电机：4 条反馈 + 1 条控制帧）。
-constexpr device::DjiMotor::Config LOAD_CONFIG_WHEELS{
-    {device::DjiMotor::Motor{nullptr, device::dji::M3508_268_17, 1U, device::JointMechanics{}},
-     device::DjiMotor::Motor{nullptr, device::dji::M3508_268_17, 2U, device::JointMechanics{}},
-     device::DjiMotor::Motor{nullptr, device::dji::M3508_268_17, 3U, device::JointMechanics{}},
-     device::DjiMotor::Motor{nullptr, device::dji::M3508_268_17, 4U, device::JointMechanics{}}},
-    4U};
-constexpr device::DjiMotor::Config LOAD_CONFIG_STEERS{
-    {device::DjiMotor::Motor{nullptr, device::dji::GM6020_CURRENT, 1U, device::JointMechanics{}},
-     device::DjiMotor::Motor{nullptr, device::dji::GM6020_CURRENT, 2U, device::JointMechanics{}},
-     device::DjiMotor::Motor{nullptr, device::dji::GM6020_CURRENT, 3U, device::JointMechanics{}},
-     device::DjiMotor::Motor{nullptr, device::dji::GM6020_CURRENT, 4U, device::JointMechanics{}}},
-    4U};
-static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(LOAD_CONFIG_WHEELS, 1000U)) <= 80U,
+// 编译期检查：每条总线 1 kHz 的带宽（每台 1 条反馈 + 用到的控制帧）。电调 ID 取自 params，改 ID 时检查跟着变。
+template <std::size_t Count>
+constexpr device::DjiMotor::Config load_config(const device::DjiMotor::Model &model,
+                                               const std::array<std::uint8_t, Count> &device_ids)
+{
+    device::DjiMotor::Config config{};
+    config.count = Count;
+    for (std::size_t index = 0U; index < Count; ++index)
+    {
+        config.motors[index] = device::DjiMotor::Motor{nullptr, model, device_ids[index], device::JointMechanics{}};
+    }
+    return config;
+}
+static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(
+                  load_config(device::dji::M3508_268_17, params::WHEEL_ESC_ID), 1000U)) <= 80U,
               "CAN1 在 1 kHz 下超载");
-static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(LOAD_CONFIG_STEERS, 1000U)) <= 80U,
+static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(
+                  load_config(device::dji::GM6020_CURRENT, params::STEER_ESC_ID), 1000U)) <= 80U,
               "CAN2 在 1 kHz 下超载");
 
 device::CanBus g_can_1{board::CAN_1};

@@ -20,7 +20,8 @@ namespace params
 {
 
 // 底盘电机组：4 个车轮（M3508 + C620，CAN1）与 4 个舵（GM6020 电流模式，CAN2），各一条总线、一个驱动。
-// 两条总线的电调 ID 都从 1 开始（过滤与驱动实例按总线分开，同 ID 不冲突）；角位按 左上、左下、右下、右上（逆时针）。
+// 两条总线的电调 ID 都从 1 开始（过滤与驱动实例按总线分开，同 ID 不冲突）。轮号从左上起逆时针：左上 1、左下 2、
+// 右下 3、右上 4，车头在 1、4 号之间；电调 ID 与轮号相同，与代码里的角位顺序相同。
 // GM6020 必须在 Assistant 里设成电流环，否则 DjiMotor::init() 会因为选的是电压模式的档案而失败。
 inline constexpr std::array<std::uint8_t, 4> WHEEL_ESC_ID{1U, 2U, 3U, 4U};
 inline constexpr std::array<std::uint8_t, 4> STEER_ESC_ID{1U, 2U, 3U, 4U};
@@ -168,7 +169,7 @@ inline constexpr imu::Imu::Parameters IMU = []
 }();
 
 // 电流计分电板（USART1，115200）：每个轮用分电板的哪一路，0xFF = 未接。
-// 现在按 M1–M4 顺序占位；实际接线（目前 3508 在 M3）确定后只改这里。
+// 分电板的路与轮号一一对应：第 0 路接 1 号轮（左上），依此类推。
 inline constexpr power_meter::PowerMeter::Parameters POWER_METER = []
 {
     power_meter::PowerMeter::Parameters p{};
