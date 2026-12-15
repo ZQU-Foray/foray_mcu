@@ -4566,6 +4566,40 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - **复制一份底盘能力改成全向轮**：状态机与停车条件要维护两份。否决。
 - **用组合（能力持有策略对象的指针）**：参数结构与字段表随构型变，仍然要模板。否决。
 
+## Decision-20261215-01（哨兵云台节点 `sentry_gimbal_dm_mc02`：从步兵云台复制组合根，参数单独一份，Accepted）
+
+- **Date**：2026-12-15
+- **Status**：**Accepted**（负责人 2026-12-15："哨兵的云台固件可以拿步兵的改，它们都是大小 yaw，只是步兵多了一个折叠电机"；同意先登记、再复制出 `sentry_gimbal_dm_mc02`）
+- **Source**：Decision-20261214-02（哨兵底盘用 DM-MC01，云台板是 DM-MC02，经 RS485 发底盘指令）；Decision-20261105-01（云台能力）
+- **影响范围**：新增 `config/assembly/sentry_gimbal_dm_mc02.cpp`、`config/profiles/sentry_gimbal_dm_mc02/`、两个 preset。`src/`、`app/`、`platform/` 与现有 profile 不改。
+
+**Context**：哨兵与步兵的云台结构相同（大 yaw + 小 yaw + pitch；步兵另有折叠电机）。仓库里的云台固件 `infantry_gimbal_dm_mc02` 现在只控小 yaw 与 pitch（CAN1 上两台 DM-J4310），大 yaw、发射、折叠电机都还没写。12-14 起台架上用它代替哨兵云台。profile 的 `BASE` 继承连 `params.hpp` 一起继承，换不了参数；而零点、限位、IMU 安装方向是按步兵的机构标定的，不能用在哨兵上。
+
+**Decision**：
+
+1. **新增产品节点 `sentry_gimbal_dm_mc02`**（DM-MC02，FreeRTOS），能力与驱动同步兵云台：`actuator imu pc_link gimbal remote command board_link`，`motor_dm`。
+2. **组合根整份复制** `infantry_gimbal_dm_mc02.cpp`，只改开头的说明。两份组合根的结构相同；以后做大 yaw、发射时，两台车各自加。
+3. **参数单独一份**，机构相关的值先填占位、装到哨兵上再标定：
+   - 电机 ID、主机 ID 同步兵（CAN1：小 yaw 1 / 0x11，pitch 2 / 0x12）；方向 +1、零点 0（零点要在电机里设成云台水平朝前）；
+   - 软限位收窄：小 yaw ±0.5 rad、pitch −0.2 ~ +0.2 rad；重力前馈 0；
+   - IMU 安装方向按板面原样（恒等映射）；
+   - PID 与力矩总限幅（1 N·m）沿用步兵 2026-11-06 的点亮值，作为起点；
+   - 遥控的通道与标定沿用步兵，换遥控器后核对。
+4. **操作输入用 `InputPolicy::REMOTE`、接管范围 0.2 rad**（生产行为）。PC 直控模式下，云台板上电约 100 ms 就自动放开底盘安全门，哨兵架空轮前本来就要退出，所以新节点不带这个调试模式。
+5. **不做的**：大 yaw、发射、导航的底盘速度（上位机快照里的 `chassis_vx/vy/wz` 已收到，仲裁没用）——各自另立一步。
+
+**验收**：
+
+- `sentry_gimbal_dm_mc02` 的 Debug、Release 零告警；`format.py`、`arch_check.py scan` 与固件依赖图通过；
+- 现有固件不变：`infantry_gimbal_dm_mc02` 的 `.bin` 与改前逐字节一致；
+- 台架：DM-MC02 烧哨兵云台、DM-MC01 烧哨兵底盘，两板链路无错误、IMU 就绪；没有遥控时安全门保持锁住。
+
+**Alternatives / Rejected**：
+
+- **哨兵云台直接烧步兵云台固件**：零点、限位、IMU 方向都是步兵的，而且带着 PC 直控。否决。
+- **`BASE` 继承步兵云台、只换参数**：要改 profile 的继承规则（参数也能单独覆盖），为一个节点改构建机制不值得。否决。
+- **两车共用一份组合根、用参数区分**：大 yaw 与折叠电机做出来以后两车的组合不同，到时还要拆开。否决。
+
 ## 待登记
 
 - 分支保护的具体设置（组织规范 §6.1、§10，负责人在 GitHub 上操作后补记）。
