@@ -17,7 +17,7 @@ foray_mcu/
 ├── .clangd                    clangd 设置（P2 从迁移源的 DM_MC02 移来）
 ├── CMakeLists.txt / CMakePresets.json   根工程（P1）：固件唯一开关 -DPROFILE；preset arm-debug、arm-release、host-tests、framework、framework-m0plus（框架独立构建，-DFRAMEWORK_ONLY=ON，F1）
 ├── cmake/
-│   ├── toolchains/           arm-gcc-cortex-m7、arm-gcc-cortex-m33（DM-MC01）、arm-gcc-cortex-m4f、arm-gcc-cortex-m0plus、host（-m4f 阶段 B 用；-m0plus 现只用于框架独立构建；host 的 Debug 构建开 libstdc++ 断言）
+│   ├── toolchains/           arm-gcc-cortex-m7、arm-gcc-cortex-m33（DM-MC01）、arm-gcc-cortex-m4f、arm-gcc-cortex-m0plus、host（-m4f 现在没有板用，留给 TM4C 等 M4F 板；-m0plus 现只用于框架独立构建；host 的 Debug 构建开 libstdc++ 断言）
 │   └── targets.cmake         严格告警、OBJECT 库目标文件传递、固件产物、烧录目标
 ├── src/                      框架（include 根：#include "hal/can.hpp"）
 │   ├── CMakeLists.txt        框架的全部 target：hal、hal_os、boot、utils_*、middleware_*、lib_*、driver_*（框架库带 -Wdouble-promotion）
@@ -111,7 +111,7 @@ foray_mcu/
 ```text
 foray_mcu/
 ├── CMakeLists.txt                构建入口（顶层只做工具链检查、选项与组合）；唯一开关 -DPROFILE
-├── CMakePresets.json             arm-debug、arm-release（profile bringup_dm_mc02）、arm-m33-debug、arm-m33-release（bringup_dm_mc01）、host-tests、framework、framework-m0plus（阶段 B 起扩成 profile × Debug/Release 矩阵）
+├── CMakePresets.json             arm-debug、arm-release（profile bringup_dm_mc02）、arm-m33-debug、arm-m33-release（bringup_dm_mc01）、sentry-chassis-*（哨兵底盘）、sentry-gimbal-*（哨兵云台）、host-tests、framework、framework-m0plus
 ├── cmake/
 │   ├── toolchains/               arm-gcc-cortex-m7 / arm-gcc-cortex-m33 / arm-gcc-cortex-m4f / arm-gcc-cortex-m0plus / host；按需 cortex-r5
 │   └── targets.cmake             严格告警、OBJECT 库目标文件传递、固件产物、烧录目标
@@ -137,8 +137,7 @@ foray_mcu/
 │   │   │   ├── board.cmake       板标识、CPU、支持的 OS、烧录配置
 │   │   │   └── CMakeLists.txt    本板全部 target
 │   │   ├── dm_mc01/              DM-MC01（STM32C593，G5a）：port/ 只有 board_map.hpp（映射表）、main.cpp 与 rtos/（FreeRTOS 的配置与接入）
-│   │   ├── common/               ST 各板共用：board/（实现类的声明）、port/（Notifier、hal2/ 的 HAL2 外设实现；HAL1 的在 G5b）
-│   │   └── <F407 C 板>/          阶段 B
+│   │   └── common/               ST 各板共用：board/（实现类的声明）、port/（Notifier、hal2/ 的 HAL2 外设实现；DM-MC02 的 HAL1 实现留在本板）
 │   ├── os/                       OS 契约按 OS 的实现：freertos/（每块板用自己的 FreeRTOS 头编一份）、baremetal/（G3）
 │   └── mock/                     hal 替身类与 hal/os 的宿主替身（测试控制时间、注入输入、检查输出）
 ├── app/                          产品：RM 能力（按能力，不按兵种）

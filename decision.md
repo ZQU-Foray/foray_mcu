@@ -4394,7 +4394,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 ## Decision-20261208-01（G5 提前并分三步；G5a：DM-MC01（STM32C593）裸机 bringup，同厂商共用代码放 `platform/st/common`，Accepted）
 
 - **Date**：2026-12-08
-- **Status**：**Accepted**（负责人 2026-12-08："登记吧，然后开始写 c593 的裸机 bringup，也就是先做 g5"）。细节由 AI 定，代码由 AI 编写，负责人上板
+- **Status**：**Accepted**（负责人 2026-12-08："登记吧，然后开始写 c593 的裸机 bringup，也就是先做 g5"）。细节由 AI 定，代码由 AI 编写，负责人上板。第 1 点的 G5b、G5c 与修订里"F407 仍在阶段 B"于 2026-12-15 被 Decision-20261215-03 取消
 - **Source**：Decision-20261204-02 第 5 条（按厂商的板级适配）；架构 §3.7"同一厂商的板之间要共用代码时先登记"；plan.md G5
 - **修订**：
   - plan.md 的顺序：G5 排到 G4b（参数通信口）之前，并分成 G5a、G5b、G5c；
@@ -4630,6 +4630,33 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 **Alternatives / Rejected**：
 
 - **大 yaw 由底盘主控控制**：大 yaw 与小 yaw 要配合（大 yaw 把小 yaw 拉回中间），分在两块板上要经板间链路闭环，延迟与断线处理都更复杂。负责人定由云台主控控制。
+
+## Decision-20261215-03（F407 C 板不再考虑：取消阶段 B，G5b、G5c 不做，Accepted）
+
+- **Date**：2026-12-15
+- **Status**：**Accepted**（负责人 2026-12-15："f407 差不多会被淘汰了，所以基本不考虑了"；同意按下面 5 条登记并改 plan）
+- **Source**：Decision-20261208-01（G5 分三步、F407 仍在阶段 B）；Decision-20261027-01（F407 C 板在 DM-MC02 之后）；Decision-20261204-02 第 5 条（按厂商的板级适配，"与 F407 C 板一起验收"）
+- **修订**：
+  - Decision-20261208-01 第 1 点的 G5b、G5c 与修订里"F407 仍在阶段 B"取消；
+  - Decision-20261027-01 里"F407 C 板在 DM-MC02 重建完成后再做"取消；
+  - plan.md 的总验收"换芯片不改上层"只看 DM-MC01。
+- **影响范围**：plan.md、architecture.md（§0、§1.1、§3.7、§8.2）、tree.md、README.md。代码不改；`cmake/toolchains/arm-gcc-cortex-m4f.cmake` 留着（TM4C 等 M4F 板以后还用得上）。
+
+**Context**：G5b 要把 DM-MC02 的 HAL1 外设实现抽成共用代码，G5c 要从 `.ioc`、`.ioc2` 生成 `board.hpp` 与映射表，两步的验收都落在 F407 C 板上（阶段 B）。F407 不做以后，DM-MC02 是唯一的 HAL1 板，"共用"没有第二个使用者；只为与 DM-MC01 对称而改 DM-MC02 的 port，要动两台车都在用的板。G5c 还有一个没解决的设计问题：CubeMX 的引脚标签与 `board.hpp` 的名字对不上（`BMI088_ACCEL_CS` 对 `SPI_IMU_ACCEL`；`UART_LINK`、`NVS_PARAM` 这类按用途起的名字 `.ioc` 里没有），只有两块板、很少加新板时不值得为它写生成器。
+
+**Decision**：
+
+1. **取消阶段 B（F407 C 板）**。
+2. **G5b、G5c 不做**。以后有新的 ST 板（尤其是第二块 HAL1 板）时再提，到时另登记；DM-MC02 的外设实现留在自己的 `port/`，只共用声明与 `Notifier`（现状）。
+3. **总验收"换芯片不改上层"只看 DM-MC01**：G5a 已做到 `src/`、`app/` 零改动，这一项算完成。
+4. **G5 只剩 G5a 的余项（CAN2 接设备收发）**，做完 G5 收尾。
+5. **阶段 E（框架提取与 MSPM0）不受影响**：MSPM0 是 TI 的芯片，本来就不走 `.ioc`。
+
+**验收**：文档一致——plan.md、architecture.md、tree.md、README.md 不再把 F407、G5b、G5c 当作计划中的工作。
+
+**Alternatives / Rejected**：
+
+- **只做 G5b 的前半（DM-MC02 改成"实现 + 本板映射表"，不抽到 `common`）**：结构与 DM-MC01 对称，也是 G5c 的前提；但 G5c 也不做，剩下的收益只有对称，代价是改两台车都在用的 port 并做两块 DM-MC02 的台架回归。否决。
 
 ## 待登记
 

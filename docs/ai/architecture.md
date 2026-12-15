@@ -1,6 +1,6 @@
 # 架构判据与依赖规则（foray_mcu）
 
-> **版本**：v2.23（2026-12-08）。修订记录见文末附录。
+> **版本**：v2.24（2026-12-15）。修订记录见文末附录。
 > **权威来源**：[decision.md](../../decision.md) 中的 Accepted 条目，v2 起以 Decision-20261027-01 为准。[评审报告 v1.0](reviews/2026-10-25-foray_mcu-架构评审报告.md) 是历史记录，与本文件冲突的部分以本文件为准。
 > **修改流程**：新增或修改规则、例外、白名单，先在 decision.md 登记，再改本文件和对应的 CI 检查（§10）。
 
@@ -8,14 +8,14 @@
 
 - **写新代码前**：按 §2 判定位置，按 §3 的机制写，按 §5 核对依赖。
 - **评审 PR**：对照 §5 的规则表和 §7 的例外登记。违反规则又不在例外表里的改动，不合并。
-- **已定、未实施的方向**（Decision-20261204-02，按 [plan.md](../../plan.md) 阶段 G 实施）：参数的通信口（G4b，协议未定，§3.10）；§3.7 里 DM-MC02 改用共用的外设实现（G5b）、`board.hpp` 与映射表从 `.ioc`、`.ioc2` 生成（G5c）。这些步骤落地之前，本文件描述的是现状：新代码按现状写，由对应步骤统一改。进度只记在 plan.md。
+- **已定、未实施的方向**（Decision-20261204-02，按 [plan.md](../../plan.md) 阶段 G 实施）：参数的通信口（G4b，协议未定，§3.10）。G5b、G5c 已取消（Decision-20261215-03）。G4b 落地之前，本文件描述的是现状：新代码按现状写，由 G4b 统一改。进度只记在 plan.md。
 
 ## 1. 原则与术语
 
 ### 1.1 原则
 
 1. **以负责人的骨架为准重建**。迁移源只作参考与零件来源：写得好的算法和驱动（PID、VQF、EKF、BMI088、DJI 电机协议等）直接搬来，按新契约适配；不为保持旧结构做妥协。
-2. **先框架，后能力**。框架（`src/` + `platform/` + `cmake/`）建成并验证好用之后，再在其上重建能力；F407 C 板在 DM-MC02 重建完成后再做。
+2. **先框架，后能力**。框架（`src/` + `platform/` + `cmake/`）建成并验证好用之后，再在其上重建能力。
 3. **按模块验证**。宿主单元测试、`test/data` 录制数据回放、实机检查清单。"与旧固件逐符号一致"的判据只用到 P2.5。
 4. **框架不含产品**。`src/`、`platform/`、`cmake/` 不引用 `app/`、`config/`。框架要能给其他小项目（如 MSPM0 裸机）复用。
 5. **静态与确定性**。无堆分配；C++17，`-fno-rtti -fno-exceptions -fno-threadsafe-statics`；热路径不用虚函数，唯一的例外是硬件契约的接口类（§3.1，每次调用多两次读内存）。
@@ -377,7 +377,7 @@ void boot_run(void);        // 默认任务：留给 assembly 的周期工作（
 - 同厂商的板共用的代码放 `platform/<厂商>/common`（Decision-20261208-01）。`common` 不是板，没有自己的 target，源文件编进各板的 `port_<板>`：
   - `common/board/stm32_peripherals.hpp`：CAN、GPIO、PWM、SPI、UART 的实现类声明，可见范围与 `board.hpp` 相同；
   - `common/port/hal2/`：HAL2 系列（STM32C5）的外设实现、时基与临界区。每块板在自己的 `port/board_map.hpp` 里填映射表（条目类型见 `map_types.hpp`），用 `static_assert` 核对表长。
-  - DM-MC02（HAL1）现在只共用声明与 `Notifier`，外设实现还在自己的 `port/`。
+  - DM-MC02（HAL1）只共用声明与 `Notifier`，外设实现在自己的 `port/`：它是唯一的 HAL1 板，不再计划抽出 HAL1 的共用实现（Decision-20261215-03）。
 - `platform/mock` 实现 hal 与 hal/os，只供宿主测试。它是测试替身，不构成 `src` 对 `platform` 的依赖。替身类在 `mock_hal.hpp`（`mock::can::Bus`、`mock::spi::Device`、`mock::gpio::Pin` 等）：测试建替身对象注入被测代码，再经替身的成员函数（`bus.inject(frame)`、`device.set_responder(…)`、`pin.trigger_interrupt()`）注入输入、检查输出；SPI 由测试登记设备应答函数，异步事务由测试经 `mock::spi::Bus::complete()` 决定何时完成。
 
 ### 3.8 电机：关节、CanBus 与品牌驱动（Decision-20261102-03）
@@ -565,7 +565,6 @@ EXECUTABLE  firmware_<profile>
 |---|---|---|---|---|---|---|
 | STM32H723（DM-MC02） | Cortex-M7 | 有 | 有 | DWT | PRIMASK / BASEPRI | FreeRTOS |
 | STM32C593（DM-MC01） | Cortex-M33 | **无** | 有 | DWT | PRIMASK / BASEPRI | FreeRTOS |
-| STM32F407（C 板） | Cortex-M4F | **无** | 有 | DWT | PRIMASK / BASEPRI | FreeRTOS |
 | TM4C | Cortex-M4F | **无** | 有 | DWT（按型号确认） | PRIMASK / BASEPRI | FreeRTOS |
 | AM26x | Cortex-R5F | 有（按具体型号确认） | 有 | PMU（无 DWT） | **CPSR I/F 位（无 NVIC、PRIMASK、BASEPRI）** | FreeRTOS |
 | MSPM0 | Cortex-M0+ | **无 FPU** | **无** | 无 DWT | 仅 PRIMASK | 裸机 |
@@ -632,6 +631,7 @@ EXECUTABLE  firmware_<profile>
 
 ## 附录 修订记录
 
+- v2.24（2026-12-15）：F407 C 板不再考虑，§0 去掉 G5b、G5c，§1.1 原则 2、§3.7 同步，§8.2 删去 F407 一行（Decision-20261215-03）。
 - v2.23（2026-12-08）：姿态解算改成单精度，§5.2 规则 14 去掉豁免，§7 关闭 X-06，§8.2 同步（Decision-20261208-04）。
 - v2.22（2026-12-08）：DM-MC01 加 FreeRTOS，§2.1、§4、§5.3、§8.2 同步；生成工程不带内核的板用 `platform/os/third_party/freertos`（Decision-20261208-02）。
 - v2.21（2026-12-08）：G5a，§3.7 加同厂商共用目录 `platform/st/common` 与 HAL2 映射表；§2.1、§4、§5.2 规则 7、§5.3、§5.4、§6、§7 X-06、§8.2 加入 DM-MC01（Decision-20261208-01）。

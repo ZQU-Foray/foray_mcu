@@ -7,7 +7,7 @@
 
 RoboMaster 多兵种、多开发板的 MCU 下位机固件。
 
-- 目标平台：STM32H723（DM-MC02）、STM32F407（RM C 板）、TI等；`src/` + `platform/` 作为可复用框架，另供 MSPM0 等小项目（裸机）使用。
+- 目标平台：STM32H723（DM-MC02）、STM32C593（DM-MC01）、TI 等；`src/` + `platform/` 作为可复用框架，另供 MSPM0 等小项目（裸机）使用。
 
 ## 2. 项目结构
 
