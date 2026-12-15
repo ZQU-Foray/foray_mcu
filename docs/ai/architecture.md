@@ -1,6 +1,6 @@
 # 架构判据与依赖规则（foray_mcu）
 
-> **版本**：v2.24（2026-12-15）。修订记录见文末附录。
+> **版本**：v2.25（2026-12-15）。修订记录见文末附录。
 > **权威来源**：[decision.md](../../decision.md) 中的 Accepted 条目，v2 起以 Decision-20261027-01 为准。[评审报告 v1.0](reviews/2026-10-25-foray_mcu-架构评审报告.md) 是历史记录，与本文件冲突的部分以本文件为准。
 > **修改流程**：新增或修改规则、例外、白名单，先在 decision.md 登记，再改本文件和对应的 CI 检查（§10）。
 
@@ -476,11 +476,11 @@ EXECUTABLE  firmware_<profile>
 
 ### 5.1 执行方式
 
-每个 target 用 PRIVATE include 之后，大部分规则由 CMake 本身保证：看不到的头就 include 不了。CI 补三类检查：
+每个 target 用 PRIVATE include 之后，大部分规则由 CMake 本身保证：看不到的头就 include 不了。`tool/ci/` 的脚本补下面几类检查（在哪里跑见 §5.3）：
 - **依赖图**：`cmake --graphviz` 导出后，由 `tool/ci/arch_check.py graph` 检查；
 - **文本扫描**：由 `arch_check.py scan` 完成；
 - **框架独立构建**：在只含框架文件的副本里构建（宿主与 Cortex-M0+），M0+ 的静态库由 `arch_check.py atomics` 检查原子库调用；
-- **符号与哈希**：HAL 回调未被 C++ 改名，固件里没有 `operator delete` 与 `__cxa_pure_virtual`，生成区清单与 vendor 头哈希一致。
+- **符号**：HAL 回调未被 C++ 改名，固件里没有 `operator delete` 与 `__cxa_pure_virtual`。生成区清单与 vendor 头的哈希校验还没有实现（§6）。
 
 ### 5.2 规则表
 
@@ -507,17 +507,25 @@ EXECUTABLE  firmware_<profile>
 | 19 | 硬件契约的接口类只有 `protected` 的非虚析构，派生它的类只在 `platform/`（port、mock、host_sim）；别处包装外设先登记例外 | 文本扫描（`src/hal` 里没有 `virtual ~`；`platform/` 以外没有派生 `hal::<外设>::` 接口的类）+ `nm` 检查（固件里没有 `operator delete` 与 `__cxa_pure_virtual`） | 已执行（G2b，Decision-20261204-04；取代 G2 的"只有 platform 能读句柄编号"） |
 | 20 | 线程、互斥、队列、定时器契约（`hal/os` 的 `thread`、`mutex`、`queue`、`timer`）与任务运行器只给 `src/middleware/scheduler`、`platform/`、`test/` 与登记过的模块用；能力、驱动、算法库、其他中间件与 `config/profiles` 不得使用（能力只有 `init`/`step`，线程由任务表决定）。组合根可以用运行器 | 文本扫描（`src/`、`app/`、`config/profiles` 不得 include 这四个头与 `middleware/scheduler` 的头；放行 `src/hal/os` 与 `src/middleware/scheduler` 自己） | 已执行（G3，Decision-20261205-01） |
 
-### 5.3 CI 检查
+### 5.3 CI 与合入前的本地检查
 
-| 作业 | 内容 | 变化 |
+2026-12-11 起 `ci.yml` 引用组织仓 `ZQU-Foray/.github` 的可复用工作流，只剩三个作业（现状见 Decision-20261215-04）：
+
+| 作业 | 内容 |
+|---|---|
+| `lint-python` | 组织模板：`ruff check`、`black --check` |
+| `test-python` | 组织模板：`pytest`（`git ls-files` 列出的 `*test_*.py`、`*_test.py`，如脚手架的 `tool/scaffold/test_new_capability.py`） |
+| `cxx / lint-c` | 组织模板装 clang-format 23.1.5，再执行 `tool/ci/format.py --check`；`format.py` 要求 18，所以这一项现在一直失败，修法待负责人定。格式以本地的 `format.py --check`（clang-format 18.1.8）为准 |
+
+下面这些检查不在 CI 里，合入 `dev` 前由 Lead 在本地跑（命令见[框架使用指南](guide/框架使用指南.md) §7），结果写进 plan.md 的进度记录：
+
+| 检查 | 内容 | 来由 |
 |---|---|---|
-| `lint-python`、`lint-c`、`lint-naming` | ruff/black；clang-format 18.1.8；clang-tidy 18.1.8 命名 | F1 起命名检查加上 framework 的编译数据库 |
-| `lint-arch` | `arch_check.py scan` | F1 已加入规则 13、17；F2 加入规则 1（`board.hpp`）、4、7、10、16（C 链接位置）；G2 加入规则 19；G2b 改写规则 19，规则 1 扩到 `peripherals.hpp`；G3 收紧规则 10，加入规则 20 |
-| `host-tests` | host-tests preset 的 ctest；宿主依赖图 | 不变 |
-| `test-python` | `pytest`（现在是脚手架的测试 `tool/scaffold/test_new_capability.py`） | G4 起有测试可跑 |
-| `framework` | 只取出框架文件（`git archive`，含 `platform/os` 与 `platform/mock`），在副本里：framework preset 构建 + `graph --mode framework`；framework-m0plus 构建 + `atomics` | F1 新增（Decision-20261031-06）；X-17 关闭后 M0+ 编译全部框架（Decision-20261101-02）；G3 起裸机实现 `os_baremetal` 一起编译与检查 |
-| `firmware` | arm-debug、arm-release 构建（bringup、云台、底盘与裸机 bringup 四个 profile）；arm-m33-debug、arm-m33-release 构建（`bringup_dm_mc01` 与哨兵底盘 `sentry_chassis_dm_mc01`，另有裸机版的 Debug）；固件依赖图；HAL 回调与接口类符号检查（`arch_check.py callbacks`、`interfaces`）；段大小报告（`symbols.py report`，写入作业摘要） | F2 第 1 步：与 P1 存档的符号对照退役，加入回调检查与段大小报告（Decision-20261031-08）；G2b 加入 `interfaces`（规则 19）；G3 加入裸机 bringup（`bringup_baremetal_dm_mc02`） |
-
+| 依赖规则的文本扫描 | `arch_check.py scan` | F1 加入规则 13、17；F2 加入规则 1（`board.hpp`）、4、7、10、16（C 链接位置）；G2 加入规则 19；G2b 改写规则 19，规则 1 扩到 `peripherals.hpp`；G3 收紧规则 10，加入规则 20 |
+| 命名 | `naming.py --check`（clang-tidy 18.1.8），编译数据库为根工程 arm-debug、arm-release、host-tests、framework 与各产品 profile 的 Debug | P0.5 起；F1 加上 framework 的编译数据库 |
+| 宿主测试 | host-tests preset 的 ctest；宿主依赖图（`graph --mode host`） | — |
+| 框架独立构建 | 只取出框架文件（`git archive`，含 `platform/os` 与 `platform/mock`），在副本里：framework preset 构建 + `graph --mode framework`；framework-m0plus 构建 + `atomics` | F1（Decision-20261031-06）；X-17 关闭后 M0+ 编译全部框架（Decision-20261101-02）；G3 起裸机实现 `os_baremetal` 一起编译与检查 |
+| 固件 | DM-MC02 的 `bringup_dm_mc02`、`bringup_baremetal_dm_mc02`、`infantry_gimbal_dm_mc02`、`infantry_chassis_dm_mc02`、`sentry_gimbal_dm_mc02`，DM-MC01 的 `bringup_dm_mc01`、`bringup_baremetal_dm_mc01`、`sentry_chassis_dm_mc01`，Debug 与 Release 零告警；固件依赖图（`graph --mode firmware`）；HAL 回调与接口类符号检查（`arch_check.py callbacks`、`interfaces`，规则 16、19）；段大小与 `.bin` 的 sha256 | F2 第 1 步：与 P1 存档的符号对照退役，加入回调检查与段大小报告（Decision-20261031-08）；G2b 加入 `interfaces` |
 ### 5.4 一级目录白名单（规则 12）
 
 | 目录 | 白名单 |
@@ -532,10 +540,10 @@ EXECUTABLE  firmware_<profile>
 - `platform/<厂商>/<board>/cubemx/` 只放生成物。手写内容只允许出现在 USER CODE 区，且只能是对 `boot_*` 的调用，以及 USB 生成桩对本板 port 的 `UsbCdcPort_*` 的调用。C5 的导出工程（CubeMX2）没有 USER CODE 区，`main.c` 不编译，入口在 `port/main.cpp`；导出与裁剪的办法见 `platform/st/dm_mc01/README.md`。
 - **USB 生成桩归板级实现**（Q8 方案①，Decision-20261103-04）：`usb_device.c`、`usbd_cdc_if.c` 是本板 USB CDC 的一部分，USER CODE 区调用 port 私有的 `UsbCdcPort_*`（`port/UsbCdc.h`，C 接口，`port/usb_cdc.cpp` 实现）；能力只经 `hal::usb_cdc` 契约收发。CDC 类的回调表必须在 `USBD_Start` 之前登记，生成代码里总要有一处调用进 port，所以这不是待删的过渡接缝。这些行登记在 decision.md，由 CI 文本扫描检查。
 - 生成区的其他变更只能通过重新生成，并先在 decision.md 登记。
-- 再生成可复现：CI 用 sha256 清单校验；有装 CubeMX 的 runner 时再加 regenerate-diff。
+- 再生成可复现：计划用 sha256 清单校验（还没有实现）；有装 CubeMX 的机器时再加 regenerate-diff。
 - 板级 CMake 的再生成防护保留：USB OTG HS 内部 DMA 必须开启；USB port 必须含 PA11/PA12 复用配置。
 - 链接脚本：生成的 `.ld` 不改，自定义段放 `platform/<厂商>/<board>/board/overlay.ld`，作为第二个 `-T` 追加（Q9，Decision-20261106-02）；不用 `INSERT`（`INSERT` 会把它之前的全部链接脚本语句搬到目标段之后：overlay 排在生成脚本后面时，连生成脚本带 `.dma_buffer` 一起被搬走，目标段反而找不到；overlay 提前又因 `RAM_D1` 先引用后声明而告警），追加的 `SECTIONS` 按内存区域放置。`st/dm_mc01` 的 overlay 只给栈的符号重新赋值，把主栈改到 RAM 顶部的 16 KB。`st/dm_mc02` 的 overlay：`.axi_bss`（大块静态缓冲，不给 DMA 用，`NOLOAD`、启动时不清零），自带 `ASSERT` 防止压到中断栈。原来保护最后一个内部 Flash 扇区（`hal::nvs`）的 `ASSERT` 在 G4 删掉：数据都搬到外部 Flash，镜像上限回到整片 1 MB（Decision-20261205-02）。
-- vendor 生成头：`src/third_party/foray_interfaces/` 固定版本并记录 sha256，CI 校验，不手改（预留：RoboLink 没有生成器，见规则 11）。
+- vendor 生成头：`src/third_party/foray_interfaces/` 固定版本并记录 sha256，不手改（预留，校验还没有实现：RoboLink 没有生成器，见规则 11）。
 - 层级声明：`.foray-layer` 为 `layer: MCU`、`depends_on_layers: [X2]`，对 X2（`foray_interfaces`）只消费 vendor 的生成头。
 
 ## 7. 例外登记
@@ -619,7 +627,7 @@ EXECUTABLE  firmware_<profile>
 
 - 4 空格缩进、LF、UTF-8、文件末尾保留一个换行；Allman 大括号、行宽 120、指针靠右。
 - `template <...>` 总是单独一行，类、函数、成员模板、前置声明与 `template <>` 特化都适用（Decision-20261028-01）。
-- clang-format 与 clang-tidy 统一用 18（CI 固定 18.1.8）。
+- clang-format 与 clang-tidy 统一用 18（固定 18.1.8；CI 的 `lint-c` 现在装的是 23.1.5，见 §5.3）。
 - 生成区与厂商代码不格式化，范围由 `tool/ci/format.py` 定义（Decision-20261026-04）。
 - 格式化与改名必须各自单独提交，提交号写入 `.git-blame-ignore-revs`。
 
@@ -631,6 +639,7 @@ EXECUTABLE  firmware_<profile>
 
 ## 附录 修订记录
 
+- v2.25（2026-12-15）：§5.3 改写为 CI 现状（组织仓模板，三个作业）与合入前的本地检查；§5.1 与 §6 写明生成区、vendor 头的哈希校验还没有实现（Decision-20261215-04）。
 - v2.24（2026-12-15）：F407 C 板不再考虑，§0 去掉 G5b、G5c，§1.1 原则 2、§3.7 同步，§8.2 删去 F407 一行（Decision-20261215-03）。
 - v2.23（2026-12-08）：姿态解算改成单精度，§5.2 规则 14 去掉豁免，§7 关闭 X-06，§8.2 同步（Decision-20261208-04）。
 - v2.22（2026-12-08）：DM-MC01 加 FreeRTOS，§2.1、§4、§5.3、§8.2 同步；生成工程不带内核的板用 `platform/os/third_party/freertos`（Decision-20261208-02）。

@@ -4,14 +4,16 @@
 > 架构见 [docs/ai/architecture.md](docs/ai/architecture.md)，决策见 [decision.md](decision.md)。
 > 已完成阶段（R0、P0–P2.5、F1–F4，以及截至 2026-12-04 的阶段 A）的任务、验收与进度记录，存档在 [docs/ai/archive/2026-12-04-plan存档.md](docs/ai/archive/2026-12-04-plan存档.md)。
 
-## 当前状态（2026-12-05）
+## 当前状态（2026-12-15）
 
-- 云台节点 `infantry_gimbal_dm_mc02`、底盘节点 `infantry_chassis_dm_mc02` 两个固件已在台架上运行；实车还要两周以上才到。
-- 负责人 2026-12-04 完成方向对齐（Decision-20261204-02，[记录](docs/ai/decisions/2026-12-04-负责人方向对齐/README.md)）：
-  - 框架定位为通用电控中间件；
-  - **先做阶段 G（框架优化）**；车到后上车优先，阶段 G 让路。
+- 台架上有四个节点固件，实车还没到：
+  - 步兵：云台 `infantry_gimbal_dm_mc02`、底盘 `infantry_chassis_dm_mc02`（都是 DM-MC02）；
+  - 哨兵：云台 `sentry_gimbal_dm_mc02`（DM-MC02），底盘 `sentry_chassis_dm_mc01`（DM-MC01，上板用 Release）。
+- 负责人 2026-12-04 完成方向对齐（Decision-20261204-02，[记录](docs/ai/decisions/2026-12-04-负责人方向对齐/README.md)）：框架定位为通用电控中间件；先做阶段 G（框架优化），车到后上车优先，阶段 G 让路。
+- 阶段 G：G1–G4、G5a 完成，余项是 G4 的 EmberProbe 流程（暂缓）、G5a 的 CAN2 收发、姿态解算单精度化的电机上电 CAN 回归；G5b、G5c 与阶段 B（F407）取消（Decision-20261215-03）；还没开始的只有 G4b（协议待定）。
+- 云台：大小 yaw 都由云台主控控制，外挂陀螺仪测枪管指向（Decision-20261215-02），等外挂陀螺仪的型号与接口。
+- CI：只剩 lint-python、test-python、lint-c 三项，`lint-c` 因 clang-format 版本不符一直失败；其余检查合入前本地跑（Decision-20261215-04）。
 - 分支：每步一个功能分支，验证后快进合入 `dev` 并推送，分支随即删除（Decision-20261103-05）。
-- 状态：G1、G2、G2b、G3、G4 完成（G4 的 EmberProbe 调参与录制流程负责人决定暂缓，见进度记录）。
 
 ## 阶段 G：框架优化（2026-12-04 起，Decision-20261204-02）
 
@@ -24,12 +26,12 @@
 > 每一步的规矩：
 >
 > - **先登记接口再改代码**：破坏性变更先在 decision.md 登记。
-> - **合入 `dev` 之前要过的检查**：
+> - **合入 `dev` 之前要过的检查**（CI 现在不跑这些，Lead 在本地跑，清单见 architecture.md §5.3）：
 >   - 宿主测试全过；
 >   - 框架独立构建与 Cortex-M0+ 构建通过；
->   - 三个固件（bringup、云台、底盘）的 Debug 与 Release 都能构建，且没有告警；
+>   - 八个 profile 的固件（architecture.md §5.3）Debug 与 Release 都能构建，且没有告警；改动没碰到的 profile 至少确认 `.bin` 不变；
 >   - `format.py`、`naming.py`、`arch_check.py` 通过；
->   - **两块板上做台架回归**（云台板调试器 `8D86347A76`、底盘板 `72000F4A76`），保证 `dev` 随时能上车。
+>   - **受影响的节点在台架上回归**（调试器 `8D86347A76` 接 DM-MC02，`72000F4A76` 现在接 DM-MC01；两块 DM-MC02 都要测时换接），保证 `dev` 随时能上车。
 
 - [x] **G1 清理**（不改固件行为）
   - [x] 登记方向对齐（Decision-20261204-02），15 条 Proposed 改状态（14 条 Accepted、1 条 Rejected）
@@ -177,6 +179,10 @@
 - `foray_interfaces`：提交 RoboLink v0.2 的改动（补丁在 `foray_mcu_archive/2026-11-03_foray_interfaces_pr/`）；与算法组合入控制快照的角加速度字段。
 - 里程碑合并 `dev` → `main` 的时机。
 - G4b 参数通信口用什么协议（RoboLink v0.3 加参数消息要与 `foray_interfaces` 的维护者一起改，或别的）。
+- CI（Decision-20261215-04）：
+  - `lint-c` 怎么修：本仓 `ci.yml` 固定装 clang-format 18.1.8，还是跟随组织的 23.1.5（要全量重新格式化）；
+  - 去掉的宿主测试、框架独立构建、固件构建与符号检查，要不要以本仓自己的作业放回 `ci.yml`。
+- 云台大 yaw（Decision-20261215-02）：外挂陀螺仪的型号、接口与输出（只给角速度还是给姿态）；大 yaw 电机的型号、总线与 ID，是否经滑环无限旋转。
 
 ## 验收标准（总）
 
@@ -184,8 +190,8 @@
 - [x] 裸机与 RTOS 共用能力代码：同一 profile 在两种实现下运行（G3）
 - [ ] 不接调试器调参并掉电保存（G4 + G4b）
 - [ ] 实车：两节点联调、遥控开车、拔线刹停（上车）
-- [x] 框架独立构建与 Cortex-M0+ 构建在 CI 中通过（F1）
-- [x] CI 架构门禁：依赖方向、生成区、禁止 `file(GLOB)`、链路编解码只在一处
+- [x] 框架独立构建与 Cortex-M0+ 构建在 CI 中通过（F1）。2026-12-11 起 CI 不再跑，改为合入前本地跑（Decision-20261215-04）
+- [x] CI 架构门禁：依赖方向、生成区、禁止 `file(GLOB)`、链路编解码只在一处。2026-12-11 起同上，`arch_check.py` 本地跑
 
 ## 进度记录
 
@@ -226,3 +232,4 @@
 | 2026-12-15 | 哨兵云台 | 构建与检查（`8074a8f`，本机 Arm GNU 14.2） | `sentry_gimbal_dm_mc02` Debug、Release 0 告警（Release Flash 144408 B、DTCM 114904 B）；固件依赖图、HAL 回调与接口类符号检查（Debug、Release）、`arch_check.py scan`、`format.py --check`（clang-format 18.1.8）通过；命名检查（clang-tidy 18.1.8，哨兵云台、哨兵底盘、步兵底盘的 Debug 编译库）287 个编译单元无命名问题，4 个测试头文件缺宿主测试的编译库没查。`infantry_gimbal_dm_mc02` Debug 的 `.bin` 与改前相同（`560467B01A88E82C`）。台架冒烟没做：两个调试器从 USB 上掉了 |
 | 2026-12-15 | 哨兵云台 | 台架冒烟（DM-MC02 `sentry_gimbal_dm_mc02` Debug，`ed84777` 的代码，`.bin` sha256 前 16 位 `0B6EC8920914AFB0`；DM-MC01 `sentry_chassis_dm_mc01` Release `75C917841CBA1883`；RS485 已接，没接遥控接收机与电机；60 s，只读不停核） | 烧录后 `verify_image` 通过；两板没有 fault。链路 488.5 帧/s，云台端自启动以来超时、序号跳变、CRC、串口错误都是 0，底盘端 60 s 内也是 0；两板各任务错过周期 0。云台 IMU 就绪、陀螺 1995 Hz、传感器错误 0。没有遥控：仲裁 `input_connected` 0、`run` 0，云台安全门锁住、没放开过；底盘安全门锁住，60 s 内没有放开（底盘板开机后放开、锁住各 1 次：先连着的是换固件前的步兵云台，它的 PC 直控放开了底盘，换成哨兵云台后锁住）。参数服务：外部 Flash 里有步兵云台留下的快照（序号 33），载入字段 0、不认识的键 0。电机没接，两个关节离线 |
 | 2026-12-15 | G5 | 登记 Decision-20261215-03：F407 C 板不再考虑，取消阶段 B，G5b、G5c 不做；总验收"换芯片不改上层"只看 DM-MC01，算完成 | plan.md、architecture.md（v2.24）、tree.md、README.md 同步；代码不改 |
+| 2026-12-15 | 文档 | 全部文档对照现状更新；登记 Decision-20261215-04（CI 现状）。查 GitHub Actions：`dev` 自 `2a58e75`（#14）起连续 8 次失败，都是 `cxx / lint-c` 的格式检查——组织模板装 clang-format 23.1.5，`format.py` 要求 18 | plan.md 当前状态与合入检查、AGENTS.md §6、architecture.md §5.1、§5.3、§6（v2.25）、tree.md、框架使用指南 §7 与 §8、`test/host/README.md`、`platform/st/dm_mc01/README.md`；代码与 `ci.yml` 不改 |

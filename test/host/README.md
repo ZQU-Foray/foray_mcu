@@ -18,7 +18,7 @@ ctest --preset host-tests
 
 Windows 上用 MSYS2 UCRT64 的 gcc/g++：在 `CMakeUserPresets.json`（不入库）里继承 `host-tests` 并指定 `CMAKE_C_COMPILER`、`CMAKE_CXX_COMPILER`，或配置时加 `-DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe -DCMAKE_CXX_COMPILER=C:/msys64/ucrt64/bin/g++.exe`，并保证 `C:\msys64\ucrt64\bin` 在 `PATH` 中（运行测试需要它的运行库）。
 
-CI 的 `host-tests` 作业（`.github/workflows/ci.yml`）在 GitHub Actions 的 Ubuntu 上运行同样的三条命令，并检查宿主构建的依赖图。
+CI 现在不跑宿主测试（architecture.md §5.3）：合入 `dev` 前在本地运行这三条命令，并检查宿主构建的依赖图（`arch_check.py graph … --mode host`）。
 
 宿主的 Debug 构建定义了 `_GLIBCXX_ASSERTIONS`（`cmake/toolchains/host.cmake`）：`std::array` 下标越界等当场中止，与固件一致——固件用的 GCC 15 在 `-O0` 下默认就开（Decision-20261203-02）。2026-12-03 之前配置的构建目录要加 `--fresh` 重新配置才会带上。
 

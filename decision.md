@@ -201,7 +201,7 @@
 ## Decision-20261026-01（组织合规件、CI 第一版与分支模型，Accepted）
 
 - **Date**：2026-10-26
-- **Status**：Accepted（负责人授权推进 P0；CI 在首个 PR 上运行验证）
+- **Status**：Accepted（负责人授权推进 P0；CI 在首个 PR 上运行验证）。2026-12-11 起组织仓模板接管 `ci.yml`，本条设计的作业大多不再由 CI 执行，现状见 Decision-20261215-04
 - **Source**：组织 `foray_docs/repository_structure.md` §6.4、§6.5、§7.3；组织 `ZQU-Foray/.github` 的 `workflows/ci-template.yml`；迁移源 `chore/align-org-structure` @ `f1f46cd` 的合规件
 
 **Context**：组织要求每个仓库有 `.foray-layer`、`CODEOWNERS`，并把组织 CI 模板复制为 `.github/workflows/ci.yml`。模板的 lint-c 会对全部 C/C++ 文件做 clang-format 检查，而本仓的 `legacy/` 手写代码与从 `fd1edbb` 恢复的测试要到 P0.5 才统一格式，CubeMX 生成区与厂商代码则永远不应格式化。clang-format 18 的 `.clang-format-ignore` 不支持 `**`，`*` 也不跨目录（2026-10-26 实测），排除不了整棵目录树。
@@ -4657,6 +4657,41 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 **Alternatives / Rejected**：
 
 - **只做 G5b 的前半（DM-MC02 改成"实现 + 本板映射表"，不抽到 `common`）**：结构与 DM-MC01 对称，也是 G5c 的前提；但 G5c 也不做，剩下的收益只有对称，代价是改两台车都在用的 port 并做两块 DM-MC02 的台架回归。否决。
+
+## Decision-20261215-04（记录 CI 现状：组织仓模板接管后只剩三项检查，其余改为合入前本地跑；`lint-c` 因 clang-format 版本不符一直失败，Accepted（记录现状））
+
+- **Date**：2026-12-15
+- **Status**：**Accepted（记录现状）**（负责人 2026-12-15 要求"更新全部文档"，文档要与 CI 的实际情况一致）。第 3 条的两件事由负责人定
+- **Source**：组织仓对本仓 `ci.yml` 的改动，没有先在本仓登记：
+  - #12（2026-12-11）：作业改为引用组织仓 `ZQU-Foray/.github` 的可复用工作流；
+  - #14（2026-12-11）：`lint-c` 不再指定 clang-format 版本，改用组织模板统一锁定的版本；
+  - #16（2026-12-11）：组织仓（`ZQU-Foray/.github#26`）只留 lint-python、test-python、cxx、ros2 四个公共门禁，删除 `ci-mcu.yml`；本仓去掉 `mcu` 作业，"后续把等价检查落到本仓测试，见 #15"；`ci.yml` 开头写明"本仓专属的检查请在本文件里写 job"。
+- **修订**：Decision-20261026-01 设计的 `lint-naming`、`lint-arch`、`host-tests`、`framework`、`firmware` 作业不再由 CI 执行；Decision-20261025-04（clang-format 18）不变。
+- **影响范围**：AGENTS.md §6、architecture.md §5.3（v2.25）、tree.md、plan.md、框架使用指南 §7 与 §8、`test/host/README.md`、`tool/control/README.md`。代码与 `ci.yml` 不改。
+
+**Context**：现在的 CI 只有三个作业：
+
+| 作业 | 内容 | 状态 |
+|---|---|---|
+| `lint-python` | 组织模板：`ruff check`（本仓指定 `--output-format=github`）与 `black --check` | 通过 |
+| `test-python` | 组织模板：`pytest` 跑 `git ls-files` 列出的 `*test_*.py`、`*_test.py` | 通过 |
+| `cxx / lint-c` | 组织模板装 clang-format 23.1.5（全组织统一锁定），再执行本仓的 `tool/ci/format.py --check` | **失败**：`format.py` 要求 clang-format 18，版本检查不过。自 #14（`2a58e75`）起 `dev` 上每次都失败，到 `f012545` 连续 8 次 |
+
+原来由 CI 做的宿主测试、框架独立构建与 Cortex-M0+ 原子检查、固件构建与依赖图、HAL 回调与接口类符号检查、段大小报告、依赖规则的文本扫描、命名检查，现在都不在 CI 里。12-11 以后合入 `dev` 的提交，靠的是本地检查（plan.md 的进度记录里有每步跑过的检查）。
+
+**Decision**：
+
+1. **文档写 CI 实际做的事**。不在 CI 里的检查改为"合入 `dev` 前由 Lead 在本地跑"，清单在框架使用指南 §7，结果写进 plan.md 的进度记录（12-11 以来的做法）。
+2. **格式仍以 clang-format 18.1.8 为准**（Decision-20261025-04）：本地 `format.py --check` 是格式的门槛；CI 的 `lint-c` 失败在负责人定下第 3 条之前不当作格式问题。
+3. **待负责人定**：
+   - `lint-c` 怎么修：在本仓 `ci.yml` 覆盖 `lint-c-install-run`，固定装 18.1.8；或跟随组织的 23.1.5（要登记决策、做一次全量格式化提交并登记到 `.git-blame-ignore-revs`、`format.py` 的版本检查改为 23、本地工具换版本）；
+   - 去掉的检查要不要以本仓自己的作业放回 `ci.yml`（#16 允许），放回哪些。宿主测试、框架独立构建、固件构建与符号检查（要装 Arm 工具链，`.github/actions/setup-arm-gcc` 还在）是最有用的三项。
+
+**验收**：文档与 CI 的实际情况一致；本条不改代码。
+
+**Alternatives / Rejected**：
+
+- **这一步就改 `ci.yml` 修好 `lint-c`**：要在本仓规定与组织统一版本之间取舍，负责人定；本条只记录现状。
 
 ## 待登记
 

@@ -11,8 +11,8 @@ foray_mcu/
 ├── .gitignore / .gitattributes / .clang-format / .clang-tidy   仓库规则、格式与命名配置
 ├── .git-blame-ignore-revs     git blame 忽略的纯格式/纯改名提交
 ├── .foray-layer / CODEOWNERS  组织合规件（layer: MCU；@ZQU-Foray/电控组）
-├── .github/workflows/ci.yml   CI：lint-python、lint-c、lint-naming、lint-arch、host-tests、framework（框架独立构建、M0+ 原子检查）、firmware（段大小报告、HAL 回调检查）
-├── .github/actions/setup-arm-gcc/   CI 共用：安装 xPack Arm GNU 工具链与 Ninja
+├── .github/workflows/ci.yml   CI：引用组织仓的可复用工作流，lint-python、test-python、cxx / lint-c（format.py）；其余检查合入前本地跑（architecture.md §5.3）
+├── .github/actions/setup-arm-gcc/   安装 xPack Arm GNU 工具链与 Ninja（原 firmware、framework 作业用，现在没有作业引用）
 ├── README.md / AGENTS.md / plan.md / tree.md / decision.md   五件套
 ├── .clangd                    clangd 设置（P2 从迁移源的 DM_MC02 移来）
 ├── CMakeLists.txt / CMakePresets.json   根工程（P1）：固件唯一开关 -DPROFILE；preset arm-debug、arm-release、host-tests、framework、framework-m0plus（框架独立构建，-DFRAMEWORK_ONLY=ON，F1）
@@ -111,7 +111,7 @@ foray_mcu/
 ```text
 foray_mcu/
 ├── CMakeLists.txt                构建入口（顶层只做工具链检查、选项与组合）；唯一开关 -DPROFILE
-├── CMakePresets.json             arm-debug、arm-release（profile bringup_dm_mc02）、arm-m33-debug、arm-m33-release（bringup_dm_mc01）、sentry-chassis-*（哨兵底盘）、sentry-gimbal-*（哨兵云台）、host-tests、framework、framework-m0plus
+├── CMakePresets.json             arm-debug、arm-release（profile bringup_dm_mc02）、arm-m33-debug、arm-m33-release（bringup_dm_mc01）、sentry-chassis-*（哨兵底盘）、sentry-gimbal-*（哨兵云台）、host-tests、host-sim、framework、framework-m0plus
 ├── cmake/
 │   ├── toolchains/               arm-gcc-cortex-m7 / arm-gcc-cortex-m33 / arm-gcc-cortex-m4f / arm-gcc-cortex-m0plus / host；按需 cortex-r5
 │   └── targets.cmake             严格告警、OBJECT 库目标文件传递、固件产物、烧录目标
