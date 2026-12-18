@@ -172,9 +172,8 @@ inline constexpr board_link::GimbalNode::Parameters BOARD_LINK = []
 
 // 仲裁：拨杆 → 功能。每个功能最多两条绑定（以后一条给遥控、一条给键鼠），任一条成立功能就成立。
 // 自瞄开着并按住开火、PC 目标有效时，云台由 PC 接管。
-// **2026-11-29 调试**：input_policy 是 PC_DIRECT、engage_range_rad 是 0——遥控被短路，上电 100 ms 后
-// 直接吃上位机指令。恢复遥控安全门要改回 InputPolicy::REMOTE 与 0.2F，步骤见
-// docs/ai/guide/云台无遥控调试模式.md。
+// 台上不接遥控、只让上位机驱动云台时，可临时改成 PC 直控（PC_DIRECT、接管范围 0），这时底盘指令一直是 DISABLED；
+// 改法与回退见 docs/ai/guide/云台无遥控调试模式.md。
 inline constexpr command::Parameters COMMAND = []
 {
     command::Parameters p{};
@@ -212,15 +211,12 @@ inline constexpr command::Parameters COMMAND = []
     p.chassis.maximum_speed = 1.5F;
     p.chassis.spin_rate = 4.0F;
 
-    // 调试时 0 = 不限制接管范围（PC 给多远的目标就转多远）；恢复遥控时改回 0.2F。
-    // 原值 0.2：PC 目标离瞄准方向超过 0.2 rad 就不接管
-    p.engage_range_rad = 0.0F;
+    p.engage_range_rad = 0.2F; // PC 目标离瞄准方向超过 0.2 rad 就不接管
     p.input_timeout_us = 50000U; // 50 ms 收不到操作输入就当遥控断了
     // PC 目标的默认有效期。PC 按 100 Hz 发（10 ms 一帧），取 10 倍；
     // 太短的话 USB 抖一下就会"接管 → 放开 → 再接"来回闪（上限见仲裁里的 200 ms）
     p.target_timeout_us = 100000U;
-    // 调试：遥控短路（PC 直控）；恢复遥控安全门时改回 command::InputPolicy::REMOTE
-    p.input_policy = command::InputPolicy::PC_DIRECT;
+    p.input_policy = command::InputPolicy::REMOTE;
     return p;
 }();
 

@@ -3169,7 +3169,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 ## Decision-20261129-01（云台调试：PC 直控的遥控短路，Accepted（临时））
 
 - **Date**：2026-11-29
-- **Status**：**Accepted（临时调试分支；比赛/交付前按 [云台无遥控调试模式](docs/ai/guide/云台无遥控调试模式.md) 第 6 节回退）**
+- **Status**：**Accepted（临时调试分支；比赛/交付前按 [云台无遥控调试模式](docs/ai/guide/云台无遥控调试模式.md) 第 6 节回退）**。2026-12-17 已按第 6.1 节回退：`infantry_gimbal_dm_mc02` 改回 `REMOTE`、接管范围 0.2，`InputPolicy` 的代码保留
 - **影响范围**：`app/command` 的 `Parameters` 增加 `InputPolicy`、`Report` 增加 `input_bypassed`；`infantry_gimbal_dm_mc02` 的 `COMMAND` 临时改为 `PC_DIRECT`、接管范围 0；宿主测试新增 4 项
 
 **Context**：
