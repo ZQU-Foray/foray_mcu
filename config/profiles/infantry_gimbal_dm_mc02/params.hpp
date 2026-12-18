@@ -187,12 +187,14 @@ inline constexpr command::Parameters COMMAND = []
     // AUTO_AIM（自瞄开关）：拨杆 1（三档）在上档；中档、下档是关
     p.functions[slot(Function::AUTO_AIM)] = {command::on_switch(Source::REMOTE, 1U, SwitchPosition::UP),
                                              command::unbound()};
+    // FREE（底盘不跟随，wz = 0）：拨杆 1 在下档。台架上用它单独检查平移；正式的操作者布局未定（负责人定）
+    p.functions[slot(Function::FREE)] = {command::on_switch(Source::REMOTE, 1U, SwitchPosition::DOWN),
+                                         command::unbound()};
     // FIRE（开火）：拨杆 2（弹性开关）按住
     p.functions[slot(Function::FIRE)] = {command::on_switch(Source::REMOTE, 2U, SwitchPosition::DOWN),
                                          command::unbound()};
-    // SPIN（小陀螺）、FREE（不跟随）：操作者布局未定（负责人定），暂不绑定，运行时底盘只有 FOLLOW
+    // SPIN（小陀螺）：操作者布局未定（负责人定），暂不绑定
     p.functions[slot(Function::SPIN)] = {command::unbound(), command::unbound()};
-    p.functions[slot(Function::FREE)] = {command::unbound(), command::unbound()};
 
     // 手动瞄准：右摇杆 x 管 yaw、右摇杆 y 管 pitch。摇杆向右、向上为正，而 yaw 左转、pitch 低头为正，
     // 所以两个满量程都是负的（往右推 → yaw 往右转，往上推 → 抬头）；上限 6 rad/s
