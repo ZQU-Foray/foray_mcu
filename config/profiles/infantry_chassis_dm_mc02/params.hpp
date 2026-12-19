@@ -38,14 +38,16 @@ inline constexpr std::array<device::JointMechanics, 4> WHEEL_MECHANICS = []
         wheel.command_timeout_us = 3000U;
         wheel.maximum_torque_newton_meter = 3.69F;
     }
-    // 方向与零位，S1 装车后逐个标定
+    // 方向：2026-12-18 装车标定（车翻过来架空，舵在 0、不出力，逐个转速模式正转）。正转时轮子着地那一点
+    // 应向车尾走（车向前）；左侧 1、2 号如此，右侧 3、4 号相反（左右模块镜像装），所以 3、4 号取 −1。
+    // 零位：轮子按速度控制，位置从第一帧起算，不用回零。
     p[0].direction = 1; // 左上（CAN1 ID1）
     p[0].zero_offset_rad = 0.0F;
     p[1].direction = 1; // 左下（CAN1 ID2）
     p[1].zero_offset_rad = 0.0F;
-    p[2].direction = 1; // 右下（CAN1 ID3）
+    p[2].direction = -1; // 右下（CAN1 ID3）
     p[2].zero_offset_rad = 0.0F;
-    p[3].direction = 1; // 右上（CAN1 ID4）
+    p[3].direction = -1; // 右上（CAN1 ID4）
     p[3].zero_offset_rad = 0.0F;
     return p;
 }();
