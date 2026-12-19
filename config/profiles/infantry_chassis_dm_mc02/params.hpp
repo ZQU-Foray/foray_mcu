@@ -61,15 +61,18 @@ inline constexpr std::array<device::JointMechanics, 4> STEER_MECHANICS = []
         steer.command_timeout_us = 3000U;
         steer.maximum_torque_newton_meter = 0.0F;
     }
-    // 方向与舵中位，S1 装车后逐个标定
-    p[0].direction = 1; // 左上（CAN2 ID1）
-    p[0].zero_offset_rad = 0.0F;
-    p[1].direction = 1; // 左下（CAN2 ID2）
-    p[1].zero_offset_rad = 0.0F;
-    p[2].direction = 1; // 右下（CAN2 ID3）
-    p[2].zero_offset_rad = 0.0F;
-    p[3].direction = 1; // 右上（CAN2 ID4）
-    p[3].zero_offset_rad = 0.0F;
+    // 方向与舵中位，2026-12-18 装车标定（车翻过来、舵不出力，手转）：
+    // - 方向：6020 输出轴朝下装，从车顶看逆时针转舵（舵角正向）时编码器读数变小，四个都是 −1；
+    // - 中位：直尺靠在同侧前后两轮的端面上、与车架平行，每个舵对齐两遍，各读 2 s 单圈原始角取平均。
+    //   两遍相差最多 0.44°（10 格），这里填两遍的平均。
+    p[0].direction = -1; // 左上（CAN2 ID1）
+    p[0].zero_offset_rad = 0.75894F;
+    p[1].direction = -1; // 左下（CAN2 ID2）
+    p[1].zero_offset_rad = 4.93024F;
+    p[2].direction = -1; // 右下（CAN2 ID3）
+    p[2].zero_offset_rad = 3.90925F;
+    p[3].direction = -1; // 右上（CAN2 ID4）
+    p[3].zero_offset_rad = 0.75031F;
     return p;
 }();
 
