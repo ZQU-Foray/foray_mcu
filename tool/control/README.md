@@ -97,6 +97,34 @@ J 测准了只改 b₀，K 不用重算。
 J ±5%、G ±5%（pitch；yaw 的 c ±15%）、Fc ±15%、延迟（减掉中心差分的半拍后）
 ±0.5 拍。真值写在脚本开头。
 
+## identify_joint.py：底盘关节的力矩脉冲 → J、摩擦、延迟
+
+给底盘的舵（GM6020）与轮（M3508）定 b₀ 用：车架空，`tool/debug/chassis_ident_probe.py`
+让被测关节从静止各走一正一负两个力矩脉冲，底盘的 1 kHz 录制缓冲录下，每段一个 CSV
+（`time_us,target,position_rad,velocity_rad_s,output_nm`）。本脚本把多段合起来回归：
+
+    τ[k−d] = J·ω̇[k] + B·ω[k] + Fc·sign(ω[k]) + c
+
+- ω、ω̇ 由**位置**按 Savitzky–Golay（15 点、3 次）求导，位置先按 `time_us` 插值到均匀的 1 ms；
+  不用电调报的转速（GM6020 只到 1 rpm）；
+- 只用 |ω| > 0.5 rad/s 的样本（静摩擦区里力矩与运动无关）；延迟 d 在 0–8 拍里取 R² 最大的；
+- 正反向的摩擦分开报（Fc ± c）；B 与 Fc 在窄的转速范围里分不太开，只作参考；
+- 架空测的是"传动部分"：舵的 J 落地后不变，摩擦要落地重测；轮落地后的等效惯量要加
+  (m/4)·r²（m 整车质量、r 轮半径）。
+
+```sh
+# 采集（Windows 上的工具链；车架空、安全门放开；舵 0.4 N·m × 40 ms，轮 1.0 N·m × 80 ms）
+python tool/debug/chassis_ident_probe.py --elf build/win-chassis-debug/firmware_infantry_chassis_dm_mc02.elf \
+    --serial Vllink.Basic2.72000F4A76 --joint steer3 --torque 0.4 --pulse-ms 40 --abort 12 --out build/ident
+# 拟合
+~/.local/venvs/control/bin/python tool/control/identify_joint.py build/ident/steer3_w*.csv
+~/.local/venvs/control/bin/python tool/control/identify_joint.py --selftest
+```
+
+`--selftest` 按同样的激励仿真舵、轮各两段（0.1 ms 积分、带静摩擦黏滞、编码器量化、
+反馈时刻抖动 ±0.2 ms），要求 J ±15%、Fc ±0.03 N·m、c ±0.02 N·m、延迟 ±1 拍。
+开关激励（来回换向）试过：大部分时间在恒速段，减速段只有十几毫秒，J 估不准，所以只做脉冲。
+
 ## 提交前
 
 ```sh

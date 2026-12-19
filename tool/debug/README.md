@@ -1,6 +1,6 @@
 # 调试工具（tool/debug）
 
-通过 SWD 读取运行中的固件，不停核、不复位、不写入目标（`board_link_probe.py` 的 `--inject`、`--reset`、`--cut` 除外，见下表）。需要 OpenOCD 0.12 与 CMSIS-DAP 调试器（默认配置：`interface/cmsis-dap.cfg` + `target/stm32h7x.cfg`）；Python 3.10+，只用标准库。
+通过 SWD 读取运行中的固件，不停核、不复位、不写入目标（`board_link_probe.py` 的 `--inject`、`--reset`、`--cut` 与 `chassis_ident_probe.py` 除外，见下表）。需要 OpenOCD 0.12 与 CMSIS-DAP 调试器（默认配置：`interface/cmsis-dap.cfg` + `target/stm32h7x.cfg`）；Python 3.10+，只用标准库。
 
 | 工具 | 用途 |
 |---|---|
@@ -9,6 +9,7 @@
 | `gimbal_probe.py` | 云台固件（`infantry_gimbal_dm_mc02`）的上板调参：读云台的模式、目标、力矩与补偿力矩，安全门与遥控的状态，达妙统计与 gimbal 任务的轮数/耗时（Decision-20261105-01）；与 `bringup_probe.py` 共用读内存的代码 |
 | `board_link_probe.py` | 板间链路（L3）的双板探测：云台、底盘两个固件同时读，按调试器序列号区分两块板（Decision-20261203-04）。默认隔 10 s 读两次并判定（帧率、应答、往返、错误合计、链路与底盘任务的周期）；`--watch N` 逐秒列出；`--inject` 写云台的 `g_board_link.injection_` 注入一条指令（含 stop 与 arm_sequence，全是对齐的 32 位量），再读底盘端发布的指令逐字段核对；`--reset` 配合 `--watch` 复位一块板；`--cut` 停住一块板的内核 1.5 s 再放开（对另一块板就是拔线），连续读另一块板，夹出安全门锁住、链路判离线离最后一次收到的时间。底盘的任务统计按 `BOARDS` 里的名单读（S2 起末尾有 `imu`，Decision-20261204-01）。与 `bringup_probe.py`、`link_check_probe.py` 共用读内存的代码 |
 | `swd_poll.py` | 周期读取若干内存区域写成文本日志；可先等目标断电、上电后立即开始（记录冷启动过程）；结束后可整块转储内存 |
+| `chassis_ident_probe.py` | 底盘关节的架空辨识采集（**会写目标、会让关节转**）：经 `g_chassis.command_` 的手动模式给被测关节一正一负两个力矩脉冲，其余关节 0 力矩，同时用 `g_chassis.capture_` 录 1 kHz，读出写成 CSV；转速超过 `--abort` 即清零，结束时总把手动指令清零。拟合用 `tool/control/identify_joint.py`（用法见 `tool/control/README.md`）；需要 arm-none-eabi-gdb |
 | `imu_capture_decode.py` | 解码 `ImuDiagnostics` 的陀螺采集结构（Capture 版本 2），输出统计摘要、原始样本 CSV 与原始结构体 |
 | `heater_log_decode.py` | 解析 `swd_poll.py` 记录的 BMI088 加热器日志，输出逐行 CSV 与升温指标（到温时间、过冲、稳定时间、稳态波动） |
 
