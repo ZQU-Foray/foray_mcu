@@ -43,8 +43,15 @@ GIMBAL_GAINS = {  # 关节：(kp, kd)，关节侧
     "fold_motor": (25.0, 0.8),
     "pitch": (30.0, 0.8),
 }
+# 经滑环连续转的关节：误差按 (−π, π] 折算，走最近的方向（否则小陀螺转了几圈后，
+# 目标一换就会把累计的圈数以最大力矩倒转回去）
+CONTINUOUS = ("big_yaw",)
 STEER_GAINS = (8.0, 0.15)
 WHEEL_GAIN = 1.5
+
+
+def wrap(angle: float) -> float:
+    return (angle + math.pi) % (2 * math.pi) - math.pi
 
 
 class Demo:
@@ -81,6 +88,9 @@ class Demo:
         self.last_yaw = 0.0
         self.last_targets: dict[str, float] | None = None
         self.last_time = 0.0
+        self.spin_start_yaw: float | None = None
+        self.big_offset = 0.0
+        self.last_big = 0.0
         mujoco.mj_forward(self.model, self.data)
 
     # ------------------------------------------------------------------ 读写
@@ -114,6 +124,11 @@ class Demo:
         phase = t % CYCLE_S
         fold = 0.0
         pitch_nod = 0.0
+        if phase < 20.0 and self.spin_start_yaw is not None:
+            # 刚从小陀螺出来：大 yaw 停在"保持朝向"的角上，与相对车头 0 差一个不到半圈的余数，
+            # 下一段开头 3 s 把它平滑衰减掉（误差按整圈折算，所以只走这个余数）
+            self.big_offset = wrap(self.last_big)
+            self.spin_start_yaw = None
         if phase < 10.0:
             s = phase / 10.0
             big = 0.8 * math.sin(2 * math.pi * s)
@@ -129,12 +144,18 @@ class Demo:
             angle = 2 * math.pi * s
             velocity = (0.8 * math.cos(angle), 0.8 * math.sin(angle), 0.0)
         else:
-            # 小陀螺：大 yaw 反着转，让枪管保持世界系 0°
+            # 小陀螺：大 yaw 反着转，让枪管保持进入小陀螺时的世界朝向
             small = 0.0
             fold = 0.3 * math.sin(math.pi * (phase - 20.0) / 10.0)
-            big = -chassis_yaw
+            if self.spin_start_yaw is None:
+                self.spin_start_yaw = chassis_yaw
+            big = -(chassis_yaw - self.spin_start_yaw)
             ramp = min(1.0, (phase - 20.0) / 1.5) * min(1.0, (CYCLE_S - phase) / 1.5)
             velocity = (0.0, 0.0, 4.0 * ramp)
+        if phase < 20.0:
+            decay = min(1.0, phase / 3.0)
+            big += self.big_offset * (1.0 - decay * decay * (3.0 - 2.0 * decay))
+        self.last_big = big
         motor = float(np.interp(fold, *self.fold_table))
         self.fold_target, self.nod_target = fold, pitch_nod
         # pitch 与折叠同轴向：pitch = −折叠 时枪管保持水平
@@ -147,6 +168,11 @@ class Demo:
         return targets, velocity
 
     # ------------------------------------------------------------------ 控制
+    @staticmethod
+    def difference(joint: str, first: float, second: float) -> float:
+        delta = first - second
+        return wrap(delta) if joint in CONTINUOUS else delta
+
     def control(self, t: float) -> dict:
         yaw = self.chassis_yaw()
         targets, (vx, vy, wz) = self.targets(t, yaw)
@@ -155,7 +181,14 @@ class Demo:
         dt = t - self.last_time
         rates = {
             joint: (
-                float(np.clip((targets[joint] - self.last_targets[joint]) / dt, -8, 8))
+                float(
+                    np.clip(
+                        self.difference(joint, targets[joint], self.last_targets[joint])
+                        / dt,
+                        -8,
+                        8,
+                    )
+                )
                 if self.last_targets is not None and dt > 0
                 else 0.0
             )
@@ -163,7 +196,7 @@ class Demo:
         }
         self.last_targets, self.last_time = targets, t
         for joint, (kp, kd) in GIMBAL_GAINS.items():
-            error = targets[joint] - self.q(joint)
+            error = self.difference(joint, targets[joint], self.q(joint))
             errors[joint] = error
             actuator = {"fold_motor": "fold"}.get(joint, joint)
             feedforward = self.bias(joint) if joint != "fold_motor" else 0.0
@@ -208,14 +241,32 @@ def check() -> int:
     start = demo.data.xpos[demo.chassis].copy()
     worst: dict[str, float] = {}
     marks = {}
+    fastest: dict[str, float] = {}
+    residual = 0.0
+    equality = demo.model.eq("four_bar").id
     t = 0.0
-    while t < CYCLE_S:
+    # 跑两个循环：循环接缝（30 s）与第二次进小陀螺（50 s）都要过
+    while t < 2 * CYCLE_S:
         errors = demo.step(t)
         t += dt
         if t > 1.0:
             for joint, error in errors.items():
                 worst[joint] = max(worst.get(joint, 0.0), abs(error))
-        for mark in (10.0, 12.5, 20.0, 30.0):
+            for joint in GIMBAL_GAINS:
+                fastest[joint] = max(fastest.get(joint, 0.0), abs(demo.v(joint)))
+            rows = demo.data.efc_id[: demo.data.nefc] == equality
+            types = (
+                demo.data.efc_type[: demo.data.nefc]
+                == mujoco.mjtConstraint.mjCNSTR_EQUALITY
+            )
+            if np.any(rows & types):
+                residual = max(
+                    residual,
+                    float(
+                        np.abs(demo.data.efc_pos[: demo.data.nefc][rows & types]).max()
+                    ),
+                )
+        for mark in (10.0, 12.5, 20.0, 30.0, 50.0, 60.0):
             if mark not in marks and t >= mark - dt / 2:
                 marks[mark] = (
                     demo.data.xpos[demo.chassis].copy() - start,
@@ -228,6 +279,9 @@ def check() -> int:
         )
     for joint, value in worst.items():
         print(f"{joint:10s} 最大跟踪误差 {math.degrees(value):5.1f}°")
+    for joint, value in fastest.items():
+        print(f"{joint:10s} 最大角速度 {value:5.2f} rad/s")
+    print(f"四连杆闭环约束最大残差 {residual * 1000:.3f} mm")
     return 0
 
 
