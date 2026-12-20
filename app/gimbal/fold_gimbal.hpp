@@ -128,11 +128,11 @@ class FoldGimbal final
         FoldPosture::Parameters posture;
         Chain::Config chain; // 关节顺序同上，折叠一级是折叠角（不是电机角）；基座是底盘系
         std::array<float, JOINT_COUNT> torque_limit_newton_meter; // 关节侧，不超过关节的 maximum_torque_newton_meter()
-        float maximum_target_rate;                 // rad/s，ABSOLUTE 平滑与 RATE 的角速度上限
+        float maximum_target_rate;                                // rad/s，ABSOLUTE 平滑与 RATE 的角速度上限
         float maximum_yaw_lead_rad;                // RATE：yaw 目标最多领先枪管当前指向这么多
         hal::os::Microseconds attitude_timeout_us; // 姿态这么久没更新就停
         hal::os::Microseconds enable_timeout_us;   // ENABLING 这么久没确认就回 DISABLED
-        hal::os::Microseconds command_timeout_us;  // 这么久收不到 command.gimbal 就按 HOLD（展开请求保持最后一次）
+        hal::os::Microseconds command_timeout_us; // 这么久收不到 command.gimbal 就按 HOLD（展开请求保持最后一次）
     };
 
     /** 组合根注入：四个关节（顺序同上）与参数。 */
@@ -197,7 +197,8 @@ class FoldGimbal final
 
   private:
     /** 按关节下标取 Tunable 里那一份控制律参数。 */
-    [[nodiscard]] static const AxisLoop::Parameters &loop_parameters(const Tunable &tunable, std::size_t joint) noexcept;
+    [[nodiscard]] static const AxisLoop::Parameters &loop_parameters(const Tunable &tunable,
+                                                                     std::size_t joint) noexcept;
 
     /** 从姿态与关节换算出来的一份测量。 */
     struct Derived

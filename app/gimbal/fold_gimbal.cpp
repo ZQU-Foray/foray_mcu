@@ -471,8 +471,9 @@ void FoldGimbal::run(hal::os::Microseconds now, const Derived &derived) noexcept
         const FoldPosture::Target &target = posture_output_.joints[joint];
         const float angle = derived.posture.angle_rad[joint];
         const float rate = derived.posture.rate[joint];
-        const AxisLoop::Output output = loops_[joint].update(
-            AxisLoop::Measurement{angle, rate, rate}, AxisLoop::Reference{target.angle_rad, target.rate, 0.0F}, dt_seconds_);
+        const AxisLoop::Output output = loops_[joint].update(AxisLoop::Measurement{angle, rate, rate},
+                                                             AxisLoop::Reference{target.angle_rad, target.rate, 0.0F},
+                                                             dt_seconds_);
         const float limit = config_.parameters.torque_limit_newton_meter[joint];
         const float total = math::limit(output.torque + gravity_[joint], -limit, limit);
         // apply() 收到的是总限幅之后、去掉重力前馈的那一份

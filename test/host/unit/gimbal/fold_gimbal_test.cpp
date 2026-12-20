@@ -231,7 +231,8 @@ int scenario_enable(Publishers &publishers)
     // 姿态过期：四个一起撤销
     rig.publish_attitude_ = false;
     rig.run(static_cast<int>(ATTITUDE_TIMEOUT / 1000U) + 2);
-    assert(report.mode == FoldGimbal::Mode::DISABLED && report.last_disable_reason == FoldGimbal::DisableReason::IMU_STALE);
+    assert(report.mode == FoldGimbal::Mode::DISABLED &&
+           report.last_disable_reason == FoldGimbal::DisableReason::IMU_STALE);
     for (const device::Joint &joint : rig.joints_)
     {
         assert(!joint.state().enabled);
@@ -242,7 +243,8 @@ int scenario_enable(Publishers &publishers)
     assert(report.mode == FoldGimbal::Mode::RUNNING);
     rig.fault_[2] = true;
     rig.run(1);
-    assert(report.mode == FoldGimbal::Mode::DISABLED && report.last_disable_reason == FoldGimbal::DisableReason::JOINT_FAULT);
+    assert(report.mode == FoldGimbal::Mode::DISABLED &&
+           report.last_disable_reason == FoldGimbal::DisableReason::JOINT_FAULT);
     return 0;
 }
 
