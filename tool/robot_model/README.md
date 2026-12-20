@@ -20,6 +20,7 @@
 | `build_infantry.py` | 生成 `infantry/infantry.urdf`、`infantry.xml`（MuJoCo）、`model.json`、`mass_table.csv`，以及减面网格 `infantry/meshes/` |
 | `demo_infantry.py` | 软件在环演示（Decision-20261220-01）：MuJoCo 算物理，C++ 程序 `test_infantry_sil`（`test/host/sil/infantry_sil.cpp`）跑上车用的逻辑——云台是固件里的能力 `gimbal::FoldGimbal`（折叠两态、小陀螺联锁、跟随窗口、世界系瞄准、关节控制律与重力前馈，Decision-20261220-02），C++ 拿到的测量与实车一样（板载 IMU 随大 yaw、四个关节角），另有底盘跟随与舵轮逆解；Python 只按剧本当操作手，舵向、轮速的底层闭环用简单 PD 代替。`--check` 不开窗口跑两个循环，检查行为并打印误差与刚度 |
 | `export_gimbal.py` | 导出步兵云台的链与折叠四连杆参数，并用 MuJoCo 生成对照数据，写 `test/host/unit/kinematics/infantry_gimbal_model.hpp`（Decision-20261219-02）与固件用的 `config/profiles/infantry_gimbal_dm_mc02/gimbal_model.hpp`（Decision-20261220-02）；改了质量或 CAD 后重跑 |
+| `package_infantry.py` | 打包给其他组做仿真：MJCF、URDF、两份引用到的网格（改成 ASCII 文件名，对照表 `meshes/index.csv`）、质量表、报告与 `使用说明.md`（约定、关节与执行器表、估计值），写到 `build/robot_model/infantry_sim_<日期>_<提交>.zip`；不含控制程序 |
 | `render_infantry.py` | 加载 MuJoCo 模型、静置仿真、出图（`infantry/render/`），或打开交互窗口 |
 | `analyze_infantry.py` | 分析报告 `infantry/report.md` 与图 `infantry/report_*.png` |
 | `infantry/cad_export/` | SolidWorks 导出（约 260 MB，**不入库**），从负责人电脑上的导出目录复制 |
