@@ -21,7 +21,7 @@ inline Chain::Config chain()
 {
     Chain::Config config{};
     // big_yaw
-    config.joints[0].position = {-1.83800202e-09F, 6.56441383e-09F, 0.0209000309F};
+    config.joints[0].position = {-1.83800201e-09F, 6.56441384e-09F, 0.0209000309F};
     config.joints[0].rotation = math::Matrix3{{1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F}};
     config.joints[0].axis = {0.0F, 0.0F, 1.0F};
     config.links[0] = kinematics::ChainLink{4.31627164F, {-0.0244437533F, -0.00678398321F, 0.0505217864F}};

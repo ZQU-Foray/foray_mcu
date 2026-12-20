@@ -467,6 +467,8 @@ def build(cad_dir: Path, mesh_prefix: str) -> dict:
         armature[f"steer_{i}"] = max(0.0, spec.STEER_IDENTIFIED_J[k] - steer_j)
         model["bodies"][f"steer_{i}"]["model_axis_inertia_kg_m2"] = steer_j
         model["bodies"][f"wheel_{i}"]["model_axis_inertia_kg_m2"] = wheel_j
+    for joint, ratio in spec.GIMBAL_MOTOR_RATIO.items():
+        armature[joint] = spec.J4310_OUTPUT_ARMATURE * ratio**2
     model["armature"] = armature
     model["suspension"] = suspension_model(cad, bodies_of, info, total_mass)
     model["spiral_plate"] = spiral_plate_model(cad)
@@ -485,7 +487,7 @@ def build(cad_dir: Path, mesh_prefix: str) -> dict:
 
     write_mjcf(cad, model, body_parts, mesh_prefix)
     write_urdf(cad, model, body_parts, mesh_prefix)
-    with (OUT / "model.json").open("w", encoding="utf-8") as stream:
+    with (OUT / "model.json").open("w", encoding="utf-8", newline="\n") as stream:
         json.dump(model, stream, ensure_ascii=False, indent=1)
     return model
 
@@ -779,6 +781,7 @@ def write_mjcf(cad: CadExport, model, body_parts, mesh_prefix: str) -> None:
         + ET.tostring(root, encoding="unicode")
         + "\n",
         encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -916,6 +919,7 @@ def write_urdf(cad: CadExport, model, body_parts, mesh_prefix: str) -> None:
         + ET.tostring(root, encoding="unicode")
         + "\n",
         encoding="utf-8",
+        newline="\n",
     )
 
 

@@ -18,6 +18,7 @@
 | `linkage.py` | 平面连杆：四连杆扫描、霍肯连杆悬挂轨迹、减震器弹簧换到轮心 |
 | `spiral_plate.py` | 舵向蚊香板的扭转刚度（中面截面的平面应力有限元） |
 | `build_infantry.py` | 生成 `infantry/infantry.urdf`、`infantry.xml`（MuJoCo）、`model.json`、`mass_table.csv`，以及减面网格 `infantry/meshes/` |
+| `demo_infantry.py` | MuJoCo 实时演示：云台各关节摆动、折叠抬起收回、底盘画圆与小陀螺（演示用的 PD + 重力前馈，不是固件控制律）；`--check` 不开窗口跑一个循环，打印跟踪误差 |
 | `export_gimbal.py` | 导出步兵云台的链与折叠四连杆参数，并用 MuJoCo 生成对照数据，写 `test/host/unit/kinematics/infantry_gimbal_model.hpp`（Decision-20261219-02） |
 | `render_infantry.py` | 加载 MuJoCo 模型、静置仿真、出图（`infantry/render/`），或打开交互窗口 |
 | `analyze_infantry.py` | 分析报告 `infantry/report.md` 与图 `infantry/report_*.png` |
@@ -30,7 +31,7 @@ URDF 与 MJCF 引用 `infantry/meshes/`，要显示外形得先在本机跑一�
 ## 环境
 
 需要 numpy、scipy、trimesh、fast-simplification（减面）、shapely 与 networkx（截面）、matplotlib、pillow；MuJoCo 只有
-`render_infantry.py`、`analyze_infantry.py` 要。2026-12-19 在一台 Linux 虚拟机上 `import mujoco` 直接崩溃（非法指令），在 Windows（Python 3.14、MuJoCo 4.2.0）上正常；渲染与分析脚本在 Windows 上跑过，建模脚本在 Linux 上跑过。蚊香板的有限元在 0.1 mm 网格时约占 1 GB 内存。
+`render_infantry.py`、`analyze_infantry.py` 要。2026-12-19 在一台 Linux 虚拟机上 `import mujoco` 直接崩溃（非法指令），在 Windows（Python 3.14、MuJoCo 4.2.0）上正常；建模、渲染、分析、导出、演示脚本都在 Windows 上跑过（建模也在 Linux 上跑过，两边的输出只差浮点噪声与等价的四元数符号）。生成的文本一律写成 LF。蚊香板的有限元在 0.1 mm 网格时约占 1 GB 内存。
 
 ```sh
 python -m venv .venv-model
@@ -67,6 +68,7 @@ python tool/robot_model/analyze_infantry.py
   - 云台各关节：0 就是 CAD 位姿（折叠收起、枪管水平）。yaw 绕 +z 逆时针为正；折叠、pitch 绕 +y，pitch 低头为正，折叠正转是臂抬起。
 - 执行器（MuJoCo）：都是关节侧力矩；折叠的执行器在 `fold_motor`（曲柄）上。上限按电机峰值 × 传动比，规格待核对。
 - 轮、舵关节的 armature 用架空辨识的 J（`test/data/chassis/README.md`）减去模型能算的部分，补上电机转子惯量。
+- 云台关节的 armature 是 4310 的转子惯量，按估计值 0.002 kg·m²（输出轴）再乘传动比平方，待辨识。不能省：折叠电机的自由度上只挂着 37 g 的曲柄，没有转子惯量时仿真里的 PD 会高频抖振，带着折叠臂和 pitch 一起乱动。
 - 悬挂：减震器弹簧 4 kN/m、行程 13 mm（负责人给定），经霍肯连杆的杠杆比换到轮心（`linkage.py`），在四分之一车重处线性化成滑动关节的刚度；阻尼仍是占位。
 - 舵向蚊香板的扭转刚度由 `spiral_plate.py` 按中面截面做平面应力有限元算出，写进 `model.json`；碳板模量是假设值（`infantry_spec.py`），结果与模量成正比。还没放进 MuJoCo 模型（舵关节仍是刚性的）。
 

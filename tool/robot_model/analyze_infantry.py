@@ -509,7 +509,7 @@ def main() -> int:
         )
     say(table(("折叠角（°）", "大 yaw J（kg·m²）", "小 yaw J", "pitch J"), rows))
     say(
-        "\n- 枪管水平；不含 4310 转子惯量（折到关节侧要乘传动比平方，pitch 是 (48/22)² ≈ 4.8 倍）。"
+        f"\n- 枪管水平；含 4310 转子惯量（估计 {spec.J4310_OUTPUT_ARMATURE:g} kg·m²，折到关节侧乘传动比平方，pitch 是 (48/22)² ≈ 4.8 倍），待辨识。"
         "大 yaw 的 J 还随小 yaw 角变（小 yaw 轴偏 115 mm）。\n"
         "- 大小 yaw 都经 44T:44T 同步带，pitch 经 22T:48T 同步带（负责人确认齿数），"
         "都是弹性环节，辨识时留意共振。\n"
@@ -589,7 +589,9 @@ def main() -> int:
         "模型里取 +y。）\n"
     )
 
-    (OUT / "report.md").write_text("\n".join(report) + "\n", encoding="utf-8")
+    (OUT / "report.md").write_text(
+        "\n".join(report) + "\n", encoding="utf-8", newline="\n"
+    )
     plot(figures)
     print((OUT / "report.md").read_text(encoding="utf-8"))
     return 0

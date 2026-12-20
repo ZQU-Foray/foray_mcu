@@ -1482,7 +1482,7 @@
   </link>
   <link name="wheel_1">
     <inertial>
-      <origin xyz="1.80458e-07 -0.000938832 -4.55573e-11" rpy="0 0 0" />
+      <origin xyz="1.80458e-07 -0.000938832 -4.55574e-11" rpy="0 0 0" />
       <mass value="0.134943" />
       <inertia ixx="0.000161389" iyy="0.000312836" izz="0.000161388" ixy="1.75183e-10" ixz="5.72354e-14" iyz="-1.45332e-14" />
     </inertial>
@@ -1578,7 +1578,7 @@
       </geometry>
     </visual>
     <visual>
-      <origin xyz="-0.0347309 0.0281541 -0.0575293" rpy="0 0.633633 3.14159" />
+      <origin xyz="-0.0347309 0.0281541 -0.0575293" rpy="0 0.633633 -3.14159" />
       <geometry>
         <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
       </geometry>
@@ -1614,13 +1614,13 @@
       </geometry>
     </visual>
     <visual>
-      <origin xyz="-0.0225034 0.0184541 -0.0252051" rpy="0 0.884819 3.14159" />
+      <origin xyz="-0.0225034 0.0184541 -0.0252051" rpy="0 0.884819 -3.14159" />
       <geometry>
         <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
       </geometry>
     </visual>
     <visual>
-      <origin xyz="0.0379997 0.0356541 -0.013" rpy="0 0 3.14159" />
+      <origin xyz="0.0379997 0.0356541 -0.013" rpy="0 0 -3.14159" />
       <geometry>
         <mesh filename="meshes/PETG_CF_避震器上端轴套_默认_617db1147c43099a.stl" />
       </geometry>
@@ -1668,7 +1668,7 @@
       </geometry>
     </visual>
     <visual>
-      <origin xyz="-0.0225034 0.0276541 -0.0252051" rpy="1.5708 -0.129183 3.14159" />
+      <origin xyz="-0.0225034 0.0276541 -0.0252051" rpy="1.5708 -0.129183 -3.14159" />
       <geometry>
         <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
       </geometry>
@@ -1692,7 +1692,7 @@
       </geometry>
     </visual>
     <visual>
-      <origin xyz="-0.00341148 0.0190541 -0.044297" rpy="1.5708 0 3.14159" />
+      <origin xyz="-0.00341148 0.0190541 -0.044297" rpy="1.5708 0 -3.14159" />
       <geometry>
         <mesh filename="meshes/CNC_霍肯连杆_机架_默认_339f5e72981faf8f.stl" />
       </geometry>
@@ -1771,7 +1771,7 @@
       </geometry>
     </visual>
     <visual>
-      <origin xyz="-0.00341117 0.01905 0.053703" rpy="1.5708 0 3.14159" />
+      <origin xyz="-0.00341117 0.01905 0.053703" rpy="1.5708 0 -3.14159" />
       <geometry>
         <mesh filename="meshes/CNC_霍肯连杆轮架_默认_e9741fd22f383848.stl" />
       </geometry>
@@ -1801,7 +1801,7 @@
       </geometry>
     </visual>
     <visual>
-      <origin xyz="-0.0411314 0.02765 0.0599458" rpy="1.5708 0.708028 3.14159" />
+      <origin xyz="-0.0411314 0.02765 0.0599458" rpy="1.5708 0.708028 -3.14159" />
       <geometry>
         <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
       </geometry>
@@ -1813,7 +1813,7 @@
       </geometry>
     </visual>
     <visual>
-      <origin xyz="0.038 0.04365 0" rpy="-3.14159 -0.205201 -3.14159" />
+      <origin xyz="0.038 0.04365 0" rpy="3.14159 -0.205201 -3.14159" />
       <geometry>
         <mesh filename="meshes/STD_塞打螺栓_5_22_M4_默认_844be473183d9a51.stl" />
       </geometry>
@@ -1869,18 +1869,18 @@
   </link>
   <link name="wheel_2">
     <inertial>
-      <origin xyz="1.80458e-07 -0.000938832 -4.55573e-11" rpy="0 0 0" />
+      <origin xyz="1.80458e-07 -0.000938832 -4.55574e-11" rpy="0 0 0" />
       <mass value="0.134943" />
-      <inertia ixx="0.000161389" iyy="0.000312836" izz="0.000161388" ixy="1.75183e-10" ixz="5.72354e-14" iyz="-1.45332e-14" />
+      <inertia ixx="0.000161389" iyy="0.000312836" izz="0.000161388" ixy="1.75183e-10" ixz="5.72354e-14" iyz="-1.45333e-14" />
     </inertial>
     <visual>
-      <origin xyz="0 -0.01 0" rpy="1.5708 0 3.14159" />
+      <origin xyz="0 -0.01 0" rpy="1.5708 0 -3.14159" />
       <geometry>
         <mesh filename="meshes/CNC_轮毂_默认_d982a2c55506f7a5.stl" />
       </geometry>
     </visual>
     <visual>
-      <origin xyz="0 -0.01 0" rpy="1.5708 0 3.14159" />
+      <origin xyz="0 -0.01 0" rpy="1.5708 0 -3.14159" />
       <geometry>
         <mesh filename="meshes/PU_舵轮轮毂包胶_默认_d7c2264b94b64a92.stl" />
       </geometry>
@@ -2256,7 +2256,7 @@
   </link>
   <link name="wheel_3">
     <inertial>
-      <origin xyz="-1.80458e-07 0.000938832 -4.55573e-11" rpy="0 0 0" />
+      <origin xyz="-1.80458e-07 0.000938832 -4.55574e-11" rpy="0 0 0" />
       <mass value="0.134943" />
       <inertia ixx="0.000161389" iyy="0.000312836" izz="0.000161388" ixy="1.75183e-10" ixz="-5.72354e-14" iyz="1.45332e-14" />
     </inertial>
@@ -2382,7 +2382,7 @@
       </geometry>
     </visual>
     <visual>
-      <origin xyz="0.0318176 -0.00995412 -0.0316297" rpy="-1.5708 -0.60382 3.14159" />
+      <origin xyz="0.0318176 -0.00995412 -0.0316297" rpy="-1.5708 -0.60382 -3.14159" />
       <geometry>
         <mesh filename="meshes/CNC_小摇杆_默认_1d6d6219022dfb9f.stl" />
       </geometry>
@@ -3546,7 +3546,7 @@
       </geometry>
     </visual>
     <visual>
-      <origin xyz="0.178999 0.08195 0.0151998" rpy="1.5708 0 3.14159" />
+      <origin xyz="0.178999 0.08195 0.0151998" rpy="1.5708 0 -3.14159" />
       <geometry>
         <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
       </geometry>

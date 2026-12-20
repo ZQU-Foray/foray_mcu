@@ -92,6 +92,17 @@ WHEEL_IDENTIFIED_J = (0.003290, 0.003061, 0.003204, 0.003231)
 # ---- 电机力矩上限（关节侧之前的电机侧，N·m；规格值，待核对） ----
 MOTOR_PEAK_TORQUE = {"DM_J4310": 7.0, "GM6020": 1.2, "M3508": 0.3}
 
+# DM-J4310 的转子惯量折到它的输出轴（kg·m²）：没有厂家数据，按量级估计，待辨识。
+# 不能省：折叠电机这个自由度上只挂着 37 g 的曲柄，没有转子惯量时仿真里的 PD 会高频抖振
+J4310_OUTPUT_ARMATURE = 0.002
+# 云台关节 → 驱动它的 4310 到关节的传动比（armature 按比的平方折到关节侧）
+GIMBAL_MOTOR_RATIO = {
+    "big_yaw": BIG_YAW_RATIO,
+    "small_yaw": SMALL_YAW_RATIO,
+    "fold_motor": 1.0,
+    "pitch": PITCH_RATIO,
+}
+
 # ---- 材料：零件名前缀 → (材料, 密度 g/cm³)。按实心体积算 ----
 MATERIALS: tuple[tuple[str, str, float], ...] = (
     (r"^PL_\d+_CF", "碳纤维板", 1.60),
