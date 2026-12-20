@@ -72,6 +72,16 @@ class DjiMotor final
         {
             return {protocol::DjiEsc::gm6020_current(), 3.0F, 0.741F, true};
         }
+        /**
+         * 达妙 4310 刷一拖四固件：兼容 C620 协议（控制 0x200/0x1FF，±16384；反馈 0x200 + ID，每 1 ms 主动上传，
+         * D7 是达妙的错误字节，这里不解析）。满量程与转矩常数没有文档，**待台架实测**：现在按达妙 3519 一拖四
+         * 说明的 ±20.5 A，Kt 取 10 / 20.5，使满量程对应 10 N·m（4310 的 TMAX，偏大）——指令按偏大的满量程换算，
+         * 实际出力只会比指令小；反馈力矩同样按这个比例，偏大。
+         */
+        [[nodiscard]] static constexpr Profile dm4310_one_to_four() noexcept
+        {
+            return {protocol::DjiEsc::c620(), 20.5F, 10.0F / 20.5F, true};
+        }
         /** GM6020 电压模式：没有电流满量程，不能做力矩控制，init() 拒绝；只为说明方言而保留。 */
         [[nodiscard]] static constexpr Profile gm6020_voltage() noexcept
         {

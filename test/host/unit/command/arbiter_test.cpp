@@ -35,6 +35,7 @@ constexpr float MAXIMUM_SPEED{2.5F};
 constexpr float SPIN_RATE{5.0F};
 constexpr std::uint8_t SPIN_SWITCH{3U};
 constexpr std::uint8_t FREE_SWITCH{4U};
+constexpr std::uint8_t DEPLOY_SWITCH{5U};
 
 command::Parameters parameters()
 {
@@ -49,6 +50,8 @@ command::Parameters parameters()
         command::Bindings{command::on_switch(command::Source::REMOTE, SPIN_SWITCH, topics::SwitchPosition::UP),
                           command::unbound()},
         command::Bindings{command::on_switch(command::Source::REMOTE, FREE_SWITCH, topics::SwitchPosition::UP),
+                          command::unbound()},
+        command::Bindings{command::on_switch(command::Source::REMOTE, DEPLOY_SWITCH, topics::SwitchPosition::UP),
                           command::unbound()},
     };
     parameters.manual = command::ManualAim{topics::STICK_RIGHT_X, topics::STICK_RIGHT_Y, 3.0F, 2.0F, 6.0F};
@@ -118,7 +121,12 @@ struct Rig
     }
 
     /** 发布云台的当前状态：接管范围用它算，yaw 关节角随底盘指令转发。 */
-    void publish_state(float yaw, float pitch, float joint = 0.0F, float joint_rate = 0.0F, bool joint_valid = true)
+    void publish_state(float yaw,
+                       float pitch,
+                       float joint = 0.0F,
+                       float joint_rate = 0.0F,
+                       bool joint_valid = true,
+                       bool spin_permitted = true)
     {
         topics::gimbal::State message{};
         message.yaw_target_rad = yaw;
@@ -126,6 +134,7 @@ struct Rig
         message.yaw_joint_rad = joint;
         message.yaw_joint_rate = joint_rate;
         message.yaw_joint_valid = joint_valid;
+        message.spin_permitted = spin_permitted;
         message.timestamp_us = hal::os::now_us();
         publishers_.state.publish(message);
     }
@@ -177,8 +186,13 @@ struct Rig
     }
 
     /** 底盘：运行档、左摇杆（forward 向上推为正、right 向右推为正）、小陀螺与不跟随两个开关，跑一轮。 */
-    void
-    step_drive(float forward, float right, bool spin = false, bool free = false, bool run = true, bool connected = true)
+    void step_drive(float forward,
+                    float right,
+                    bool spin = false,
+                    bool free = false,
+                    bool run = true,
+                    bool connected = true,
+                    bool deploy = false)
     {
         topics::OperatorInput message{};
         message.switches[0] = run ? topics::SwitchPosition::UP : topics::SwitchPosition::DOWN;
@@ -186,6 +200,7 @@ struct Rig
         message.switches[2] = topics::SwitchPosition::UP;
         message.switches[SPIN_SWITCH] = spin ? topics::SwitchPosition::UP : topics::SwitchPosition::DOWN;
         message.switches[FREE_SWITCH] = free ? topics::SwitchPosition::UP : topics::SwitchPosition::DOWN;
+        message.switches[DEPLOY_SWITCH] = deploy ? topics::SwitchPosition::UP : topics::SwitchPosition::DOWN;
         message.sticks[topics::STICK_LEFT_Y] = forward;
         message.sticks[topics::STICK_LEFT_X] = right;
         message.has_remote = true;
@@ -691,6 +706,35 @@ int scenario_chassis_modes(Publishers &publishers)
     return 0;
 }
 
+// 小陀螺要云台许可（折叠云台收起时不许可）：不许可时按 FREE、FOLLOW 取；展开请求原样进 command.gimbal
+int scenario_spin_interlock(Publishers &publishers)
+{
+    Rig rig{publishers};
+    assert(rig.init());
+    rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, false);
+    rig.step_drive(0.0F, 0.0F, true, false);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::FOLLOW);
+    assert(rig.last_chassis().wz == 0.0F);
+    assert(!rig.last_command().deploy);
+    rig.step_drive(0.0F, 0.0F, true, true);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::FREE);
+    // 请求展开：command.gimbal 带出去；云台还没许可，仍不小陀螺
+    rig.step_drive(0.0F, 0.0F, true, false, true, true, true);
+    assert(rig.last_command().deploy);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::FOLLOW);
+    // 展开锁止后云台许可：小陀螺
+    rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, true);
+    rig.step_drive(0.0F, 0.0F, true, false, true, true, true);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::SPIN);
+    assert(near(rig.last_chassis().wz, SPIN_RATE));
+    // 云台撤回许可（开始收起）：当轮退回跟随
+    rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, false);
+    rig.step_drive(0.0F, 0.0F, true, false, true, true, false);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::FOLLOW);
+    assert(!rig.last_command().deploy);
+    return 0;
+}
+
 // 合速度超过上限：vx、vy 等比例缩到上限，方向不变；没超过的不动
 int scenario_chassis_clamp(Publishers &publishers)
 {
@@ -837,7 +881,7 @@ int main(int argc, char **argv)
             "用法：%s run_baseline|pc_direct_arm|pc_direct_engage|pc_direct_estop|failsafe|input_timeout|auto_aim|"
             "no_engage|pc_invalid|manual|engage_range|"
             "engage_wrap|engage_jump|toggle|toggle_initial|manual_clamp|idle|extrapolate|chassis_drive|"
-            "chassis_modes|chassis_clamp|chassis_disabled|chassis_pc_direct|reject\n",
+            "chassis_modes|spin_interlock|chassis_clamp|chassis_disabled|chassis_pc_direct|reject\n",
             argv[0]);
         return 2;
     }
@@ -921,6 +965,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "chassis_modes") == 0)
     {
         return scenario_chassis_modes(publishers);
+    }
+    if (std::strcmp(scenario, "spin_interlock") == 0)
+    {
+        return scenario_spin_interlock(publishers);
     }
     if (std::strcmp(scenario, "chassis_clamp") == 0)
     {

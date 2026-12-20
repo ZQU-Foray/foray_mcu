@@ -27,6 +27,7 @@ enum class GimbalMode : std::uint8_t
  *   yaw_accel、pitch_accel 是角加速度前馈；
  * - HOLD：其余字段忽略，云台保持当前目标。
  * 角加速度只有 ABSOLUTE 有效，RATE、HOLD 时为 0（云台自己生成的轨迹不是上位机规划的那条）。
+ * deploy 是折叠云台的展开请求（true 展开、false 收起），没有折叠机构的云台不看。
  */
 struct Gimbal
 {
@@ -37,6 +38,7 @@ struct Gimbal
     float pitch_rate;
     float yaw_accel;   // rad/s²，世界系，前馈；0 = 不加前馈
     float pitch_accel; // rad/s²，世界系，前馈；0 = 不加前馈
+    bool deploy;       // 折叠云台：请求展开
     hal::os::Microseconds timestamp_us;
 };
 

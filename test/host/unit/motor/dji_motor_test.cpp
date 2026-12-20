@@ -342,11 +342,51 @@ void test_conflicts_and_validation()
 
 } // namespace
 
+/** 达妙 4310 一拖四：四台 ID 1–4 共用 0x200 一帧，反馈 0x201–0x204；满量程按 10 N·m（待实测），位置上电即绝对。 */
+void test_dm4310_one_to_four()
+{
+    reset();
+    DjiMotor::Config config{};
+    config.count = 4U;
+    for (std::uint8_t id = 1U; id <= 4U; ++id)
+    {
+        config.motors[id - 1U] = motor_of(device::dji::DM4310_ONE_TO_FOUR, id);
+    }
+    Rig rig{config};
+    assert(rig.start());
+    Joint &fourth = rig.joints[3];
+    assert(near(fourth.maximum_torque_newton_meter(), 10.0F, 1e-4F));
+    assert(fourth.state().has_temperature);
+    assert(fourth.enable());
+    assert(fourth.set_torque(5.0F)); // 半量程：8192，在 0x200 的第 4 格
+    rig.cycle();
+    hal::can::Frame frame{};
+    std::size_t frames = 0U;
+    hal::can::Frame control{};
+    while (rig.can.pop_sent(frame))
+    {
+        ++frames;
+        control = frame;
+    }
+    assert(frames == 1U && control.identifier == 0x200U);
+    assert(slot_of(control, 3U) == 8192 && slot_of(control, 0U) == 0);
+    // 反馈 0x204：角度 2048 计数 = 输出轴 π/2，上电即绝对（第一帧就是绝对位置）
+    assert(rig.can.inject(0x204U, feedback(2048U, 60, 0, 35U)));
+    rig.cycle();
+    const device::JointState &state = fourth.state();
+    assert(state.feedback_valid && state.position_absolute);
+    assert(near(state.position_rad, PI / 2.0F, 1e-5F));
+    assert(near(state.velocity_rad_per_second, 2.0F * PI, 1e-4F)); // 60 rpm，减速比 1
+    // 1 kHz：一个控制帧 + 四个反馈帧
+    assert(DjiMotor::frames_per_second(config, 1000U) == 5000U);
+}
+
 int main()
 {
     test_keep_alive_and_feedback();
     test_torque_commands();
     test_mixed_bus();
     test_conflicts_and_validation();
+    test_dm4310_one_to_four();
     return 0;
 }

@@ -1,0 +1,471 @@
+// gimbal::FoldGimbal 在 platform/mock 上：四个关节用 JointLink 直接接到测试里的假电机上（不经 CAN），
+// 假的 imu.attitude、command.gimbal、command.chassis 发布者。
+// 每轮：假电机写反馈 → 发姿态 → step() → 假电机读指令 → 时间 +1 ms。
+// 每个 topic 只能有一个发布者，场景按参数分进程运行。
+#include "driver/motor/joint.hpp"
+#include "gimbal/fold_gimbal.hpp"
+#include "mock_os.hpp"
+#include "topics/command.hpp"
+#include "topics/gimbal.hpp"
+#include "topics/imu.hpp"
+#include "unit/kinematics/infantry_gimbal_model.hpp"
+#include "utils/math/basic_math.hpp"
+#include "utils/math/quaternion.hpp"
+
+#include <array>
+#include <cassert>
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+
+namespace
+{
+
+using gimbal::FoldGimbal;
+using gimbal::FoldPosture;
+using topics::command::ChassisMode;
+using topics::command::GimbalMode;
+
+constexpr std::size_t JOINTS{FoldGimbal::JOINT_COUNT};
+constexpr float DT{0.001F};
+constexpr float DEPLOYED_MOTOR{2.68F};
+constexpr float GRAVITY{9.80665F};
+constexpr float MAXIMUM_TORQUE{10.0F};
+constexpr float YAW_LEAD{0.5F};
+constexpr hal::os::Microseconds ATTITUDE_TIMEOUT{10000U};
+
+FoldGimbal::Parameters parameters()
+{
+    FoldGimbal::Parameters p{};
+    const gimbal::AxisLoop::Parameters loop{gimbal::AxisLoop::Gains{30.0F, 0.0F, 0.0F, 6.0F},
+                                            gimbal::AxisLoop::Gains{1.0F, 5.0F, 0.5F, 5.0F}};
+    p.tunable = FoldGimbal::Tunable{loop, loop, loop, loop};
+    FoldPosture::Parameters &posture = p.posture;
+    posture.four_bar = infantry_gimbal::fold();
+    posture.stowed_motor_rad = 0.0F;
+    posture.deployed_motor_rad = DEPLOYED_MOTOR;
+    posture.fold_rate_rad_per_second = 3.0F;
+    posture.fold_acceleration_rad_per_second2 = 12.0F;
+    posture.settle_tolerance_rad = 0.03F;
+    posture.settle_time_s = 0.1F;
+    posture.follow_window_rad = 0.6F;
+    posture.big_yaw_rate_rad_per_second = 6.0F;
+    posture.big_yaw_acceleration_rad_per_second2 = 30.0F;
+    posture.big_yaw_resync_rad = 1.5F;
+    posture.spin_stop_rate = 0.6F;
+    posture.small_yaw_stowed = {-0.6F, 0.6F};
+    posture.small_yaw_deployed = {-0.6F, 0.6F};
+    posture.pitch_stowed = {-0.6F, 0.45F};
+    posture.pitch_deployed = {-1.75F, 0.05F};
+    posture.transition_barrel_pitch_rad = 0.0F;
+    p.chain = infantry_gimbal::chain();
+    p.torque_limit_newton_meter = {7.0F, 7.0F, 7.0F, 7.0F};
+    p.maximum_target_rate = 6.0F;
+    p.maximum_yaw_lead_rad = YAW_LEAD;
+    p.attitude_timeout_us = ATTITUDE_TIMEOUT;
+    p.enable_timeout_us = 200000U;
+    p.command_timeout_us = 100000U;
+    return p;
+}
+
+bool near(float actual, float expected, float tolerance)
+{
+    return std::fabs(actual - expected) <= tolerance;
+}
+
+struct Publishers
+{
+    topic::Publisher<topics::imu::Attitude> attitude;
+    topic::Publisher<topics::command::Gimbal> command;
+    topic::Publisher<topics::command::Chassis> chassis;
+};
+
+/** 大 yaw 系的姿态（ZYX：yaw 左转、pitch 低头、roll）。 */
+struct Pose
+{
+    float yaw{0.0F};
+    float pitch{0.0F};
+    float roll{0.0F};
+};
+
+class Rig final
+{
+  public:
+    explicit Rig(Publishers &publishers) noexcept : publishers_{publishers} {}
+
+    [[nodiscard]] bool init(const FoldGimbal::Parameters &p = parameters())
+    {
+        mock::reset();
+        mock::set_now_us(1000U);
+        for (device::Joint &joint : joints_)
+        {
+            device::JointLink::Binding binding{};
+            binding.modes = device::JointLink::TORQUE_ONLY;
+            binding.motor_maximum_torque_newton_meter = MAXIMUM_TORQUE;
+            binding.position_absolute = true;
+            if (!device::JointLink::bind(joint, binding))
+            {
+                return false;
+            }
+            device::JointLink::set_available(joint, true);
+        }
+        std::array<device::Joint *, JOINTS> pointers{};
+        for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+        {
+            pointers[joint] = &joints_[joint];
+        }
+        return gimbal_.init(FoldGimbal::Config{pointers, p});
+    }
+
+    /** 跑一轮：假电机写反馈 → 发姿态 → step() → 读指令。follow 时关节理想地走到目标。 */
+    void tick()
+    {
+        const hal::os::Microseconds now = hal::os::now_us();
+        for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+        {
+            device::Joint &j = joints_[joint];
+            device::JointLink::set_status(j, online_, device::JointLink::enable_requested(j), fault_[joint], 0U);
+            device::JointLink::publish(j, device::MotorFeedback{angle_[joint], rate_[joint], 0.0F, 0.0F, now});
+        }
+        if (publish_attitude_)
+        {
+            topics::imu::Attitude attitude{};
+            const math::Quaternion q = math::from_euler_zyx_radians(math::Vector3{pose_.yaw, pose_.pitch, pose_.roll});
+            attitude.quaternion = {q.w, q.x, q.y, q.z};
+            attitude.gyro_rad_per_sec = gyro_;
+            attitude.timestamp_us = now;
+            attitude.state = topics::imu::State::READY;
+            attitude.valid = true;
+            publishers_.attitude.publish(attitude);
+        }
+        publishers_.command.publish(command_);
+        publishers_.chassis.publish(chassis_);
+        gimbal_.step(now);
+        for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+        {
+            torque_[joint] = device::JointLink::command(joints_[joint], now).torque_newton_meter;
+            if (follow_ && gimbal_.report().mode == FoldGimbal::Mode::RUNNING)
+            {
+                const float target = gimbal_.report().joint_target_rad[joint];
+                rate_[joint] = (target - angle_[joint]) / DT;
+                angle_[joint] = target;
+            }
+        }
+        mock::advance_us(1000U);
+    }
+
+    void run(int ticks)
+    {
+        for (int tick = 0; tick < ticks; ++tick)
+        {
+            this->tick();
+        }
+    }
+
+    void aim(GimbalMode mode, float yaw, float pitch, bool deploy, float yaw_rate = 0.0F, float pitch_rate = 0.0F)
+    {
+        command_.mode = mode;
+        command_.yaw_rad = yaw;
+        command_.pitch_rad = pitch;
+        command_.yaw_rate = yaw_rate;
+        command_.pitch_rate = pitch_rate;
+        command_.deploy = deploy;
+    }
+
+    FoldGimbal gimbal_{};
+    std::array<device::Joint, JOINTS> joints_{};
+    std::array<float, JOINTS> angle_{};
+    std::array<float, JOINTS> rate_{};
+    std::array<float, JOINTS> torque_{};
+    std::array<bool, JOINTS> fault_{};
+    std::array<float, 3> gyro_{};
+    Pose pose_{};
+    topics::command::Gimbal command_{GimbalMode::HOLD, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, false, 0U};
+    topics::command::Chassis chassis_{ChassisMode::FOLLOW, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0U};
+    bool online_{true};
+    bool follow_{false};
+    bool publish_attitude_{true};
+
+  private:
+    Publishers &publishers_;
+};
+
+/** 测试里直接用链算的保持力矩（底盘系重力）。 */
+std::array<float, JOINTS> holding(const std::array<float, JOINTS> &chain_angle, const math::Vector3 &gravity)
+{
+    FoldGimbal::Chain chain{};
+    assert(chain.init(infantry_gimbal::chain()));
+    assert(chain.update(chain_angle));
+    std::array<float, JOINTS> torque{};
+    assert(chain.holding_torque(gravity, torque));
+    return torque;
+}
+
+// 使能：四个关节一起；进入 RUNNING 时目标取当前枪管指向；收起时不许小陀螺
+int scenario_enable(Publishers &publishers)
+{
+    Rig rig{publishers};
+    assert(rig.init());
+    rig.pose_.yaw = 1.0F;
+    rig.angle_ = {0.3F, 0.2F, 0.0F, 0.1F};
+    rig.run(3);
+    const FoldGimbal::Report &report = rig.gimbal_.report();
+    assert(report.mode == FoldGimbal::Mode::RUNNING);
+    for (const device::Joint &joint : rig.joints_)
+    {
+        assert(joint.state().enabled);
+    }
+    // 枪管 yaw = 大 yaw 系 yaw + 小 yaw；俯仰 = 倾角 0 + 折叠 0 + pitch
+    assert(near(report.barrel_yaw_rad, 1.2F, 1e-5F) && near(report.yaw_target_rad, 1.2F, 1e-5F));
+    assert(near(report.barrel_pitch_rad, 0.1F, 1e-4F) && near(report.pitch_target_rad, 0.1F, 1e-4F));
+    // 底盘 yaw = 大 yaw 系 yaw − 大 yaw 关节角
+    assert(near(report.chassis_yaw_rad, 0.7F, 1e-5F));
+    assert(report.fold == FoldPosture::Fold::STOWED && !report.spin_permitted);
+    // 一使能不甩：目标就是当前角
+    for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+    {
+        assert(near(report.joint_target_rad[joint], rig.angle_[joint], 1e-4F));
+    }
+    // 姿态过期：四个一起撤销
+    rig.publish_attitude_ = false;
+    rig.run(static_cast<int>(ATTITUDE_TIMEOUT / 1000U) + 2);
+    assert(report.mode == FoldGimbal::Mode::DISABLED && report.last_disable_reason == FoldGimbal::DisableReason::IMU_STALE);
+    for (const device::Joint &joint : rig.joints_)
+    {
+        assert(!joint.state().enabled);
+    }
+    // 一个关节故障：全撤，报故障
+    rig.publish_attitude_ = true;
+    rig.run(3);
+    assert(report.mode == FoldGimbal::Mode::RUNNING);
+    rig.fault_[2] = true;
+    rig.run(1);
+    assert(report.mode == FoldGimbal::Mode::DISABLED && report.last_disable_reason == FoldGimbal::DisableReason::JOINT_FAULT);
+    return 0;
+}
+
+// 重力前馈的方向：底盘水平时与大 yaw 转到哪无关；底盘倾斜时按倾斜后的重力算；折叠电机乘传动比
+int scenario_gravity(Publishers &publishers)
+{
+    Rig rig{publishers};
+    assert(rig.init());
+    // 大 yaw 关节 0.8、IMU yaw 0.8（底盘朝 0），底盘水平：等于链在底盘系竖直重力下的保持力矩
+    rig.angle_ = {0.8F, 0.1F, 0.0F, 0.2F};
+    rig.pose_.yaw = 0.8F;
+    rig.run(3);
+    const FoldGimbal::Report &report = rig.gimbal_.report();
+    assert(report.mode == FoldGimbal::Mode::RUNNING);
+    const std::array<float, JOINTS> level = holding({0.8F, 0.1F, report.fold_rad, 0.2F}, {0.0F, 0.0F, -GRAVITY});
+    assert(near(report.gravity_newton_meter[FoldPosture::PITCH], level[3], 1e-4F));
+    assert(near(report.gravity_newton_meter[FoldPosture::BIG_YAW], level[0], 1e-4F));
+    assert(std::fabs(level[3]) > 0.05F); // 这个位姿下 pitch 确实有重力矩，比较才有意义
+
+    // 底盘车头朝下倾 0.2 rad（底盘系 → 世界系 = Ry(0.2)），大 yaw 关节 0.8：IMU 看到的是 Ry(0.2)·Rz(0.8)
+    const math::Quaternion chassis_tilt = math::from_euler_zyx_radians(math::Vector3{0.0F, 0.2F, 0.0F});
+    const math::Quaternion joint = math::from_euler_zyx_radians(math::Vector3{0.8F, 0.0F, 0.0F});
+    const math::Vector3 euler = math::to_euler_zyx_radians(math::multiply(chassis_tilt, joint));
+    rig.pose_ = Pose{euler.x, euler.y, euler.z};
+    rig.run(2);
+    const math::Vector3 gravity_chassis = math::rotate_inverse(chassis_tilt, math::Vector3{0.0F, 0.0F, -GRAVITY});
+    const std::array<float, JOINTS> tilted = holding({0.8F, 0.1F, report.fold_rad, 0.2F}, gravity_chassis);
+    for (std::size_t j : {std::size_t{0U}, std::size_t{1U}, std::size_t{3U}})
+    {
+        assert(near(report.gravity_newton_meter[j], tilted[j], 2e-3F));
+    }
+    assert(!near(tilted[3], level[3], 0.01F)); // 倾斜确实改变了 pitch 的重力矩
+    // 折叠电机：折叠关节的保持力矩 × 传动比
+    rig.angle_ = {0.0F, 0.0F, 1.2F, -0.5F};
+    rig.pose_ = Pose{};
+    rig.run(2);
+    float fold = 0.0F;
+    float ratio = 0.0F;
+    kinematics::FourBar four_bar{};
+    assert(four_bar.init(infantry_gimbal::fold()) && four_bar.output(1.2F, fold, ratio));
+    const std::array<float, JOINTS> folded = holding({0.0F, 0.0F, fold, -0.5F}, {0.0F, 0.0F, -GRAVITY});
+    assert(near(report.gravity_newton_meter[FoldPosture::FOLD_MOTOR], folded[2] * ratio, 1e-4F));
+    return 0;
+}
+
+// 世界系俯仰：底盘倾斜时，姿态管理拿到的是相对底盘平面的俯仰（世界系目标 − 倾角）
+int scenario_tilt(Publishers &publishers)
+{
+    Rig rig{publishers};
+    assert(rig.init());
+    rig.pose_.pitch = 0.1F; // 大 yaw 系车头朝下 0.1 rad，小 yaw 0：沿枪管的倾角就是 0.1
+    rig.run(3);
+    const FoldGimbal::Report &report = rig.gimbal_.report();
+    assert(near(report.tilt_rad, 0.1F, 1e-5F) && near(report.barrel_pitch_rad, 0.1F, 1e-5F));
+    // 瞄世界系水平：pitch 关节要抬 0.1（收起，折叠 0）
+    rig.aim(GimbalMode::ABSOLUTE, 0.0F, 0.0F, false);
+    rig.run(200);
+    assert(near(report.pitch_target_rad, 0.0F, 1e-5F));
+    assert(near(report.joint_target_rad[FoldPosture::PITCH], -0.1F, 1e-4F));
+    // 小 yaw 转 90°：枪管水平方向是大 yaw 系的 y，车头朝下的倾斜不再影响俯仰
+    rig.angle_[FoldPosture::SMALL_YAW] = 0.5F * math::PI;
+    rig.run(1);
+    assert(near(report.tilt_rad, 0.0F, 1e-4F));
+    return 0;
+}
+
+// 展开、小陀螺许可：只在展开锁止、请求展开、正在出力时许可；请求收起当轮撤回
+int scenario_spin_permitted(Publishers &publishers)
+{
+    Rig rig{publishers};
+    assert(rig.init());
+    rig.follow_ = true;
+    topic::Subscriber<topics::gimbal::State> state{topics::gimbal::state};
+    rig.run(3);
+    rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, true);
+    const FoldGimbal::Report &report = rig.gimbal_.report();
+    bool permitted_early = false;
+    for (int tick = 0; tick < 3000 && report.fold != FoldPosture::Fold::DEPLOYED; ++tick)
+    {
+        rig.tick();
+        permitted_early = permitted_early || (report.spin_permitted && report.fold != FoldPosture::Fold::DEPLOYED);
+    }
+    assert(!permitted_early);
+    assert(report.fold == FoldPosture::Fold::DEPLOYED);
+    rig.run(2);
+    assert(report.spin_permitted);
+    topics::gimbal::State message{};
+    assert(state.update(message) && message.spin_permitted);
+    // 枪管过渡时保持水平，展开后仍水平（HOLD 的目标是进入时的指向）
+    assert(near(report.barrel_pitch_rad, 0.0F, 0.02F));
+    rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, false);
+    rig.run(1);
+    assert(!report.spin_permitted);
+    // 安全门锁住（关节不可用）：不出力，不许可
+    rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, true);
+    rig.run(5);
+    assert(report.spin_permitted);
+    for (device::Joint &joint : rig.joints_)
+    {
+        joint.set_inhibited(true);
+    }
+    rig.run(1);
+    assert(report.mode == FoldGimbal::Mode::DISABLED && !report.spin_permitted);
+    return 0;
+}
+
+// RATE：yaw 目标最多领先枪管 maximum_yaw_lead_rad；pitch 被形态范围钳住时写回，反推当场就动
+int scenario_rate_limits(Publishers &publishers)
+{
+    Rig rig{publishers};
+    assert(rig.init());
+    rig.run(3);
+    const FoldGimbal::Report &report = rig.gimbal_.report();
+    // 关节不动（follow_ 关）：一直往左推 2 s，目标停在领先 YAW_LEAD 处
+    rig.aim(GimbalMode::RATE, 0.0F, 0.0F, false, 3.0F, 0.0F);
+    rig.run(2000);
+    assert(near(math::wrap_pi(report.yaw_target_rad - report.barrel_yaw_rad), YAW_LEAD, 1e-4F));
+    // 关节跟着走：一直往下推，收起时 pitch 最多低头 0.45；目标钳在那里，不越积越多
+    rig.follow_ = true;
+    rig.aim(GimbalMode::RATE, 0.0F, 0.0F, false, 0.0F, 2.0F);
+    rig.run(2000);
+    assert(near(report.joint_target_rad[FoldPosture::PITCH], 0.45F, 1e-4F));
+    assert(near(report.pitch_target_rad, 0.45F, 1e-3F));
+    // 反推：下一拍目标就往回走
+    rig.aim(GimbalMode::RATE, 0.0F, 0.0F, false, 0.0F, -2.0F);
+    rig.run(10);
+    assert(report.pitch_target_rad < 0.45F - 0.015F);
+    return 0;
+}
+
+// 在线调参：无效的一块整块拒绝，有效的生效
+int scenario_tuning(Publishers &publishers)
+{
+    Rig rig{publishers};
+    assert(rig.init());
+    rig.run(2);
+    FoldGimbal::Tunable tunable = parameters().tunable;
+    tunable.pitch.rate.kp = -1.0F;
+    rig.gimbal_.parameters().request(tunable);
+    rig.run(1);
+    const param::GroupView view = rig.gimbal_.parameters().view();
+    FoldGimbal::Tunable pending{};
+    std::memcpy(&pending, view.pending, sizeof(pending));
+    assert(pending.pitch.rate.kp == parameters().tunable.pitch.rate.kp);
+    tunable.pitch.rate.kp = 2.5F;
+    rig.gimbal_.parameters().request(tunable);
+    rig.run(1);
+    std::memcpy(&pending, view.pending, sizeof(pending));
+    assert(pending.pitch.rate.kp == 2.5F);
+    return 0;
+}
+
+// 参数无效、关节没接驱动：init 拒绝
+int scenario_reject(Publishers &)
+{
+    FoldGimbal gimbal{};
+    std::array<device::Joint, JOINTS> joints{};
+    std::array<device::Joint *, JOINTS> pointers{&joints[0], &joints[1], &joints[2], &joints[3]};
+    assert(!gimbal.init(FoldGimbal::Config{pointers, parameters()})); // 没接驱动：最大力矩 0
+    for (device::Joint &joint : joints)
+    {
+        device::JointLink::Binding binding{};
+        binding.modes = device::JointLink::TORQUE_ONLY;
+        binding.motor_maximum_torque_newton_meter = MAXIMUM_TORQUE;
+        assert(device::JointLink::bind(joint, binding));
+    }
+    FoldGimbal::Parameters p = parameters();
+    p.torque_limit_newton_meter[3] = MAXIMUM_TORQUE + 1.0F; // 超过关节能力
+    assert(!gimbal.init(FoldGimbal::Config{pointers, p}));
+    p = parameters();
+    p.maximum_yaw_lead_rad = 0.0F;
+    assert(!gimbal.init(FoldGimbal::Config{pointers, p}));
+    p = parameters();
+    p.posture.deployed_motor_rad = std::numeric_limits<float>::quiet_NaN();
+    assert(!gimbal.init(FoldGimbal::Config{pointers, p}));
+    std::array<device::Joint *, JOINTS> missing = pointers;
+    missing[1] = nullptr;
+    assert(!gimbal.init(FoldGimbal::Config{missing, parameters()}));
+    return 0;
+}
+
+} // namespace
+
+int main(int argc, char **argv)
+{
+    Publishers publishers{topics::imu::attitude.claim_publisher(),
+                          topics::command::gimbal.claim_publisher(),
+                          topics::command::chassis.claim_publisher()};
+    assert(publishers.attitude && publishers.command && publishers.chassis);
+    if (argc != 2)
+    {
+        std::fprintf(stderr, "用法：%s enable|gravity|tilt|spin_permitted|rate_limits|tuning|reject\n", argv[0]);
+        return 2;
+    }
+    const char *scenario = argv[1];
+    if (std::strcmp(scenario, "enable") == 0)
+    {
+        return scenario_enable(publishers);
+    }
+    if (std::strcmp(scenario, "gravity") == 0)
+    {
+        return scenario_gravity(publishers);
+    }
+    if (std::strcmp(scenario, "tilt") == 0)
+    {
+        return scenario_tilt(publishers);
+    }
+    if (std::strcmp(scenario, "spin_permitted") == 0)
+    {
+        return scenario_spin_permitted(publishers);
+    }
+    if (std::strcmp(scenario, "rate_limits") == 0)
+    {
+        return scenario_rate_limits(publishers);
+    }
+    if (std::strcmp(scenario, "tuning") == 0)
+    {
+        return scenario_tuning(publishers);
+    }
+    if (std::strcmp(scenario, "reject") == 0)
+    {
+        return scenario_reject(publishers);
+    }
+    std::fprintf(stderr, "未知场景：%s\n", scenario);
+    return 2;
+}

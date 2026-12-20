@@ -2,23 +2,31 @@
 // 本程序跑上车要用的 C++ 逻辑，经标准输出回一行关节力矩与舵轮目标。
 //
 // 跑的代码：
-// - 云台：gimbal::FoldPosture（折叠两态、小陀螺联锁、大小 yaw 分配与跟随窗口）→ 四个关节各一个 gimbal::AxisLoop
-//   （关节空间：外挂陀螺仪未定，先用关节角闭环）+ kinematics::SerialChain 的重力前馈，折叠电机的前馈经
-//   kinematics::FourBar 的传动比折算；
-// - 底盘：chassis::CommandShaper（跟随、小陀螺、斜坡，按 θ 转到车体系）→ kinematics::Swerve 逆解。
+// - 云台：固件里的能力 gimbal::FoldGimbal（折叠两态、小陀螺联锁、跟随窗口、世界系瞄准、关节空间闭环与重力前馈）。
+//   四个关节经 device::JointLink 接到仿真的电机上；imu.attitude 由 MuJoCo 大 yaw 刚体的姿态与角速度给出
+//  （板载 IMU 与大 yaw 固连），command.gimbal、command.chassis 由本程序按仲裁的规则发布；
+// - 仲裁：只模拟小陀螺联锁（请求 SPIN 而 gimbal.state.spin_permitted 为假时按 FOLLOW）；
+// - 底盘：chassis::CommandShaper（跟随、小陀螺、斜坡，按大 yaw 关节角 θ 转到车体系）→ kinematics::Swerve 逆解。
 //   舵向与轮速的底层闭环在 Python 里用简单 PD 代替。
 //
 // 协议（空格分隔的文本，一问一答）：
 //   init x1 y1 x2 y2 x3 y3 x4 y4       → ok            舵轴坐标（车体系，m），顺序与 Python 的模块顺序一致
 //   step <STEP_FIELDS 个数>              → <OUTPUT_FIELDS 个数>
-//   reset                               → ok            仿真复位：下一拍按当时的测量重新判定折叠形态，控制律与斜坡清零
+//   reset                               → ok            仿真复位：相当于实车重新使能（关节撤销一拍再放开），斜坡清零
 //   quit                                → 退出
-// 字段顺序见下面的 StepInput、写出处。参数是仿真的初值：机构范围待设计者核对，增益在仿真里整定。
+// 字段顺序见下面的 StepInput、写出处。参数是仿真的初值：机构范围待设计者核对，增益在仿真里整定；
+// 测试不能依赖 config，参数与 config/profiles/infantry_gimbal_dm_mc02/params.hpp 手工保持一致（力矩上限除外：
+// 仿真按 4310 的 7 N·m，台架先用 3 N·m）。
 #include "chassis/command_shaper.hpp"
-#include "gimbal/axis_loop.hpp"
-#include "gimbal/fold_posture.hpp"
+#include "driver/motor/joint.hpp"
+#include "gimbal/fold_gimbal.hpp"
 #include "lib/kinematics/swerve.hpp"
+#include "mock_os.hpp"
+#include "topics/command.hpp"
+#include "topics/gimbal.hpp"
+#include "topics/imu.hpp"
 #include "unit/kinematics/infantry_gimbal_model.hpp"
+#include "utils/math/basic_math.hpp"
 
 #include <algorithm>
 #include <array>
@@ -31,10 +39,12 @@
 namespace
 {
 
+using gimbal::FoldGimbal;
 using gimbal::FoldPosture;
 using topics::command::ChassisMode;
 
 constexpr float DT{0.001F};
+constexpr hal::os::Microseconds DT_US{1000U};
 constexpr std::size_t JOINTS{FoldPosture::JOINT_COUNT};
 constexpr std::size_t MODULES{4U};
 constexpr float J4310_PEAK_NEWTON_METER{7.0F};
@@ -65,26 +75,29 @@ FoldPosture::Parameters posture_parameters()
 }
 
 // ---- 关节控制律（关节空间）：角度环 rad → rad/s，角速度环 rad/s → N·m ----
-struct JointSpec
-{
-    gimbal::AxisLoop::Parameters loop;
-    float torque_limit; // 关节侧，N·m
-};
+constexpr std::array<float, JOINTS> TORQUE_LIMIT{
+    J4310_PEAK_NEWTON_METER, J4310_PEAK_NEWTON_METER, J4310_PEAK_NEWTON_METER, J4310_PEAK_NEWTON_METER *PITCH_RATIO};
 
-const std::array<JointSpec, JOINTS> &joint_specs()
+FoldGimbal::Parameters gimbal_parameters()
 {
-    static const std::array<JointSpec, JOINTS> specs{{
-        // 大 yaw：带着整个上装
-        {{{25.0F, 0.0F, 0.0F, 12.0F}, {3.0F, 30.0F, 1.5F, J4310_PEAK_NEWTON_METER}}, J4310_PEAK_NEWTON_METER},
-        // 小 yaw
-        {{{40.0F, 0.0F, 0.0F, 15.0F}, {0.8F, 10.0F, 0.5F, J4310_PEAK_NEWTON_METER}}, J4310_PEAK_NEWTON_METER},
-        // 折叠电机：负载只有曲柄，转子惯量占大头
-        {{{40.0F, 0.0F, 0.0F, 8.0F}, {0.25F, 3.0F, 0.3F, J4310_PEAK_NEWTON_METER}}, J4310_PEAK_NEWTON_METER},
-        // pitch（关节侧，电机经 22T:48T）
-        {{{40.0F, 0.0F, 0.0F, 10.0F}, {1.2F, 15.0F, 0.8F, J4310_PEAK_NEWTON_METER * PITCH_RATIO}},
-         J4310_PEAK_NEWTON_METER * PITCH_RATIO},
-    }};
-    return specs;
+    FoldGimbal::Parameters p{};
+    // 大 yaw：带着整个上装
+    p.tunable.big_yaw = {{25.0F, 0.0F, 0.0F, 12.0F}, {3.0F, 30.0F, 1.5F, TORQUE_LIMIT[0]}};
+    // 小 yaw
+    p.tunable.small_yaw = {{40.0F, 0.0F, 0.0F, 15.0F}, {0.8F, 10.0F, 0.5F, TORQUE_LIMIT[1]}};
+    // 折叠电机：负载只有曲柄，转子惯量占大头
+    p.tunable.fold = {{40.0F, 0.0F, 0.0F, 8.0F}, {0.25F, 3.0F, 0.3F, TORQUE_LIMIT[2]}};
+    // pitch（关节侧，电机经 22T:48T）
+    p.tunable.pitch = {{40.0F, 0.0F, 0.0F, 10.0F}, {1.2F, 15.0F, 0.8F, TORQUE_LIMIT[3]}};
+    p.posture = posture_parameters();
+    p.chain = infantry_gimbal::chain();
+    p.torque_limit_newton_meter = TORQUE_LIMIT;
+    p.maximum_target_rate = 6.0F;
+    p.maximum_yaw_lead_rad = 1.57F;
+    p.attitude_timeout_us = 10000U;
+    p.enable_timeout_us = 200000U;
+    p.command_timeout_us = 20000U;
+    return p;
 }
 
 // ---- 底盘：取自 config/profiles/infantry_chassis_dm_mc02/params.hpp（落地低速的值） ----
@@ -97,15 +110,14 @@ struct StepInput
     float deploy;       // 1 展开，0 收起
     float chassis_mode; // topics::command::ChassisMode 的数值
     float aim_yaw;      // 世界系，rad
-    float aim_pitch;    // 相对底盘平面，低头为正
+    float aim_pitch;    // 世界系，低头为正
     float aim_yaw_rate;
     float aim_pitch_rate;
     float vx; // 云台系，m/s
     float vy;
-    float wz; // rad/s，SPIN、FREE 用
-    float chassis_yaw;
-    float chassis_yaw_rate;
-    std::array<float, 3> gravity; // 底盘系，m/s²
+    float wz;                      // rad/s，SPIN、FREE 用
+    std::array<float, 4> attitude; // 大 yaw 刚体：大 yaw 系 → 世界系的四元数 w x y z
+    std::array<float, 3> gyro;     // 大 yaw 刚体的角速度，大 yaw 系，rad/s
     std::array<float, JOINTS> angle;
     std::array<float, JOINTS> rate;
     std::array<float, MODULES> steer;
@@ -118,16 +130,32 @@ class Sil
   public:
     bool init(const std::array<kinematics::ModulePosition, MODULES> &modules)
     {
-        if (!posture_.init(posture_parameters()) || !chain_.init(infantry_gimbal::chain()))
+        mock::reset();
+        mock::set_now_us(DT_US);
+        attitude_ = topics::imu::attitude.claim_publisher();
+        command_ = topics::command::gimbal.claim_publisher();
+        chassis_command_ = topics::command::chassis.claim_publisher();
+        if (!attitude_ || !command_ || !chassis_command_)
         {
             return false;
         }
+        std::array<device::Joint *, JOINTS> pointers{};
         for (std::size_t joint = 0U; joint < JOINTS; ++joint)
         {
-            if (!loops_[joint].init(joint_specs()[joint].loop))
+            device::JointLink::Binding binding{};
+            binding.modes = device::JointLink::TORQUE_ONLY;
+            binding.motor_maximum_torque_newton_meter = TORQUE_LIMIT[joint];
+            binding.position_absolute = true;
+            if (!device::JointLink::bind(joints_[joint], binding))
             {
                 return false;
             }
+            device::JointLink::set_available(joints_[joint], true);
+            pointers[joint] = &joints_[joint];
+        }
+        if (!gimbal_.init(FoldGimbal::Config{pointers, gimbal_parameters()}))
+        {
+            return false;
         }
         kinematics::Swerve::Config config{};
         config.modules = modules;
@@ -143,80 +171,82 @@ class Sil
     /** 仿真复位（MuJoCo 窗口的 Reset）：相当于实车重新使能。 */
     void request_reset()
     {
-        first_ = true;
+        reset_ = true;
     }
 
     void step(const StepInput &in)
     {
-        FoldPosture::Request request{};
-        request.deploy = in.deploy > 0.5F;
-        request.chassis = static_cast<ChassisMode>(static_cast<int>(in.chassis_mode));
-        request.yaw_rad = in.aim_yaw;
-        request.pitch_rad = in.aim_pitch;
-        request.yaw_rate = in.aim_yaw_rate;
-        request.pitch_rate = in.aim_pitch_rate;
-        FoldPosture::Measurement measurement{};
-        measurement.chassis_yaw_rad = in.chassis_yaw;
-        measurement.chassis_yaw_rate = in.chassis_yaw_rate;
-        measurement.angle_rad = in.angle;
-        measurement.rate = in.rate;
-
-        torque_.fill(0.0F);
-        if (first_)
+        const hal::os::Microseconds now = hal::os::now_us();
+        // 复位：关节撤销一拍（像安全门锁一下），云台回 DISABLED，下一拍按当时的测量重新使能
+        const bool available = !reset_;
+        if (reset_)
         {
-            posture_.reset(measurement);
             shaper_.reset();
+            reset_ = false;
         }
-        if (!posture_.step(request, measurement, DT, posture_out_))
-        {
-            valid_ = false;
-            return;
-        }
-        valid_ = true;
-        if (first_)
-        {
-            for (auto &loop : loops_)
-            {
-                loop.reset();
-            }
-            first_ = false;
-        }
-
-        // 重力前馈：链的关节是 大 yaw、小 yaw、折叠、pitch；折叠电机按传动比折算
-        std::array<float, JOINTS> feedforward{};
-        std::array<float, JOINTS> holding{};
-        const std::array<float, JOINTS> chain_q{in.angle[FoldPosture::BIG_YAW],
-                                                in.angle[FoldPosture::SMALL_YAW],
-                                                posture_out_.fold_rad,
-                                                in.angle[FoldPosture::PITCH]};
-        if (chain_.update(chain_q) &&
-            chain_.holding_torque(math::Vector3{in.gravity[0], in.gravity[1], in.gravity[2]}, holding))
-        {
-            feedforward = holding;
-            feedforward[FoldPosture::FOLD_MOTOR] = holding[2] * posture_out_.fold_ratio;
-        }
-
         for (std::size_t joint = 0U; joint < JOINTS; ++joint)
         {
-            const FoldPosture::Target &target = posture_out_.joints[joint];
-            const gimbal::AxisLoop::Output out =
-                loops_[joint].update(gimbal::AxisLoop::Measurement{in.angle[joint], in.rate[joint], in.rate[joint]},
-                                     gimbal::AxisLoop::Reference{target.angle_rad, target.rate, 0.0F},
-                                     DT);
-            const float limit = joint_specs()[joint].torque_limit;
-            const float total = std::min(std::max(out.torque + feedforward[joint], -limit), limit);
-            loops_[joint].apply(total - feedforward[joint]);
-            torque_[joint] = total;
+            device::Joint &j = joints_[joint];
+            device::JointLink::set_available(j, available);
+            device::JointLink::set_status(j, true, device::JointLink::enable_requested(j), false, 0U);
+            device::JointLink::publish(j, device::MotorFeedback{in.angle[joint], in.rate[joint], 0.0F, 0.0F, now});
         }
 
-        // 底盘：批准的模式 → 整形 → 逆解
+        topics::imu::Attitude attitude{};
+        attitude.quaternion = in.attitude;
+        attitude.gyro_rad_per_sec = in.gyro;
+        attitude.timestamp_us = now;
+        attitude.state = topics::imu::State::READY;
+        attitude.valid = true;
+        attitude_.publish(attitude);
+
+        // 仲裁：小陀螺要云台许可（用上一拍的 gimbal.state，与固件里仲裁排在云台之前一致）
+        topics::gimbal::State state{};
+        if (state_.update(state))
+        {
+            spin_permitted_ = state.spin_permitted;
+        }
+        ChassisMode mode = static_cast<ChassisMode>(static_cast<int>(in.chassis_mode));
+        if (mode == ChassisMode::SPIN && !spin_permitted_)
+        {
+            mode = ChassisMode::FOLLOW;
+        }
+        mode_ = mode;
+        topics::command::Gimbal command{};
+        command.mode = topics::command::GimbalMode::ABSOLUTE;
+        command.yaw_rad = in.aim_yaw;
+        command.pitch_rad = in.aim_pitch;
+        command.yaw_rate = in.aim_yaw_rate;
+        command.pitch_rate = in.aim_pitch_rate;
+        command.deploy = in.deploy > 0.5F;
+        command.timestamp_us = now;
+        command_.publish(command);
+        topics::command::Chassis chassis{};
+        chassis.mode = mode;
+        chassis.vx = in.vx;
+        chassis.vy = in.vy;
+        chassis.wz = in.wz;
+        chassis.yaw_joint_rad = math::wrap_pi(in.angle[FoldPosture::BIG_YAW]);
+        chassis.yaw_joint_rate = in.rate[FoldPosture::BIG_YAW];
+        chassis.timestamp_us = now;
+        chassis_command_.publish(chassis);
+
+        gimbal_.step(now);
+        const FoldGimbal::Report &report = gimbal_.report();
+        valid_ = report.mode == FoldGimbal::Mode::RUNNING;
+        for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+        {
+            torque_[joint] = device::JointLink::command(joints_[joint], now).torque_newton_meter;
+        }
+
+        // 底盘：批准的模式 → 整形 → 逆解（θ 是大 yaw 关节角，与固件经板间链路给底盘的一样）
         chassis_ = kinematics::ChassisVelocity{};
         modules_.fill(kinematics::ModuleState{0.0F, 0.0F});
         chassis::DriveInput drive{
-            posture_out_.chassis, in.vx, in.vy, in.wz, posture_out_.yaw_joint_rad, posture_out_.yaw_joint_rate, 0U};
+            mode, in.vx, in.vy, in.wz, in.angle[FoldPosture::BIG_YAW], in.rate[FoldPosture::BIG_YAW], 0U};
         chassis::CommandShaper::Result shaped{};
         std::array<kinematics::ModuleState, MODULES> modules{};
-        if (shaper_.shape(drive, false, DT, shaped) && swerve_.inverse(shaped.command, in.steer, modules))
+        if (valid_ && shaper_.shape(drive, false, DT, shaped) && swerve_.inverse(shaped.command, in.steer, modules))
         {
             shaper_.commit(shaped);
             chassis_ = shaped.command;
@@ -230,18 +260,19 @@ class Sil
                 modules_[i] = kinematics::ModuleState{0.0F, in.steer[i]};
             }
         }
+        mock::advance_us(DT_US);
     }
 
     void write() const
     {
-        const FoldPosture::Output &o = posture_out_;
+        const FoldGimbal::Report &o = gimbal_.report();
         std::printf("%d %d %d %d %d %.7g %.7g %.7g",
                     valid_ ? 1 : 0,
                     static_cast<int>(o.fold),
                     static_cast<int>(o.stage),
-                    static_cast<int>(o.chassis),
+                    static_cast<int>(mode_),
                     o.aiming ? 1 : 0,
-                    static_cast<double>(o.yaw_joint_rad),
+                    static_cast<double>(math::wrap_pi(o.joint_rad[FoldPosture::BIG_YAW])),
                     static_cast<double>(o.follow_bound_rad),
                     static_cast<double>(o.fold_rad));
         for (std::size_t joint = 0U; joint < JOINTS; ++joint)
@@ -250,7 +281,7 @@ class Sil
         }
         for (std::size_t joint = 0U; joint < JOINTS; ++joint)
         {
-            std::printf(" %.7g", static_cast<double>(o.joints[joint].angle_rad));
+            std::printf(" %.7g", static_cast<double>(o.joint_target_rad[joint]));
         }
         std::printf(" %.7g %.7g %.7g",
                     static_cast<double>(chassis_.vx),
@@ -266,17 +297,21 @@ class Sil
     }
 
   private:
-    FoldPosture posture_{};
-    FoldPosture::Output posture_out_{};
-    infantry_gimbal::Chain chain_{};
-    std::array<gimbal::AxisLoop, JOINTS> loops_{};
+    FoldGimbal gimbal_{};
+    std::array<device::Joint, JOINTS> joints_{};
+    topic::Publisher<topics::imu::Attitude> attitude_{};
+    topic::Publisher<topics::command::Gimbal> command_{};
+    topic::Publisher<topics::command::Chassis> chassis_command_{};
+    topic::Subscriber<topics::gimbal::State> state_{topics::gimbal::state};
     std::array<float, JOINTS> torque_{};
     chassis::CommandShaper shaper_{};
     kinematics::Swerve swerve_{};
     kinematics::ChassisVelocity chassis_{};
     std::array<kinematics::ModuleState, MODULES> modules_{};
+    ChassisMode mode_{ChassisMode::DISABLED};
+    bool spin_permitted_{false};
     bool valid_{false};
-    bool first_{true};
+    bool reset_{false};
 };
 
 /** 把一行里 command 之后的数读进 values，返回读到几个。 */

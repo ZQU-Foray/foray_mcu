@@ -96,10 +96,11 @@ enum class Function : std::uint8_t
     AUTO_AIM = 1U, // 自瞄开关
     FIRE = 2U,     // 开火
     SPIN = 3U,     // 底盘小陀螺（优先于 FREE）
-    FREE = 4U      // 底盘不跟随云台
+    FREE = 4U,     // 底盘不跟随云台
+    DEPLOY = 5U    // 折叠云台展开（不成立是收起）
 };
 
-inline constexpr std::size_t FUNCTION_COUNT{5U};
+inline constexpr std::size_t FUNCTION_COUNT{6U};
 
 /** 手动瞄准：哪根摇杆管 yaw、哪根管 pitch，满量程对应的角速度（带符号），以及角速度上限。 */
 struct ManualAim
@@ -161,7 +162,7 @@ struct Report
 /**
  * @brief 仲裁：把操作输入翻译成功能，发布 `safety.stop`、`command.gimbal` 与 `command.chassis`。
  *
- * - 功能（RUN、AUTO_AIM、FIRE、SPIN、FREE）各有最多两条绑定，任一条成立即成立；`TOGGLE` 在控件上升沿翻转，
+ * - 功能（RUN、AUTO_AIM、FIRE、SPIN、FREE、DEPLOY）各有最多两条绑定，任一条成立即成立；`TOGGLE` 在控件上升沿翻转，
  *   来源断开时清零。
  * - 安全：`stop = !(连着 && RUN)`；`arm_sequence` 只在 RUN 的上升沿加 1；上电后的第一条消息与
  *   断开后重连都取基线（不算上升沿，要拨回去再拨上）。每轮都发布，安全门靠超时判断发布者挂了。
@@ -173,7 +174,8 @@ struct Report
  *   ABSOLUTE 的目标按 PC 给的角速度外推到本轮：目标 + 角速度 × 距收到那一帧的时间，最多外推 20 ms。
  *   PC 两帧之间（视觉约 100 Hz）目标因此是连续的，和前馈的速度对得上；帧晚到再补上时目标也不会跳。
  * - 底盘指令：不在运行、PC 直控（只给云台台架用）、没收到过 `gimbal.state` 或关节角不可信 → DISABLED
- *   （不知道云台朝哪，就不知道"前"是哪个方向）；其余按 SPIN → FREE → FOLLOW 的顺序取模式，
+ *   （不知道云台朝哪，就不知道"前"是哪个方向）；其余按 SPIN → FREE → FOLLOW 的顺序取模式（SPIN 还要
+ *   `gimbal.state.spin_permitted`：折叠云台收起时不许小陀螺），
  *   速度来自 `ChassisDrive` 的两根摇杆，SPIN 的 wz 是 `spin_rate`，FOLLOW 与 FREE 的 wz 为 0。
  *   θ、θ̇ 取 `gimbal.state` 的 yaw 关节（θ 回绕到 (−π, π]），DISABLED 时也照填。
  *

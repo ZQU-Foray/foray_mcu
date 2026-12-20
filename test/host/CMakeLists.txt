@@ -357,7 +357,7 @@ host_test(arbiter NO_TEST
 foreach(scenario
         run_baseline pc_direct_arm pc_direct_engage pc_direct_estop failsafe input_timeout auto_aim no_engage
         pc_invalid manual engage_range engage_wrap engage_jump toggle toggle_initial manual_clamp idle extrapolate
-        chassis_drive chassis_modes chassis_clamp chassis_disabled chassis_pc_direct reject)
+        chassis_drive chassis_modes spin_interlock chassis_clamp chassis_disabled chassis_pc_direct reject)
     add_test(NAME arbiter_${scenario} COMMAND test_arbiter ${scenario})
 endforeach()
 # PC 直控（调试）：没有遥控输入时仲裁也能在 100 ms 后放开安全门，关节随即可使能；关节由测试经 JointLink 扮演驱动。
@@ -369,10 +369,17 @@ host_test(arbiter_pc_direct
 host_test(fold_posture
     SOURCES unit/gimbal/fold_posture_test.cpp
     LINK app_gimbal)
+# 折叠云台能力：四个关节用 JointLink 直接接到假电机上，场景按参数分进程运行
+host_test(fold_gimbal NO_TEST
+    SOURCES unit/gimbal/fold_gimbal_test.cpp
+    LINK app_gimbal platform_mock)
+foreach(scenario enable gravity tilt spin_permitted rate_limits tuning reject)
+    add_test(NAME fold_gimbal_${scenario} COMMAND test_fold_gimbal ${scenario})
+endforeach()
 # 步兵整车的软件在环：由 tool/robot_model/demo_infantry.py 启动，经标准输入输出与 MuJoCo 一问一答，不登记成测试。
 host_test(infantry_sil NO_TEST
     SOURCES sil/infantry_sil.cpp
-    LINK app_gimbal app_chassis lib_kinematics)
+    LINK app_gimbal app_chassis lib_kinematics platform_mock)
 host_test(gimbal NO_TEST
     SOURCES unit/gimbal/gimbal_test.cpp
     LINK app_gimbal app_actuator driver_motor_dm platform_mock)

@@ -8,11 +8,12 @@
 #include "actuator/safety_gate.hpp"
 #include "board_link/gimbal_node.hpp"
 #include "command/arbiter.hpp"
-#include "gimbal/gimbal.hpp"
+#include "gimbal/fold_gimbal.hpp"
 #include "imu/imu.hpp"
 #include "pc_link/pc_link.hpp"
 #include "remote/remote.hpp"
 
+#include <array>
 #include <cstdint>
 
 namespace params
@@ -28,8 +29,9 @@ inline constexpr device::Bmi088Heater::Config HEATER = []
     return p;
 }();
 
-// IMU 的安装方向：板子跟着 pitch 转，但水平转了 90°，BMI088 的 x 指向云台左、y 指向后、z 朝上
-// （2026-11-06 实测：低头时不改映射的话 IMU 报的是 roll）。云台系 x（枪管向前）= −y，y（向左）= x，z = z。
+// IMU 的安装方向：板子与大 yaw 固连，姿态当作大 yaw 系（x 在大 yaw 为 0 时指向车头、y 向左、z 向上）。
+// 下面的映射是旧两轴台架上测的（板子水平转了 90°，BMI088 的 x 指向左、y 指向后：x = −y，y = x，z = z），
+// 上车按板子在大 yaw 上的实际方向重测（低头时姿态报的应是 pitch，左转时 yaw 增大）。
 // 零偏分两段：上电先用 power_on_calibration 的 0.5 s 静止窗口（不等温度，约 1 s 内进 READY，云台随即能出力），
 // 精确标定仍在 50 ℃ 恒温稳定后做（旧板实测参数），后台完成，不重取 yaw 零点。
 // 精确标定、快速零偏、零偏记录用默认参数；按温度重算零偏关着（bias_update_temperature_celsius 默认 0）。
@@ -71,79 +73,90 @@ inline constexpr actuator::PowerOutputs::Parameters POWER_OUTPUTS = []
     return p;
 }();
 
-// 云台电机：CAN1 上两台 DM-J4310（MIT 模式，2026-12-01 起 PMAX 3.14159、VMAX 30、TMAX 10；出厂 PMAX 12.5）。
-// 机构：pitch 输出轴直连云台；yaw 经同步带传动，约 1:1（实测关节角与 IMU 的比约 1.02，按 1 处理）。
-// 方向让关节与 IMU 同号（yaw 左转为正、pitch 低头为正），零点在云台水平朝前。
-// 2026-11-06 实测：两台的方向都是 +1；零点已在电机里设成云台水平朝前（断电不丢），所以 zero_offset_rad 为 0。
-// yaw 的同步带松了会跳齿：力矩打满来回猛抖时跳过约 66°，零点和软限位跟着偏。跳过以后要拉紧、在正前方
-// 重新设零点；平时看 IMU yaw 与关节角之差（底座朝向）是否不变。
-inline constexpr std::uint16_t YAW_ESC_ID{1U};
-inline constexpr std::uint16_t YAW_MASTER_ID{0x11U};
-inline constexpr device::JointMechanics YAW_MECHANICS = []
+// 云台电机：CAN1 上四台 DM-J4310，刷达妙一拖四固件（C620 协议：控制帧 0x200，反馈 0x200 + ID）。
+// ID：大 yaw 1、小 yaw 2、折叠电机 3、pitch 4（一个控制帧带四台）。
+// 关节角的约定（与整车模型一致）：CAD 收起位姿 = 0；yaw 左转为正，折叠抬起为正，pitch 低头为正。
+// 方向与零点是占位，上车标定：在收起位姿读四个关节角填 zero_offset_rad，转一下看符号填 direction。
+// 一拖四的量程、角度口径（输出轴还是转子）、停发是否停没有文档，实测清单（docs/ai/decisions/2026-12-19-达妙一拖四）
+// 做完之前不放开安全门。
+inline constexpr std::array<std::uint8_t, 4> GIMBAL_ESC_ID{1U, 2U, 3U, 4U};
+inline constexpr std::array<device::JointMechanics, 4> GIMBAL_MECHANICS = []
 {
-    device::JointMechanics p{};
-    p.direction = 1;
-    p.gear_ratio = 1.0F;
-    p.zero_offset_rad = 0.0F;
-    p.command_timeout_us = 3000U;
-    return p;
-}();
-inline constexpr std::uint16_t PITCH_ESC_ID{2U};
-inline constexpr std::uint16_t PITCH_MASTER_ID{0x12U};
-inline constexpr device::JointMechanics PITCH_MECHANICS = []
-{
-    device::JointMechanics p{};
-    p.direction = 1;
-    p.gear_ratio = 1.0F;
-    p.zero_offset_rad = 0.0F;
-    p.command_timeout_us = 3000U;
+    std::array<device::JointMechanics, 4> p{};
+    for (device::JointMechanics &joint : p)
+    {
+        joint.direction = 1;
+        joint.gear_ratio = 1.0F;
+        joint.zero_offset_rad = 0.0F;
+        joint.command_timeout_us = 3000U;
+    }
+    p[3].gear_ratio = 48.0F / 22.0F; // pitch：电机 22T 带 48T
     return p;
 }();
 
-// 云台（角速度环 → 角度环，力矩模式）。2026-11-06 上板调出的 PID（点亮用，之后换 LQR + ESO）：
-// - 角速度环 kp：只开 P、逐档翻倍。pitch 在 1.6 振荡（约 49 Hz），yaw 在 3.2 振荡（约 24 Hz）；
-//   陀螺静止噪声约 0.06 rad/s，kp 再大主要是放大噪声，所以离振荡点留 2.5 倍以上：pitch 0.5、yaw 0.6；
-// - 角速度环积分取 kp 的 5 倍，积分上限 0.3 N·m：上限给 1 N·m 时按住再松手会攒满积分、超调约 90%；
-//   托住云台只要零点几 N·m（重力矩约 0.05，齿轮箱静摩擦约 0.2）；
-// - pitch 角度环 kp 20：压下 3–5° 松手约 0.15 s 回位、超调约 10%；
-// - yaw 角度环 kp 8、角速度上限 3 rad/s：yaw 惯量是 pitch 的 3–5 倍，总限幅 1 N·m 下 kp 20 会打满力矩、
-//   来回猛抖（约 5 Hz）；kp 8 时拨开 2–4° 约 0.5 s 回位、无超调；
-// - 总限幅 1 N·m（4310 峰值 12.5 N·m，夹到手指会很疼），放宽前先重新验 yaw；
-// - 重力前馈：点亮时读不出 τ_g（重力矩比摩擦小，稳态补偿力矩随摩擦在 −0.1 ~ +0.05 N·m 之间漂）；
-//   2026-11-06 辨识的 G 项（四段扫描合并）是 −0.046 N·m，按它填；
-// - 积分碰上库仑摩擦会慢慢"爬行"：静止时每十来秒跳一次、幅度约 0.2°。
-inline constexpr gimbal::Gimbal::Parameters GIMBAL = []
+// 折叠云台（关节空间：角度环 rad → rad/s，角速度环 rad/s → N·m；外挂陀螺仪未定，先按编码器闭环）。
+// 形态范围与增益取软件在环的值（tool/robot_model/demo_infantry.py，Decision-20261220-01），
+// 机构范围待设计者核对，增益上车重新整定。
+// 力矩上限先按台架取 3 N·m（电机侧；仿真里用 7），看过实测的量程与行为再放宽。
+// 模型几何（链与折叠四连杆）不在这里：由 tool/robot_model/export_gimbal.py 生成到同目录的 gimbal_model.hpp，
+// 组合根把它填进 chain 与 posture.four_bar。
+inline constexpr gimbal::FoldGimbal::Parameters GIMBAL = []
 {
-    gimbal::Gimbal::Parameters p{};
+    gimbal::FoldGimbal::Parameters p{};
+    constexpr float MOTOR_TORQUE_LIMIT{3.0F};
+    constexpr float PITCH_RATIO{48.0F / 22.0F};
 
-    // yaw：小 yaw 没有滑环，按有限位处理，偏移 = IMU 的 yaw − 小 yaw 关节角。
-    // 2026-11-06 实测两端在 +1.574（左）与 −1.573（右），每边往里收 0.07 rad
-    p.tunable.yaw.angle.kp = 8.0F;
-    p.tunable.yaw.angle.output_limit = 3.0F; // 角速度上限 rad/s
-    p.tunable.yaw.rate.kp = 0.6F;
-    p.tunable.yaw.rate.ki = 3.0F;
-    p.tunable.yaw.rate.integral_limit = 0.3F;
-    p.tunable.yaw.rate.output_limit = 1.0F;
-    p.yaw.limited = true;
-    p.yaw.minimum_rad = -1.50F;
-    p.yaw.maximum_rad = 1.50F;
-    p.yaw.maximum_target_rate = 6.0F; // 目标转动速度上限 rad/s（自瞄吸过去的速度、手动角速度的钳位）
+    // 大 yaw：带着整个上装
+    p.tunable.big_yaw.angle.kp = 25.0F;
+    p.tunable.big_yaw.angle.output_limit = 12.0F;
+    p.tunable.big_yaw.rate.kp = 3.0F;
+    p.tunable.big_yaw.rate.ki = 30.0F;
+    p.tunable.big_yaw.rate.integral_limit = 1.5F;
+    p.tunable.big_yaw.rate.output_limit = MOTOR_TORQUE_LIMIT;
+    // 小 yaw
+    p.tunable.small_yaw.angle.kp = 40.0F;
+    p.tunable.small_yaw.angle.output_limit = 15.0F;
+    p.tunable.small_yaw.rate.kp = 0.8F;
+    p.tunable.small_yaw.rate.ki = 10.0F;
+    p.tunable.small_yaw.rate.integral_limit = 0.5F;
+    p.tunable.small_yaw.rate.output_limit = MOTOR_TORQUE_LIMIT;
+    // 折叠电机：负载只有曲柄，转子惯量占大头
+    p.tunable.fold.angle.kp = 40.0F;
+    p.tunable.fold.angle.output_limit = 8.0F;
+    p.tunable.fold.rate.kp = 0.25F;
+    p.tunable.fold.rate.ki = 3.0F;
+    p.tunable.fold.rate.integral_limit = 0.3F;
+    p.tunable.fold.rate.output_limit = MOTOR_TORQUE_LIMIT;
+    // pitch（关节侧）
+    p.tunable.pitch.angle.kp = 40.0F;
+    p.tunable.pitch.angle.output_limit = 10.0F;
+    p.tunable.pitch.rate.kp = 1.2F;
+    p.tunable.pitch.rate.ki = 15.0F;
+    p.tunable.pitch.rate.integral_limit = 0.8F;
+    p.tunable.pitch.rate.output_limit = MOTOR_TORQUE_LIMIT * PITCH_RATIO;
 
-    // pitch：机械限位按关节角给（水平为 0、低头为正）。
-    // 2026-11-06 实测挡块在 −0.581（抬头）与 +0.378（低头），每边往里收 0.06 rad
-    p.tunable.pitch.angle.kp = 20.0F;
-    p.tunable.pitch.angle.output_limit = 6.0F;
-    p.tunable.pitch.rate.kp = 0.5F;
-    p.tunable.pitch.rate.ki = 2.5F;
-    p.tunable.pitch.rate.integral_limit = 0.3F;
-    p.tunable.pitch.rate.output_limit = 1.0F;
-    p.pitch.limited = true;
-    p.pitch.minimum_rad = -0.52F;
-    p.pitch.maximum_rad = 0.32F;
-    p.pitch.maximum_target_rate = 6.0F;
+    // 姿态管理：初值取自整车模型（tool/robot_model/infantry/report.md §3、§4）
+    p.posture.stowed_motor_rad = 0.0F;         // CAD 位姿就是收起
+    p.posture.deployed_motor_rad = 2.68F;      // 153.5°：输出死点 154.3° 之前，传动比约 0.02
+    p.posture.fold_rate_rad_per_second = 3.0F; // 折叠电机侧
+    p.posture.fold_acceleration_rad_per_second2 = 12.0F;
+    p.posture.settle_tolerance_rad = 0.03F;
+    p.posture.settle_time_s = 0.15F;
+    p.posture.follow_window_rad = 0.6F; // 底盘与大 yaw 的夹角上限，约 34°，待定
+    p.posture.big_yaw_rate_rad_per_second = 6.0F;
+    p.posture.big_yaw_acceleration_rad_per_second2 = 12.0F;
+    p.posture.big_yaw_resync_rad = 1.57F; // 目标与实测差 90° 视为失步，从实测重来
+    p.posture.spin_stop_rate = 0.6F;
+    p.posture.small_yaw_stowed = {-0.6F, 0.6F}; // 小 yaw 行程（线缆），待核对
+    p.posture.small_yaw_deployed = {-0.6F, 0.6F};
+    p.posture.pitch_stowed = {-0.6F, 0.45F};      // 枪管抬头 34°、低头 26°，待核对
+    p.posture.pitch_deployed = {-1.75F, 0.05F};   // 折叠 61° 时枪管俯仰约 −40°…+20°，待核对
+    p.posture.transition_barrel_pitch_rad = 0.0F; // 过渡时枪管保持水平（pitch 随折叠反着转）
 
-    p.tunable.pitch_gravity_newton_meter = -0.046F; // 低头方向为正，枪管一侧偏重时是负数；辨识值
-    p.torque_limit_newton_meter = 1.0F;
+    p.torque_limit_newton_meter = {
+        MOTOR_TORQUE_LIMIT, MOTOR_TORQUE_LIMIT, MOTOR_TORQUE_LIMIT, MOTOR_TORQUE_LIMIT * PITCH_RATIO};
+    p.maximum_target_rate = 6.0F; // 目标转动速度上限 rad/s（自瞄吸过去的速度、手动角速度的钳位）
+    p.maximum_yaw_lead_rad = 1.57F; // RATE：yaw 目标最多领先枪管 90°
     p.attitude_timeout_us = 10000U; // 10 ms 没有新姿态就停
     p.enable_timeout_us = 200000U;  // 200 ms 没确认就回 DISABLED
     p.command_timeout_us = 20000U; // 20 ms 收不到 command.gimbal 就按 HOLD（仲裁同一个任务里每轮都发）
@@ -193,8 +206,10 @@ inline constexpr command::Parameters COMMAND = []
     // FIRE（开火）：拨杆 2（弹性开关）按住
     p.functions[slot(Function::FIRE)] = {command::on_switch(Source::REMOTE, 2U, SwitchPosition::DOWN),
                                          command::unbound()};
-    // SPIN（小陀螺）：操作者布局未定（负责人定），暂不绑定
+    // SPIN（小陀螺）：操作者布局未定（负责人定），暂不绑定；绑了也要云台展开锁止才批准
     p.functions[slot(Function::SPIN)] = {command::unbound(), command::unbound()};
+    // DEPLOY（折叠云台展开）：操作者布局未定（负责人定），暂不绑定，上电保持收起
+    p.functions[slot(Function::DEPLOY)] = {command::unbound(), command::unbound()};
 
     // 手动瞄准：右摇杆 x 管 yaw、右摇杆 y 管 pitch。摇杆向右、向上为正，而 yaw 左转、pitch 低头为正，
     // 所以两个满量程都是负的（往右推 → yaw 往右转，往上推 → 抬头）；上限 6 rad/s

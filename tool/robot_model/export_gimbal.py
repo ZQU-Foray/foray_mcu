@@ -9,7 +9,10 @@
 
 先跑 build_infantry.py，再在装了 MuJoCo 的机器上跑本脚本：
     python tool/robot_model/export_gimbal.py
-写 test/host/unit/kinematics/infantry_gimbal_model.hpp，之后跑一次 `python tool/ci/format.py --fix`。
+写两个头文件，之后跑一次 `python tool/ci/format.py --fix`：
+- test/host/unit/kinematics/infantry_gimbal_model.hpp：链、四连杆与对照数据，宿主测试用；
+- config/profiles/infantry_gimbal_dm_mc02/gimbal_model.hpp：链与四连杆，固件的参数用（测试不能依赖 config，
+  所以两份由同一段代码生成）。
 """
 
 from __future__ import annotations
@@ -30,6 +33,9 @@ from linkage import circle_intersections, four_bar, xz
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "infantry"
 HEADER = HERE.parents[1] / "test/host/unit/kinematics/infantry_gimbal_model.hpp"
+PROFILE_HEADER = (
+    HERE.parents[1] / "config/profiles/infantry_gimbal_dm_mc02/gimbal_model.hpp"
+)
 CHAIN = ("big_yaw", "small_yaw", "fold", "pitch")
 MERGED_INTO_SMALL_YAW = ("fold_crank", "fold_coupler")
 SAMPLES = 16
@@ -197,6 +203,81 @@ def mujoco_vectors() -> list[dict]:
     return vectors
 
 
+def chain_lines(joints) -> list[str]:
+    """`Chain::Config config` 的逐字段赋值（缩进 4 格）。"""
+    lines = []
+    for i, joint in enumerate(joints):
+        lines += [
+            f"    // {joint['body']}",
+            f"    config.joints[{i}].position = {vector(joint['position'])};",
+            f"    config.joints[{i}].rotation = {matrix(joint['rotation'])};",
+            f"    config.joints[{i}].axis = {vector(joint['axis'])};",
+            (
+                f"    config.links[{i}] = kinematics::ChainLink{{{f(joint['mass'])}, "
+                f"{vector(joint['com'])}}};"
+            ),
+        ]
+    return lines
+
+
+def fold_lines(fold) -> list[str]:
+    """`FourBar::Config config` 的逐字段赋值（缩进 4 格）。"""
+    r2, r3, r4 = fold["lengths"]
+    return [
+        f"    config.input_pivot = {vector(fold['o2'])};",
+        f"    config.output_pivot = {vector(fold['o4'])};",
+        f"    config.input_length_m = {f(r2)};",
+        f"    config.coupler_length_m = {f(r3)};",
+        f"    config.output_length_m = {f(r4)};",
+        f"    config.input_zero_rad = {f(fold['input_zero'])};",
+        f"    config.output_zero_rad = {f(fold['output_zero'])};",
+        "    config.input_sign = -1.0F;",
+        "    config.output_sign = -1.0F;",
+        f"    config.output_branch = {f(fold['output_branch'])};",
+        f"    config.input_branch = {f(fold['input_branch'])};",
+    ]
+
+
+def write_profile_header(joints, fold) -> None:
+    lines = [
+        "#ifndef GIMBAL_MODEL_HPP",
+        "#define GIMBAL_MODEL_HPP",
+        "",
+        "// 由 tool/robot_model/export_gimbal.py 从整车模型生成，不要手改。",
+        "// infantry_gimbal_dm_mc02 的云台几何：链（大 yaw、小 yaw、折叠、pitch，基座是底盘系，x 向前、z 向上）",
+        "// 与折叠四连杆（输入是折叠电机的关节角，输出是折叠角）。质量是估计值",
+        "// （tool/robot_model/infantry/mass_table.csv），称重后重新生成。",
+        "",
+        '#include "gimbal/fold_gimbal.hpp"',
+        "",
+        "namespace params",
+        "{",
+        "",
+        "inline constexpr gimbal::FoldGimbal::Chain::Config GIMBAL_CHAIN = []",
+        "{",
+        "    gimbal::FoldGimbal::Chain::Config config{};",
+    ]
+    lines += chain_lines(joints)
+    lines += [
+        "    return config;",
+        "}();",
+        "",
+        "inline constexpr kinematics::FourBar::Config GIMBAL_FOLD = []",
+        "{",
+        "    kinematics::FourBar::Config config{};",
+    ]
+    lines += fold_lines(fold)
+    lines += [
+        "    return config;",
+        "}();",
+        "",
+        "} // namespace params",
+        "",
+        "#endif",
+    ]
+    PROFILE_HEADER.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
 def write_header(model: dict, joints, fold, fold_vectors, vectors) -> None:
     gyro_local = model["sites"]["external_gyro"]["pos"]
     lines = [
@@ -223,18 +304,7 @@ def write_header(model: dict, joints, fold, fold_vectors, vectors) -> None:
         "{",
         "    Chain::Config config{};",
     ]
-    for i, joint in enumerate(joints):
-        lines += [
-            f"    // {joint['body']}",
-            f"    config.joints[{i}].position = {vector(joint['position'])};",
-            f"    config.joints[{i}].rotation = {matrix(joint['rotation'])};",
-            f"    config.joints[{i}].axis = {vector(joint['axis'])};",
-            (
-                f"    config.links[{i}] = kinematics::ChainLink{{{f(joint['mass'])}, "
-                f"{vector(joint['com'])}}};"
-            ),
-        ]
-    r2, r3, r4 = fold["lengths"]
+    lines += chain_lines(joints)
     lines += [
         "    return config;",
         "}",
@@ -246,17 +316,9 @@ def write_header(model: dict, joints, fold, fold_vectors, vectors) -> None:
         "inline kinematics::FourBar::Config fold()",
         "{",
         "    kinematics::FourBar::Config config{};",
-        f"    config.input_pivot = {vector(fold['o2'])};",
-        f"    config.output_pivot = {vector(fold['o4'])};",
-        f"    config.input_length_m = {f(r2)};",
-        f"    config.coupler_length_m = {f(r3)};",
-        f"    config.output_length_m = {f(r4)};",
-        f"    config.input_zero_rad = {f(fold['input_zero'])};",
-        f"    config.output_zero_rad = {f(fold['output_zero'])};",
-        "    config.input_sign = -1.0F;",
-        "    config.output_sign = -1.0F;",
-        f"    config.output_branch = {f(fold['output_branch'])};",
-        f"    config.input_branch = {f(fold['input_branch'])};",
+    ]
+    lines += fold_lines(fold)
+    lines += [
         "    return config;",
         "}",
         "",
@@ -305,7 +367,9 @@ def main() -> int:
     fold_vectors = four_bar_vectors(fold)
     vectors = mujoco_vectors()
     write_header(model, joints, fold, fold_vectors, vectors)
+    write_profile_header(joints, fold)
     print(HEADER)
+    print(PROFILE_HEADER)
     print(
         f"四连杆：r2 {fold['lengths'][0] * 1000:.2f} mm、r3 {fold['lengths'][1] * 1000:.2f} mm、"
         f"r4 {fold['lengths'][2] * 1000:.2f} mm，分支 out {fold['output_branch']:+g} / "

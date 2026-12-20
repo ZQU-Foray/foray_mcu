@@ -5,8 +5,9 @@ Python 这边只做两件事：
 - 当"操作手"：按剧本给请求（展开/收起、底盘模式、世界系瞄准方向、云台系平移速度）；
 - 当"底层"：把 MuJoCo 的测量交给 C++，把 C++ 回的关节力矩写进执行器；舵向、轮速的底层闭环用简单 PD 代替。
 
-折叠两态、小陀螺联锁、大小 yaw 分配与跟随窗口、关节控制律与重力前馈、底盘跟随与舵轮逆解都在 C++ 里
-（`test/host/sil/infantry_sil.cpp`，Decision-20261220-01），每 1 ms 一问一答。
+云台跑的是固件里的能力 `gimbal::FoldGimbal`（折叠两态、小陀螺联锁、跟随窗口、世界系瞄准、关节控制律与
+重力前馈），底盘跟随与舵轮逆解也在 C++ 里（`test/host/sil/infantry_sil.cpp`，Decision-20261220-01、-02），
+每 1 ms 一问一答。C++ 拿到的测量与实车一样：板载 IMU（与大 yaw 固连）的姿态与角速度、四个关节的角与角速度。
 
 剧本一个循环 40 s：
    0–4  s  收起；瞄准左右摆，大 yaw 被钳在跟随窗口里、底盘跟着转；2 s 起请求小陀螺（应被拒绝）
@@ -62,6 +63,9 @@ SPIN_RATE = 2.0  # 底盘 profile 的自转上限就是 2 rad/s
 # 刚度检查：在 pitch 头的质心上向下推 10 N、0.2 s，看枪管被压低多少（剧本里两段都在稳态瞄准）
 PUSH_N = 10.0
 PUSHES = {"收起": 35.0, "展开": 10.5}
+ENABLE_GRACE_TICKS = (
+    20  # 上电或复位后云台使能（DISABLED → ENABLING → RUNNING）允许的拍数，与实车一样
+)
 RESET_AT = 58.0  # 第二个循环的小陀螺中途模拟点一次窗口的 Reset（大 yaw 已累计好几圈）
 
 
@@ -220,6 +224,7 @@ class Demo:
         )
         self.sil = Sil(sil_path, positions)
         self.chassis = self.model.body("chassis").id
+        self.big_yaw = self.model.body("big_yaw").id  # 板载 IMU 与它固连
         self.substeps = max(1, round(CONTROL_DT / self.model.opt.timestep))
         self.yaw_unwrapped = 0.0
         self.last_yaw = 0.0
@@ -254,17 +259,20 @@ class Demo:
         self.last_yaw = yaw
         return self.yaw_unwrapped
 
-    def chassis_yaw_rate(self) -> float:
+    def imu(self) -> tuple[np.ndarray, np.ndarray]:
+        """板载 IMU（与大 yaw 固连）：大 yaw 系 → 世界系的四元数 wxyz，大 yaw 系的角速度。"""
+        # mjOBJ_XBODY 是刚体系（与 xquat 同一个系）；mjOBJ_BODY 是惯性主轴系，轴向不同
         velocity = np.zeros(6)
         mujoco.mj_objectVelocity(
-            self.model, self.data, mujoco.mjtObj.mjOBJ_BODY, self.chassis, velocity, 0
+            self.model, self.data, mujoco.mjtObj.mjOBJ_XBODY, self.big_yaw, velocity, 1
         )
-        return float(velocity[2])  # 世界系角速度的 z
+        return self.data.xquat[self.big_yaw].copy(), velocity[:3].copy()
 
     # ------------------------------------------------------------------ 一拍
     def control(self) -> Reply:
         r = self.request = script(self.t)
-        gravity = self.rotation().T @ np.array([0.0, 0.0, -9.81])
+        self.chassis_yaw()  # 只为 pointing() 记连续的底盘 yaw；C++ 自己由 IMU 与大 yaw 关节角算
+        attitude, gyro = self.imu()
         values = [
             1.0 if r.deploy else 0.0,
             float(r.mode),
@@ -275,9 +283,8 @@ class Demo:
             r.vx,
             r.vy,
             r.wz,
-            self.chassis_yaw(),
-            self.chassis_yaw_rate(),
-            *gravity,
+            *attitude,
+            *gyro,
             *(self.q(j) for j in GIMBAL),
             *(self.v(j) for j in GIMBAL),
             *(self.q(f"steer_{i}") for i in MODULES),
@@ -315,9 +322,13 @@ class Demo:
         return reply
 
     def pointing(self) -> tuple[float, float]:
-        """枪管的世界系 yaw 与相对底盘平面的俯仰（低头为正），由关节角算。"""
+        """枪管的世界系 yaw（连续，由关节角算）与世界系俯仰（低头为正）。
+
+        关节角全为 0 时 pitch 刚体系与底盘系同向、枪管沿 x，所以枪管方向是 pitch 刚体系的 x 轴。
+        """
         yaw = self.yaw_unwrapped + self.q("big_yaw") + self.q("small_yaw")
-        return yaw, self.q("fold") + self.q("pitch")
+        barrel = self.data.xmat[self.pitch_head].reshape(3, 3)[:, 0]
+        return yaw, -math.asin(float(np.clip(barrel[2], -1.0, 1.0)))
 
 
 # ---------------------------------------------------------------------- 检查
@@ -339,6 +350,8 @@ def check(sil_path: Path) -> int:
     transition_tilt = 0.0  # 折叠过渡中枪管俯仰偏离水平最多多少
     reset_done = False
     after_reset = 0.0  # 复位后 3 s 内大 yaw 的最大角速度
+    not_running = 0  # 连续几拍云台没在出力
+    enable_ticks = 0  # 最长的一段使能等待，拍
     started = time.perf_counter()
     try:
         while demo.t < 2 * CYCLE_S:
@@ -362,8 +375,15 @@ def check(sil_path: Path) -> int:
                 _, pitch = demo.pointing()
                 pushed[name] = max(pushed[name], abs(pitch - demo.request.aim_pitch))
             if not reply.valid:
-                failures.append(f"t = {demo.t:.3f} s：C++ 拒绝了这一拍")
-                break
+                not_running += 1
+                enable_ticks = max(enable_ticks, not_running)
+                if not_running > ENABLE_GRACE_TICKS:
+                    failures.append(
+                        f"t = {demo.t:.3f} s：云台超过 {ENABLE_GRACE_TICKS} 拍没在出力"
+                    )
+                    break
+                continue
+            not_running = 0
             name = FOLD_NAMES[reply.fold]
             if name != last_fold:
                 transitions.append((demo.t, name))
@@ -438,6 +458,7 @@ def check(sil_path: Path) -> int:
         print(
             f"{name}：pitch 头向下推 {PUSH_N:.0f} N、0.2 s，枪管俯仰最多偏 {math.degrees(value):.2f}°"
         )
+    print(f"上电与复位后云台使能最长等了 {enable_ticks} 拍")
     print(
         f"模拟 Reset 后 3 s 内大 yaw 最大角速度：{after_reset:.2f} rad/s（C++ 收到复位 {demo.resets} 次）"
     )

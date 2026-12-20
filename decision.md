@@ -4844,6 +4844,56 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - **收起时收到小陀螺请求就自动展开**：操作手不知道车会突然变形。否决（负责人选"拒绝，保持跟随"）。
 - **把姿态逻辑并进现有 `Gimbal`**：`Gimbal` 是两轴、按 IMU 闭环，等外挂陀螺仪再改成四轴；现在并进去要先改它的结构。推迟到四轴云台能力。
 
+## Decision-20261220-02（步兵折叠云台接入固件：四关节能力 `gimbal::FoldGimbal`、达妙 4310 一拖四驱动、小陀螺联锁进仲裁；软件在环改跑这个能力，Accepted）
+
+- **Date**：2026-12-20
+- **Status**：**Accepted**（负责人 2026-12-20：先接进固件、按编码器闭环；展开/收起与小陀螺先不绑定遥控；四台 4310 全在 CAN1、ID 1–4；直接写一拖四驱动，量程与角度口径实测后再填）。
+- **Source**：负责人 2026-12-20 要求把仿真里验证过的云台控制接进固件，同时给达妙电机刷一拖四固件。
+- **影响范围**：
+  - `app/gimbal` 新增 `fold_gimbal.hpp/.cpp`（进 `app_gimbal`）；
+  - topic：`command.gimbal` 加 `deploy`，`gimbal.state` 加 `spin_permitted`；
+  - `command::Arbiter` 加功能 `DEPLOY`，`SPIN` 要 `gimbal.state.spin_permitted` 才批准；`gimbal::Gimbal`（哨兵）发布 `spin_permitted = true`；
+  - `driver/motor/dji` 加达妙 4310 一拖四的电调档案与型号；
+  - 步兵云台组合根改挂 `FoldGimbal` 与四个关节，参数进 `params.hpp`，模型几何由 `tool/robot_model/export_gimbal.py` 生成到 profile 目录的 `gimbal_model.hpp`；
+  - `test_infantry_sil` 改为驱动 `FoldGimbal`（软件在环跑的就是固件里的能力）。哨兵云台的 `Gimbal` 不变。
+
+**Context**：
+
+- 实车云台是四个关节：大 yaw、小 yaw、折叠电机（经四连杆抬起折叠臂）、pitch（4310 经 22T:48T），都是达妙 4310。原步兵组合根是两轴 `Gimbal`，按板载 IMU 在世界系闭环。
+- 板载 BMI088 与大 yaw 固连（Decision-20261215-02）；外挂陀螺仪（与小 yaw、pitch 固连）型号未定，所以枪管指向暂时没有直接的世界系测量。
+- 姿态逻辑 `FoldPosture`、库 `SerialChain` 与 `FourBar` 已在软件在环里验证（Decision-20261219-02、-20261220-01），但没有接入任何任务。
+- 达妙一拖四固件兼容 C620 协议（控制帧 0x200 带 ID 1–4，±16384；反馈 0x200 + ID，每 1 ms 主动上传），4310 上的量程、角度口径、停发是否停没有文档，要实测（[记录](docs/ai/decisions/2026-12-19-达妙一拖四/README.md)）。
+
+**Decision**：
+
+1. **能力 `gimbal::FoldGimbal`**：四个 `device::Joint`（大 yaw、小 yaw、折叠电机、pitch），零 RTOS，只有 `init`/`step`。
+   - 输入：`imu.attitude`、`command.gimbal`、`command.chassis`（仲裁批准后的底盘模式）。
+   - 状态机与 `Gimbal` 同构：`DISABLED → ENABLING → RUNNING`，姿态无效或过期、关节不可用或故障时四个一起撤销；进入 `RUNNING` 时 `FoldPosture` 按当时的测量复位（停在中间就先收起），控制律清零，瞄准目标取当前枪管指向。
+   - 目标：世界系 yaw、pitch，`HOLD`/`RATE`/`ABSOLUTE` 含义与 `Gimbal` 相同；`RATE` 时 yaw 目标离当前枪管指向不超过一个上限（大 yaw 等底盘时不累积），pitch 被形态范围钳住时把钳完的值写回。
+   - 出力：`FoldPosture` 给四个关节的目标角与角速度，每个关节一个 `AxisLoop`（关节空间，按编码器闭环），加 `SerialChain` 算的重力前馈（折叠电机乘四连杆传动比），钳到参数与关节能力的较小者。
+2. **板载 IMU 的用法**（外挂陀螺仪接入前）：IMU 姿态当作大 yaw 系的姿态，不当枪管姿态；四个关节都按编码器在关节空间闭环（与 Decision-20261215-02 第 4 条一致：小 yaw、pitch 的闭环不用 BMI088 代替）。
+   - 底盘世界系 yaw = 大 yaw 系 yaw − 大 yaw 关节角，角速度同理（世界系 z 分量减关节角速度）；
+   - 重力前馈的重力方向 = 把世界系重力转到大 yaw 系、再绕 z 转回底盘系；
+   - 枪管相对底盘平面的俯仰目标 = 世界系俯仰目标 − 大 yaw 系沿枪管水平方向（小 yaw 角）的倾角，所以底盘倾斜时枪管仍按世界系瞄；
+   - 枪管世界系指向 ≈ 大 yaw 系 yaw + 小 yaw，俯仰 = 倾角 + 折叠角 + pitch 关节角。接入外挂陀螺仪时改为直接测量，另登记。
+3. **topic**：`command.gimbal` 加 `deploy`（展开请求，只有折叠云台看）；`gimbal.state` 加 `spin_permitted`（`FoldGimbal` 在正在出力、展开锁止且姿态管理空闲时为真，请求收起的那一拍就撤回；`Gimbal` 恒为真）。`gimbal.state` 的 `yaw_joint_rad` 在折叠云台上是大 yaw 关节角，底盘跟随照旧把它拉向 0。
+4. **仲裁**：`Function::DEPLOY` 加在最后，`command.gimbal.deploy` 取它；`SPIN` 成立且 `spin_permitted` 时才发 `SPIN`，否则按 `FREE`/`FOLLOW` 的顺序取。`FoldPosture` 内部的联锁保留（双重保险）。步兵 profile 的 `DEPLOY`、`SPIN` 先不绑定：上电保持收起、只能跟随，操作布局负责人定了再填。
+5. **一拖四驱动**：复用 `device::DjiMotor`，加电调档案 `Profile::dm4310_one_to_four()`（C620 方言）与型号 `DM4310_ONE_TO_FOUR`。实测前的取值：满量程按 10 N·m（4310 的 TMAX，偏大，实际出力只会比指令小）、位置按输出轴角（减速比 1、上电即绝对）。错误字节（D7）暂不解析。**实测清单做完前不放开安全门**：角度口径、停发是否停、量程与转矩常数、方向、上电是否不用使能。
+6. **参数**：`params.hpp` 里四个关节的方向与零点是占位（方向 +1、零点 0），按"CAD 收起位姿 = 关节角 0"上车标定；pitch 关节的外接传动比 48/22；增益、形态范围、跟随窗口取软件在环的值，待上车整定与设计者核对。模型几何（链与四连杆）由 `export_gimbal.py` 生成到同目录的 `gimbal_model.hpp`，不手改；`params.hpp` 只含数据、只 include 能力头（规则 4），所以由组合根把几何并进云台参数。力矩上限台架先取 3 N·m（电机侧，pitch 再乘 48/22；仿真用 7），看过实测再放宽。可调参数登记成组 `fold_gimbal`：存储按"组名.字段名"对键，不与旧两轴云台存下的 `gimbal.*` 撞键。
+7. **软件在环**：`test_infantry_sil` 改为构造 `FoldGimbal`，用 `JointLink` 把四个关节接到仿真的电机上，发布 `imu.attitude`（MuJoCo 大 yaw 刚体的姿态与角速度）、`command.gimbal`、`command.chassis`（按仲裁的联锁规则），读回关节力矩。参数仍是测试里的一份（测试不能依赖 `config`），与 profile 的取值手工保持一致。
+8. **验收**：宿主测试覆盖 `FoldGimbal` 的使能与撤销、世界系目标换算（底盘倾斜、底盘转动）、重力前馈的方向、`RATE` 的目标上限与 pitch 写回、`spin_permitted`；仲裁的 `DEPLOY` 与 `SPIN` 联锁；一拖四档案的编解码。软件在环 `--check` 各项与上一版一致。五个 DM-MC02 / 三个 DM-MC01 固件 Debug/Release 零告警。
+
+**Reason**：
+
+- 能力只认 `Joint`，驱动换成一拖四只动组合根；仿真跑的是同一个能力，上车只剩标定、辨识与行为核对。
+- 外挂陀螺仪未定时，板载 IMU 加编码器已经能给出底盘 yaw、倾角与重力方向，按世界系瞄准不必等。
+- 小陀螺联锁放进仲裁：底盘指令只有仲裁发布（一个 topic 一个发布者），由它看云台的许可最直接。
+
+**Alternatives**：
+
+- 在 `Gimbal` 里加可选的关节指针扩成四轴：两种机构的状态机与目标换算差别太大，哨兵会背上用不到的折叠逻辑。
+- 先用 MIT 驱动：四台 MIT 一条总线 1 kHz 约 108% 负载，要拆总线或降频；负责人已在刷一拖四固件。
+
 ## 待登记
 
 - 分支保护的具体设置（组织规范 §6.1、§10，负责人在 GitHub 上操作后补记）。

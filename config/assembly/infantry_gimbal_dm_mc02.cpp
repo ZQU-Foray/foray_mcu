@@ -11,10 +11,11 @@
 #include "driver/bmi088/bmi088.hpp"
 #include "driver/bmi088/bmi088_heater.hpp"
 #include "driver/can_bus/can_bus.hpp"
-#include "driver/motor/dm/dm_models.hpp"
-#include "driver/motor/dm/dm_motor.hpp"
+#include "driver/motor/dji/dji_models.hpp"
+#include "driver/motor/dji/dji_motor.hpp"
 #include "driver/motor/joint.hpp"
-#include "gimbal/gimbal.hpp"
+#include "gimbal/fold_gimbal.hpp"
+#include "gimbal_model.hpp"
 #include "hal/init.hpp"
 #include "hal/os/clock.hpp"
 #include "imu/imu.hpp"
@@ -35,45 +36,54 @@ static_assert(!device::Bmi088::REQUIRES_SPI_ASYNC || board::SPI_ASYNC, "BMI088 �
 // 驱动：板级外设对象在这里注入
 device::Bmi088 g_bmi088{board::SPI_IMU_ACCEL, board::SPI_IMU_GYRO};
 device::Bmi088Heater g_heater{board::PWM_IMU_HEATER, params::HEATER};
-// CAN1：总线分发与两台 DM-J4310（云台 yaw、pitch）
+// CAN1：总线分发与四台 DM-J4310（一拖四固件，C620 协议）。关节顺序：大 yaw、小 yaw、折叠电机、pitch
 device::CanBus g_can_1{board::CAN_1};
-device::Joint g_yaw;
-device::Joint g_pitch;
-constexpr device::DmMotor::Config gimbal_motors()
+std::array<device::Joint, gimbal::FoldGimbal::JOINT_COUNT> g_gimbal_joints;
+constexpr device::DjiMotor::Config gimbal_motors()
 {
-    device::DmMotor::Config config{};
-    config.count = 2U;
-    config.motors[0] = device::DmMotor::Motor{
-        &g_yaw, device::dm::DM_J4310, params::YAW_ESC_ID, params::YAW_MASTER_ID, params::YAW_MECHANICS};
-    config.motors[1] = device::DmMotor::Motor{
-        &g_pitch, device::dm::DM_J4310, params::PITCH_ESC_ID, params::PITCH_MASTER_ID, params::PITCH_MECHANICS};
+    device::DjiMotor::Config config{};
+    config.count = g_gimbal_joints.size();
+    for (std::size_t index = 0U; index < g_gimbal_joints.size(); ++index)
+    {
+        config.motors[index] = device::DjiMotor::Motor{&g_gimbal_joints[index],
+                                                       device::dji::DM4310_ONE_TO_FOUR,
+                                                       params::GIMBAL_ESC_ID[index],
+                                                       params::GIMBAL_MECHANICS[index]};
+    }
     return config;
 }
-device::DmMotor g_dm_can_1{g_can_1, gimbal_motors()};
-// 总线负载：1 kHz 下两台达妙电机每秒 4000 帧，约 54%（编译期检查）
-static_assert(device::can_load_percent(device::DmMotor::frames_per_second(2U, 1000U)) <= 80U, "CAN1 在 1 kHz 下超载");
+device::DjiMotor g_dji_can_1{g_can_1, gimbal_motors()};
+// 总线负载：1 kHz 下一个控制帧加四条反馈，每秒 5000 帧（编译期检查，电调 ID 取自 params）
+static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(gimbal_motors(), 1000U)) <= 80U,
+              "CAN1 在 1 kHz 下超载");
 
 // 能力
 // 板上电源输出，高电平打开：两路 24 V（电机）与 5 V（无线烧录器等外设）
 constexpr std::array<hal::gpio::Pin *, 3> POWER_RAILS{&board::POWER_24V_0, &board::POWER_24V_1, &board::POWER_5V};
 actuator::PowerOutputs g_power_outputs;
 imu::Imu g_imu;
-gimbal::Gimbal g_gimbal;
-// 云台录制的存储：160 KB，放 AXI SRAM（DTCM 放不下）；启动时不清零，云台只读自己写过的部分
-constexpr std::size_t GIMBAL_CAPTURE_CAPACITY{4096U};
-__attribute__((section(".axi_bss"))) std::array<gimbal::Gimbal::CaptureSample, GIMBAL_CAPTURE_CAPACITY>
-    g_gimbal_capture;
+gimbal::FoldGimbal g_gimbal;
+// 云台参数：params.hpp 的取值加上整车模型生成的几何（gimbal_model.hpp）
+constexpr gimbal::FoldGimbal::Parameters GIMBAL_PARAMETERS = []
+{
+    gimbal::FoldGimbal::Parameters p = params::GIMBAL;
+    p.chain = params::GIMBAL_CHAIN;
+    p.posture.four_bar = params::GIMBAL_FOLD;
+    return p;
+}();
 pc_link::PcLink g_pc_link{board::USB_CDC};
 remote::Remote g_remote{board::UART_SBUS};
 command::Arbiter g_command;
 // 板间链路（USART2 RS485）：safety.stop、command.chassis → 底盘；底盘的状态 → chassis.state
 board_link::GimbalNode g_board_link;
 
-// 安全门管的关节：云台的两个。上电锁住，遥控确认过才放开
-constexpr std::array<device::Joint *, 2> GIMBAL_JOINTS{&g_yaw, &g_pitch};
+// 云台的四个关节：安全门与云台共用。上电锁住，遥控确认过才放开
+constexpr std::array<device::Joint *, gimbal::FoldGimbal::JOINT_COUNT> GIMBAL_JOINTS{
+    &g_gimbal_joints[0], &g_gimbal_joints[1], &g_gimbal_joints[2], &g_gimbal_joints[3]};
 actuator::SafetyGate g_safety_gate;
 
 // 参数登记表：云台的可调参数存外部 Flash 的 NVS_PARAM，调试器改 parameters_ 再请求保存
+// 组名用 fold_gimbal：存储按"组名.字段名"对键，不与旧两轴云台存下的 gimbal.* 撞键
 param::Registry g_param;
 
 // 任务表里的 step：每个只转调一个对象
@@ -156,7 +166,7 @@ scheduler::TaskRunner<TASKS> g_runner;
 
 bool boot_init(void)
 {
-    // 电源输出最先打开：达妙电机上电自检约 1 s。达妙驱动的 init() 接上关节，所以排在云台之前
+    // 电源输出最先打开：达妙电机上电自检约 1 s。电机驱动的 init() 接上关节，所以排在云台之前
     return hal::init() &&
            g_power_outputs.init(actuator::PowerOutputs::Config{
                POWER_RAILS.data(), POWER_RAILS.size(), hal::gpio::Level::HIGH, params::POWER_OUTPUTS}) &&
@@ -166,15 +176,14 @@ bool boot_init(void)
                                        &board::IMU_GYRO_INTERRUPT,
                                        &board::NVS_BIAS,
                                        params::IMU}) &&
-           g_can_1.init() && g_dm_can_1.init() &&
+           g_can_1.init() && g_dji_can_1.init() &&
            g_safety_gate.init(
                actuator::SafetyGate::Config{GIMBAL_JOINTS.data(), GIMBAL_JOINTS.size(), params::SAFETY}) &&
-           g_gimbal.init(gimbal::Gimbal::Config{
-               &g_yaw, &g_pitch, params::GIMBAL, g_gimbal_capture.data(), g_gimbal_capture.size()}) &&
+           g_gimbal.init(gimbal::FoldGimbal::Config{GIMBAL_JOINTS, GIMBAL_PARAMETERS}) &&
            g_remote.init(params::REMOTE) && g_command.init(params::COMMAND) && g_pc_link.init(params::PC_LINK) &&
            g_board_link.init(board_link::GimbalNode::Config{&board::UART_LINK, params::BOARD_LINK}) &&
-           g_param.init(param::Registry::Config{&board::NVS_PARAM}) && g_param.add("gimbal", g_gimbal.parameters()) &&
-           g_param.load() && g_runner.init();
+           g_param.init(param::Registry::Config{&board::NVS_PARAM}) &&
+           g_param.add("fold_gimbal", g_gimbal.parameters()) && g_param.load() && g_runner.init();
 }
 
 bool boot_init_rtos(void)

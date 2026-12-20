@@ -619,6 +619,7 @@ void Gimbal::update_report(hal::os::Microseconds now) noexcept
     state.yaw_joint_rad = yaw_state.position_rad;
     state.yaw_joint_rate = yaw_state.velocity_rad_per_second;
     state.yaw_joint_valid = yaw_state.online && yaw_state.feedback_valid && yaw_state.position_absolute;
+    state.spin_permitted = true; // 没有折叠机构
     state.timestamp_us = now;
     state_publisher_.publish(state);
 

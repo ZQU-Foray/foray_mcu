@@ -355,6 +355,7 @@ void Arbiter::publish_command(hal::os::Microseconds now) noexcept
     command.pitch_rate = 0.0F;
     command.yaw_accel = 0.0F;
     command.pitch_accel = 0.0F;
+    command.deploy = function_active_[static_cast<std::size_t>(Function::DEPLOY)];
     command.timestamp_us = now;
 
     bool engaged = false;
@@ -427,7 +428,8 @@ void Arbiter::publish_chassis(hal::os::Microseconds now) noexcept
     if (run_ && !pc_direct && joint_valid)
     {
         const ChassisDrive &drive = parameters_.chassis;
-        if (function_active_[static_cast<std::size_t>(Function::SPIN)])
+        // 小陀螺要云台许可（折叠云台只在展开锁止后许可），不许可时按 FREE、FOLLOW 的顺序取
+        if (function_active_[static_cast<std::size_t>(Function::SPIN)] && gimbal_state_message_.spin_permitted)
         {
             command.mode = topics::command::ChassisMode::SPIN;
             command.wz = drive.spin_rate;
