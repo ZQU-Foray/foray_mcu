@@ -1,0 +1,3823 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 由 tool/robot_model/build_infantry.py 生成，不要手改 -->
+<robot name="infantry">
+  <link name="chassis">
+    <inertial>
+      <origin xyz="0.00591014 0.00231495 0.035334" rpy="0 0 0" />
+      <mass value="10.5135" />
+      <inertia ixx="0.338551" iyy="0.34081" izz="0.614786" ixy="0.000908255" ixz="0.00561497" iyz="0.00233373" />
+    </inertial>
+    <visual>
+      <origin xyz="0.201 0.201 0.0179521" rpy="3.14159 0 0.261799" />
+      <geometry>
+        <mesh filename="meshes/RoBoMaster_GM6020_默认_1d404b8069c6c061.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.201 0.201 0.0179521" rpy="3.14159 0 1.8326" />
+      <geometry>
+        <mesh filename="meshes/RoBoMaster_GM6020_默认_1d404b8069c6c061.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.201 -0.201 0.0179521" rpy="-3.14159 0 -2.87979" />
+      <geometry>
+        <mesh filename="meshes/RoBoMaster_GM6020_默认_1d404b8069c6c061.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.201 -0.201 0.0179521" rpy="-3.14159 0 -1.309" />
+      <geometry>
+        <mesh filename="meshes/RoBoMaster_GM6020_默认_1d404b8069c6c061.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.21 -0.00435" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_4_CF_大Yaw4310固定板_默认_b03a664026625be7.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.0149" rpy="1.5708 0 2.0944" />
+      <geometry>
+        <mesh filename="meshes/CNC_Yaw轴交滚轴承座_默认_c7ab68bab901e1e3.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.21 -0.00025" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/DM_J4310_2EC_默认_f208541c1be18839.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.063 -0.1955 -0.00435" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_大Yaw4310固定板支撑件_默认_66e6edf82c040819.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.21 -0.01975" rpy="1.5708 0 -1.44907" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_大YawS5M48T同步轮_主动轮挡板_默认_30b74f8a5ae046ba.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.21 0.00175" rpy="0 0 -1.44907" />
+      <geometry>
+        <mesh filename="meshes/CNC_大YawS5M44T同步轮_主动轮_默认_21ab5fa1c7666a76.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.075 -0.1955 -0.00435" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_大Yaw4310固定板支撑件_默认_66e6edf82c040819.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.005" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_大Yaw轴承座支撑件_默认_a4e75978d0c9fb90.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.21 -0.0175" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_H5M皮带_节线长近500_默认_6c71fce83511ea43.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.21 -0.00575" rpy="1.5708 0 -1.44907" />
+      <geometry>
+        <mesh filename="meshes/CNC_大Yaw传动垫块_默认_ee5472a2f3e1942f.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.17375 0 0.007" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_电池接线保护板_默认_68f1dc5860579e0d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.032 -0.025" rpy="-1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_底盘中心电子元件保护板_翻盖_默认_bf00d47ab2d540f9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.17375 0.007" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_大Yaw电机保护板_默认_5ffea375fc992141.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1721 0.0295 -0.022" rpy="0 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.254 0.029 -0.025" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.251 -0.029 -0.022" rpy="3.14159 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.251 0 -0.025" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_电池支架固定板2_默认_b5c305f184e6c372.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.17375 0 0.01" rpy="-1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_场地交互_电管保护板_默认_a2efa10343968338.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1601 0 -0.025" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_电池滑盖固定板_默认_875b2e4e3b9397e6.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1751 -0.0295 -0.019" rpy="-1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.07 -0.043 -0.0243" rpy="-1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/TB_固菲亚_1230A_12_14_外_默认_ee8e34efdc71a2c8.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.07 -0.029 -0.0243" rpy="-1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/TB_固菲亚_1230A_12_14_中_默认_52dc38476e8eddea.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.07 -0.043 -0.0243" rpy="-1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/TB_固菲亚_1230A_12_14_外_默认_ee8e34efdc71a2c8.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.07 -0.029 -0.0243" rpy="-1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/TB_固菲亚_1230A_12_14_中_默认_52dc38476e8eddea.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.210077 0.000252135 -0.038" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_电池盖_默认_6b36d8c2246f34ff.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1781 7.70834e-10 -0.025" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_电池支架固定板1_默认_b509d0a995b376bd.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.182 0.0325 -0.0208" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/场地交互模块_默认_0bd670757e1ce713.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1155 0.2665 0.045" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_AM02装甲板侧保护壳_默认_d2dc1fd9e2dd4e5d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.240049 -0.118756 0.128089" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/灯条_无线版_edd9f49977f4d3e1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0.17375 0.007" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_超电接线保护板_默认_8935c7ff6de544f2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.2205 0 0.068" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_灯条安装座_默认_05583835bb7fdd08.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0 -0.027" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_底盘中心电子元件保护板_默认_0fca11c391821ce4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0 -0.024" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_大Yaw从动轮保护壳_默认_f2fb9edfadb30af8.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.2385 0 0.035" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_AM02装甲板固定座_默认_8a3359e11bddd71d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0.235 0.035" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_AM02装甲板固定座_默认_8a3359e11bddd71d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.235 0.035" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_AM02装甲板固定座_默认_8a3359e11bddd71d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.269652 0 0.0578291" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/新装甲板_默认_d5dce7650be34c42.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.197377 -0.0284157 -0.0037929" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/电源模块_无线版_19ac80aa72ed8b36.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1745 -0.064 -0.025" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_电管保护壳_默认_11151daec5d70d63.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0182633 0.196607 -0.048459" rpy="0 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/超电控制板_默认_17edf75a14bdcd77.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.02 0.1615 -0.025" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_超电控制板保护壳_默认_054dd13f3bb13779.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1838 7.70786e-10 0.088802" rpy="-9.03232e-05 -8.00385e-09 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/DJI_Matrice_4D_电池与电池架_默认_718291d091709d71.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0.266152 0.0578291" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/新装甲板_默认_d5dce7650be34c42.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.2385 0 0.035" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_AM02装甲板固定座_默认_8a3359e11bddd71d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.266152 0.0578291" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/新装甲板_默认_d5dce7650be34c42.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.269652 0 0.0578291" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/新装甲板_默认_d5dce7650be34c42.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1155 -0.2315 0.045" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_舵轮铝管垫块_默认_830f34a04af5559c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1155 -0.2315 0.045" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/ALSQ_90_25_0_8_舵轮架垫管_默认_e748f493e5f741e4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.128 -0.2315 0.045" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.2115 0 -0.028" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_底盘挡板之新电_默认_38b3092f99d91aeb.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.128 -0.128 -0.028" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_防撞架固定上下碳板_默认_2915afbae9ee49b1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.128 -0.128 0" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_防撞架固定上下碳板_默认_2915afbae9ee49b1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.2845 -0.168 -0.0125" rpy="-0.236142 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.249192 -0.283133 -0.0125" rpy="-2.79903 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.128 -0.128 0" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_弧形防撞块_上_默认_1fae5606c3212009.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.168 -0.2845 -0.0125" rpy="-2.79903 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.128 -0.128 -0.025" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_弧形防撞块_下_默认_d01654037acebe10.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.283133 -0.249192 -0.0125" rpy="-0.236142 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.128 0.128 -0.028" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_防撞架固定上下碳板_默认_2915afbae9ee49b1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.128 0.128 0" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_防撞架固定上下碳板_默认_2915afbae9ee49b1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.2845 0.168 -0.0125" rpy="2.90545 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.249192 0.283133 -0.0125" rpy="0.342567 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.128 0.128 0" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_弧形防撞块_上_默认_1fae5606c3212009.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.168 0.2845 -0.0125" rpy="0.342567 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.128 0.128 -0.025" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_弧形防撞块_下_默认_d01654037acebe10.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.283133 0.249192 -0.0125" rpy="2.90545 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.2315 -0.101 0.045" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.2315 -0.1155 0.045" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_舵轮铝管垫块_默认_830f34a04af5559c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.2315 -0.1155 0.045" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/ALSQ_90_25_0_8_舵轮架垫管_默认_e748f493e5f741e4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.2315 -0.128 0.045" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.2315 -0.13 0.045" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.2315 -0.1155 0.045" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_舵轮铝管垫块_默认_830f34a04af5559c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.2315 -0.1155 0.045" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/ALSQ_90_25_0_8_舵轮架垫管_默认_e748f493e5f741e4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.2315 -0.103 0.045" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.2315 0.13 0.045" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.2315 0.1155 0.045" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_舵轮铝管垫块_默认_830f34a04af5559c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.2315 0.1155 0.045" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/ALSQ_90_25_0_8_舵轮架垫管_默认_e748f493e5f741e4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.2315 0.103 0.045" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.101 0.2315 0.045" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1155 0.2315 0.045" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_舵轮铝管垫块_默认_830f34a04af5559c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1155 0.2315 0.045" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/ALSQ_90_25_0_8_舵轮架垫管_默认_e748f493e5f741e4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.128 0.2315 0.045" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.13 0.2315 0.045" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1155 0.2315 0.045" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_舵轮铝管垫块_默认_830f34a04af5559c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1155 0.2315 0.045" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/ALSQ_90_25_0_8_舵轮架垫管_默认_e748f493e5f741e4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.103 0.2315 0.045" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1155 -0.1155 -0.0125" rpy="-1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_车架铝管垫块_默认_c20986dc33c80846.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1155 0.1155 -0.0125" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_车架铝管垫块_默认_c20986dc33c80846.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.2315 0.101 0.045" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.2315 0.1155 0.045" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_舵轮铝管垫块_默认_830f34a04af5559c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.2315 0.1155 0.045" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/ALSQ_90_25_0_8_舵轮架垫管_默认_e748f493e5f741e4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.2315 0.128 0.045" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1155 -0.1155 -0.0125" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_车架铝管垫块_默认_c20986dc33c80846.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1155 0.1155 -0.0125" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_车架铝管垫块_默认_c20986dc33c80846.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.13 -0.2315 0.045" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.128 -0.128 -0.028" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_防撞架固定上下碳板_默认_2915afbae9ee49b1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.128 -0.128 0" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_防撞架固定上下碳板_默认_2915afbae9ee49b1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.168 -0.2845 -0.0125" rpy="-1.80694 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.283133 -0.249192 -0.0125" rpy="-1.22823 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.128 -0.128 0" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_弧形防撞块_上_默认_1fae5606c3212009.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.2845 -0.168 -0.0125" rpy="-1.22823 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.128 -0.128 -0.025" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_弧形防撞块_下_默认_d01654037acebe10.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.249192 -0.283133 -0.0125" rpy="-1.80694 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.2115 -0.028" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_底盘挡板之大Yaw电机_默认_82583e3f5e70bab1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.128 0.128 -0.028" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_防撞架固定上下碳板_默认_2915afbae9ee49b1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.128 0.128 0" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_防撞架固定上下碳板_默认_2915afbae9ee49b1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.168 0.2845 -0.0125" rpy="1.33465 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.283133 0.249192 -0.0125" rpy="1.91336 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.128 0.128 0" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_弧形防撞块_上_默认_1fae5606c3212009.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.2845 0.168 -0.0125" rpy="1.91336 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.128 0.128 -0.025" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_弧形防撞块_下_默认_d01654037acebe10.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.249192 0.283133 -0.0125" rpy="1.33465 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0.2115 -0.028" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_底盘挡板之超电_默认_9779c97212ec9dbd.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.2115 0 -0.028" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_底盘挡板之场地交互_电管_默认_b5889e48e481ebfc.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.101 -0.2315 0.045" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0.1155 -0.0125" rpy="-1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/ALSQ_20_20_1_5_车架_默认_18f7f14142f9131e.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1155 -0.1155 0.001" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_车架铝管上下固定碳板_默认_d0e9bccd7e48e721.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.1155 -0.0125" rpy="-1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/ALSQ_20_20_1_5_车架_默认_18f7f14142f9131e.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1155 0 -0.0125" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/ALSQ_20_20_1_5_车架_默认_18f7f14142f9131e.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1155 -0.1155 -0.0125" rpy="-1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_车架铝管垫块_默认_c20986dc33c80846.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1155 0.1155 -0.026" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_车架铝管上下固定碳板_默认_d0e9bccd7e48e721.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1155 0 -0.0125" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/ALSQ_20_20_1_5_车架_默认_18f7f14142f9131e.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1155 0.1155 0.001" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_车架铝管上下固定碳板_默认_d0e9bccd7e48e721.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1155 -0.1155 -0.026" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_车架铝管上下固定碳板_默认_d0e9bccd7e48e721.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1155 -0.1155 0.001" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_车架铝管上下固定碳板_默认_d0e9bccd7e48e721.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1155 0.1155 0.001" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_车架铝管上下固定碳板_默认_d0e9bccd7e48e721.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1155 0.1155 -0.026" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_车架铝管上下固定碳板_默认_d0e9bccd7e48e721.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1155 0.1155 -0.0125" rpy="-1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_车架铝管垫块_默认_c20986dc33c80846.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1155 0.1155 -0.0125" rpy="-1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_车架铝管垫块_默认_c20986dc33c80846.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1155 -0.1155 -0.026" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_车架铝管上下固定碳板_默认_d0e9bccd7e48e721.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1155 -0.1155 -0.0125" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_车架铝管垫块_默认_c20986dc33c80846.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.103 -0.2315 0.045" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1155 -0.2315 0.045" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/ALSQ_90_25_0_8_舵轮架垫管_默认_e748f493e5f741e4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1155 -0.2315 0.045" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_舵轮铝管垫块_默认_830f34a04af5559c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.201 -0.201 0.138" rpy="1.5708 0 -2.35619" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_GM6020滑环线保护壳_默认_38c2638e1d028eff.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.166705 -0.256508 0.095" rpy="1.5708 0 0.969958" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.145492 -0.235295 0.095" rpy="1.5708 0 0.575352" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.256508 -0.166705 0.095" rpy="1.5708 0 -2.71875" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.235295 -0.145492 0.095" rpy="1.5708 0 -2.69724" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.201 -0.201 0.135" rpy="1.5708 0 -2.35619" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_舵轮GM6020电机固定板_默认_a6c3b9344f5ea3e0.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.201 -0.201 0.09" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_5_CF_舵轮轮组车架连接板_默认_3a8a70ef6413fe04.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.201 -0.201 0.08" rpy="1.5708 0 2.87979" />
+      <geometry>
+        <mesh filename="meshes/CNC_舵向轴承座_默认_9144ad184ed02ddc.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.201 0.201 0.138" rpy="1.5708 0 -0.785398" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_GM6020滑环线保护壳_默认_38c2638e1d028eff.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.201 0.201 0.135" rpy="1.5708 0 -0.785398" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_舵轮GM6020电机固定板_默认_a6c3b9344f5ea3e0.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.166705 0.256508 0.095" rpy="1.5708 0 -1.14795" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.145492 0.235295 0.095" rpy="1.5708 0 -1.12645" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.235295 0.145492 0.095" rpy="1.5708 0 2.14615" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.201 0.201 0.09" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_5_CF_舵轮轮组车架连接板_默认_3a8a70ef6413fe04.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.201 0.201 0.08" rpy="1.5708 0 -1.8326" />
+      <geometry>
+        <mesh filename="meshes/CNC_舵向轴承座_默认_9144ad184ed02ddc.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.256508 0.166705 0.095" rpy="1.5708 0 2.54075" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.235295 0.145492 0.095" rpy="1.5708 0 0.444351" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.145492 0.235295 0.095" rpy="1.5708 0 -2.56624" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.166705 0.256508 0.095" rpy="1.5708 0 -2.17163" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.201 0.201 0.138" rpy="1.5708 0 0.785398" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_GM6020滑环线保护壳_默认_38c2638e1d028eff.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.201 0.201 0.09" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_5_CF_舵轮轮组车架连接板_默认_3a8a70ef6413fe04.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.201 0.201 0.08" rpy="1.5708 0 -0.261799" />
+      <geometry>
+        <mesh filename="meshes/CNC_舵向轴承座_默认_9144ad184ed02ddc.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.256508 0.166705 0.095" rpy="1.5708 0 0.422846" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.201 0.201 0.135" rpy="1.5708 0 0.785398" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_舵轮GM6020电机固定板_默认_a6c3b9344f5ea3e0.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.201 -0.201 0.138" rpy="1.5708 0 2.35619" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_GM6020滑环线保护壳_默认_38c2638e1d028eff.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.201 -0.201 0.09" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_5_CF_舵轮轮组车架连接板_默认_3a8a70ef6413fe04.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.166705 -0.256508 0.095" rpy="1.5708 0 1.99364" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.235295 -0.145492 0.095" rpy="1.5708 0 -0.995444" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.256508 -0.166705 0.095" rpy="1.5708 0 -0.600838" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.201 -0.201 0.135" rpy="1.5708 0 2.35619" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_舵轮GM6020电机固定板_默认_a6c3b9344f5ea3e0.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.201 -0.201 0.08" rpy="1.5708 0 1.309" />
+      <geometry>
+        <mesh filename="meshes/CNC_舵向轴承座_默认_9144ad184ed02ddc.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.145492 -0.235295 0.095" rpy="1.5708 0 2.01515" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.068 0.073 0" rpy="-1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_分电板保护壳_默认_3f492e2132b9b8dd.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.068 0.073 -0.0055" rpy="-3.14159 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/舵轮四路分电板功率计_默认_d7f856df1ca47a94.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-4.57201e-08 0.073 -0.0055" rpy="-3.14159 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/六路分电板_默认_72bc36b600e66dce.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0.073 0" rpy="-1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_分电板保护壳_默认_3f492e2132b9b8dd.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.066 0.061 -0.0115" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/顶盖_默认_0dd4fa257b146278.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.066 0.0331 -0.00601224" rpy="3.14159 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/喵板_默认_9980e899fdb2f5e0.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.066 0.061 0" rpy="-1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/底盖_小耳朵__默认_a3bf65fa50c21066.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.01 0.22 0.01" rpy="0 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/超级电容_默认_da77aaf7937c09c5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0.22 -0.025" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_超电保护壳_默认_4bac61ba29d2182c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.082 0.212 -0.0114" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/RoboMaster_超级电容管理模块_CM01_默认_ea2ff418ed411182.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.082 0.212 -0.025" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_超电管理模块保护壳_默认_99cd97b06bacafc7.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.07 0.02 -0.004" rpy="-3.14159 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/滑环集线板_默认_2a9464da66ca2845.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.072 0.02 0" rpy="-1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_滑环集线板保护壳_默认_f9293a31fe24f1d4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_5_CF_Yaw轴固定板_默认_930b394708eb7094.stl" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -0.012" rpy="0 0 0" />
+      <geometry>
+        <box size="0.28 0.28 0.032" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="steer_1">
+    <inertial>
+      <origin xyz="0.000193612 0.00368275 -0.0099576" rpy="0 0 0" />
+      <mass value="0.499169" />
+      <inertia ixx="0.000547843" iyy="0.000523007" izz="0.00078188" ixy="-1.58241e-05" ixz="-1.25032e-07" iyz="5.40112e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0.0284997 0.0190541 -0.011" rpy="0 0.378982 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-3.08801e-07 -0.0409459 -0.03" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_舵轮C620电调外保护板_默认_92821790e50b2c60.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-3.08801e-07 4.11505e-06 -0.006" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/CNC_舵向传动转接件_默认_735969920381f1e0.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0285003 -0.0209459 -0.011" rpy="0 -1.2792 0" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0406541 -0.013" rpy="3.14159 0.220374 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M4防松螺母_7c39aee1f54757c2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0136041 -0.044297" rpy="0 -1.05533 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0366541 -0.044297" rpy="3.14159 0.261965 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0225034 0.00510412 -0.0252051" rpy="0 -1.05533 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0347309 0.0361541 -0.0575293" rpy="0 0.799007 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0361541 -0.044297" rpy="0 0.460496 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0281541 -0.013" rpy="-3.14159 1.07015 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0281541 -0.044297" rpy="0 0.884819 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0347309 0.0281541 -0.0575293" rpy="0 0.633633 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0411318 0.00945412 -0.0380542" rpy="0 0.471915 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0225034 0.0281541 -0.0252051" rpy="3.14159 0.167565 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0225034 0.00945412 -0.0252051" rpy="0 0.460496 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0318176 0.00995412 -0.0316297" rpy="-1.5708 -0.60382 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_小摇杆_默认_1d6d6219022dfb9f.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0347309 0.0366541 -0.0575293" rpy="3.14159 0.167565 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0225034 0.0184541 -0.0252051" rpy="0 0.884819 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0356541 -0.013" rpy="0 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_避震器上端轴套_默认_617db1147c43099a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0251541 -0.013" rpy="-0.0136818 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0184541 -0.044297" rpy="-1.5708 -1.19107 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0225034 0.0184541 -0.0252051" rpy="-1.5708 -1.3227 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0276541 -0.044297" rpy="1.5708 0.757422 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0184541 -0.044297" rpy="0 0.884819 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0184541 -0.013" rpy="-3.14159 1.07015 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0225034 0.0281541 -0.0252051" rpy="-3.14159 0.477718 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0225034 0.0276541 -0.0252051" rpy="1.5708 -0.129183 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0381541 -0.0335" rpy="-1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/TB_星骏85mm金属避震_默认_52b05bdff9231d83.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0190712 0.0281541 -0.0509132" rpy="1.5708 0.399748 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_大摇杆_默认_b01ba802a4b9b913.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0209541 -0.013" rpy="0.825397 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0190541 -0.044297" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_霍肯连杆_机架_默认_339f5e72981faf8f.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0144541 -0.013" rpy="-3.14159 0.101422 0" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_5_22_M4_默认_844be473183d9a51.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00169969 -0.0293459 -0.03" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/RoBoMaster_C620电调_无线版_ad43a632f6b40794.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-3.08801e-07 4.11505e-06 0.004" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_舵向传动蚊香板_默认_794c628cd28af753.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-3.08801e-07 4.11505e-06 -0.004" rpy="1.5708 0 0.0749016" />
+      <geometry>
+        <mesh filename="meshes/STD_等截面四点接触轴承_K09008CPO_106_90_8_默认_26c1862f8a848b63.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-3.08801e-07 -0.0209459 -0.03" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_舵轮C620电调固定板_默认_2a208f05a45d1c02.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-3.08801e-07 4.11505e-06 0.0275" rpy="-3.14159 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/TB_微型滑环18路2A_默认_d4895dc5c3252eb2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-3.08801e-07 4.11505e-06 0.004" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/CNC_舵向传动件_默认_ecdbbf9bee9baeeb.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="wheel_frame_1">
+    <inertial>
+      <origin xyz="-0.00245419 0.00495604 0.00368738" rpy="0 0 0" />
+      <mass value="0.485326" />
+      <inertia ixx="0.000307082" iyy="0.000392218" izz="0.000291572" ixy="1.85413e-05" ixz="7.51096e-05" iyz="-3.49613e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.0411314 0.02815 0.0599458" rpy="3.14159 0.154212 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0411314 0.0051 0.0599458" rpy="0 -1.05533 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0347306 0.0136 0.0404707" rpy="0 -1.05533 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341117 0.01905 0.053703" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_霍肯连杆轮架_默认_e9741fd22f383848.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0347306 0.02765 0.0404707" rpy="1.5708 0.729173 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0411314 0.02815 0.0599458" rpy="0 0.884819 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0347306 0.01845 0.0404707" rpy="0 1.51108 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0411314 0.01845 0.0599458" rpy="1.5708 -1.42539 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0411314 0.02765 0.0599458" rpy="1.5708 0.708028 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0347306 0.01845 0.0404707" rpy="1.5708 -0.969127 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.038 0.04365 0" rpy="3.14159 -0.205201 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_5_22_M4_默认_844be473183d9a51.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0411314 0.01795 0.0599458" rpy="0 0.460496 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.038 0.03615 0" rpy="-3.14159 1.27401 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_避震器下端轴套_默认_d9850e4758bce017.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.038 0.02515 0" rpy="2.95691 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.038 0.02815 0" rpy="-3.14159 1.14411 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="9.81749e-06 0.00905 -6.89177e-05" rpy="-1.5708 -1.06317 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/RoboMaster_M3508_改268_17__默认_8be245fd2361e44c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.038 0.01795 0" rpy="-3.14159 0.192369 0" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M4防松螺母_7c39aee1f54757c2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.038 0.01845 0" rpy="-3.14159 1.14411 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.038 0.02095 0" rpy="-3.01098 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="wheel_1">
+    <inertial>
+      <origin xyz="1.80458e-07 -0.000938832 -4.55573e-11" rpy="0 0 0" />
+      <mass value="0.134943" />
+      <inertia ixx="0.000161389" iyy="0.000312836" izz="0.000161388" ixy="1.75183e-10" ixz="5.72354e-14" iyz="-1.45332e-14" />
+    </inertial>
+    <visual>
+      <origin xyz="0 -0.01 0" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_轮毂_默认_d982a2c55506f7a5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.01 0" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PU_舵轮轮毂包胶_默认_d7c2264b94b64a92.stl" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.5708 0 0" />
+      <geometry>
+        <cylinder radius="0.055" length="0.02" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="steer_2">
+    <inertial>
+      <origin xyz="0.000193612 0.00368275 -0.0099576" rpy="0 0 0" />
+      <mass value="0.499169" />
+      <inertia ixx="0.000547843" iyy="0.000523007" izz="0.00078188" ixy="-1.58241e-05" ixz="-1.25032e-07" iyz="5.40112e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0.0284997 0.0190541 -0.011" rpy="0 0.378982 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0285003 -0.0209459 -0.011" rpy="0 -1.2792 0" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-3.08801e-07 -0.0209459 -0.03" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_舵轮C620电调固定板_默认_2a208f05a45d1c02.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0406541 -0.013" rpy="3.14159 0.220374 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M4防松螺母_7c39aee1f54757c2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0136041 -0.044297" rpy="0 -1.05533 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0366541 -0.044297" rpy="3.14159 0.261965 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0225034 0.00510412 -0.0252051" rpy="0 -1.05533 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0347309 0.0361541 -0.0575293" rpy="0 0.799007 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0361541 -0.044297" rpy="0 0.460496 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0281541 -0.013" rpy="3.14159 1.07015 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0281541 -0.044297" rpy="0 0.884819 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0347309 0.0281541 -0.0575293" rpy="0 0.633633 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0411318 0.00945412 -0.0380542" rpy="0 0.471915 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0225034 0.0281541 -0.0252051" rpy="3.14159 0.167565 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0225034 0.00945412 -0.0252051" rpy="0 0.460496 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0318176 0.00995412 -0.0316297" rpy="-1.5708 -0.60382 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_小摇杆_默认_1d6d6219022dfb9f.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0347309 0.0366541 -0.0575293" rpy="3.14159 0.167565 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0225034 0.0184541 -0.0252051" rpy="0 0.884819 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0356541 -0.013" rpy="0 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_避震器上端轴套_默认_617db1147c43099a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0251541 -0.013" rpy="-0.0136818 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0184541 -0.044297" rpy="-1.5708 -1.19107 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0225034 0.0184541 -0.0252051" rpy="-1.5708 -1.3227 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0276541 -0.044297" rpy="1.5708 0.757422 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0184541 -0.044297" rpy="0 0.884819 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0184541 -0.013" rpy="-3.14159 1.07015 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0225034 0.0281541 -0.0252051" rpy="-3.14159 0.477718 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0225034 0.0276541 -0.0252051" rpy="1.5708 -0.129183 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0381541 -0.0335" rpy="-1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/TB_星骏85mm金属避震_默认_52b05bdff9231d83.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0190712 0.0281541 -0.0509132" rpy="1.5708 0.399748 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_大摇杆_默认_b01ba802a4b9b913.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0209541 -0.013" rpy="0.825397 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341148 0.0190541 -0.044297" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_霍肯连杆_机架_默认_339f5e72981faf8f.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0379997 0.0144541 -0.013" rpy="-3.14159 0.101422 0" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_5_22_M4_默认_844be473183d9a51.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00169969 -0.0293459 -0.03" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/RoBoMaster_C620电调_无线版_ad43a632f6b40794.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-3.08801e-07 4.11505e-06 -0.006" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/CNC_舵向传动转接件_默认_735969920381f1e0.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-3.08801e-07 4.11505e-06 0.004" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_舵向传动蚊香板_默认_794c628cd28af753.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-3.08801e-07 4.11505e-06 -0.004" rpy="1.5708 0 0.0749016" />
+      <geometry>
+        <mesh filename="meshes/STD_等截面四点接触轴承_K09008CPO_106_90_8_默认_26c1862f8a848b63.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-3.08801e-07 -0.0409459 -0.03" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_舵轮C620电调外保护板_默认_92821790e50b2c60.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-3.08801e-07 4.11505e-06 0.0275" rpy="-3.14159 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/TB_微型滑环18路2A_默认_d4895dc5c3252eb2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-3.08801e-07 4.11505e-06 0.004" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/CNC_舵向传动件_默认_ecdbbf9bee9baeeb.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="wheel_frame_2">
+    <inertial>
+      <origin xyz="-0.00245419 0.00495604 0.00368738" rpy="0 0 0" />
+      <mass value="0.485326" />
+      <inertia ixx="0.000307082" iyy="0.000392218" izz="0.000291572" ixy="1.85413e-05" ixz="7.51096e-05" iyz="-3.49613e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.0411314 0.02815 0.0599458" rpy="3.14159 0.154212 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0411314 0.0051 0.0599458" rpy="0 -1.05533 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0347306 0.0136 0.0404707" rpy="0 -1.05533 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00341117 0.01905 0.053703" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_霍肯连杆轮架_默认_e9741fd22f383848.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0347306 0.02765 0.0404707" rpy="1.5708 0.729173 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0411314 0.02815 0.0599458" rpy="0 0.884819 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0347306 0.01845 0.0404707" rpy="0 1.51108 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0411314 0.01845 0.0599458" rpy="1.5708 -1.42539 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0411314 0.02765 0.0599458" rpy="1.5708 0.708028 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0347306 0.01845 0.0404707" rpy="1.5708 -0.969127 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.038 0.04365 0" rpy="-3.14159 -0.205201 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_5_22_M4_默认_844be473183d9a51.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0411314 0.01795 0.0599458" rpy="0 0.460496 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.038 0.03615 0" rpy="-3.14159 1.27401 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_避震器下端轴套_默认_d9850e4758bce017.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.038 0.02515 0" rpy="2.95691 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.038 0.02815 0" rpy="-3.14159 1.14411 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="9.81749e-06 0.00905 -6.89177e-05" rpy="-1.5708 -1.06317 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/RoboMaster_M3508_改268_17__默认_8be245fd2361e44c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.038 0.01795 0" rpy="-3.14159 0.192369 0" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M4防松螺母_7c39aee1f54757c2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.038 0.01845 0" rpy="-3.14159 1.14411 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.038 0.02095 0" rpy="-3.01098 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="wheel_2">
+    <inertial>
+      <origin xyz="1.80458e-07 -0.000938832 -4.55573e-11" rpy="0 0 0" />
+      <mass value="0.134943" />
+      <inertia ixx="0.000161389" iyy="0.000312836" izz="0.000161388" ixy="1.75183e-10" ixz="5.72354e-14" iyz="-1.45332e-14" />
+    </inertial>
+    <visual>
+      <origin xyz="0 -0.01 0" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_轮毂_默认_d982a2c55506f7a5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.01 0" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PU_舵轮轮毂包胶_默认_d7c2264b94b64a92.stl" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.5708 0 0" />
+      <geometry>
+        <cylinder radius="0.055" length="0.02" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="steer_3">
+    <inertial>
+      <origin xyz="-0.000193612 -0.00368275 -0.0099576" rpy="0 0 0" />
+      <mass value="0.499169" />
+      <inertia ixx="0.000547843" iyy="0.000523007" izz="0.00078188" ixy="-1.58241e-05" ixz="1.25032e-07" iyz="-5.40112e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.0284997 -0.0190541 -0.011" rpy="0 0.378982 0" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.08801e-07 0.0409459 -0.03" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_舵轮C620电调外保护板_默认_92821790e50b2c60.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.08801e-07 -4.11505e-06 -0.006" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/CNC_舵向传动转接件_默认_735969920381f1e0.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.08801e-07 0.0209459 -0.03" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_舵轮C620电调固定板_默认_2a208f05a45d1c02.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0406541 -0.013" rpy="3.14159 0.220374 0" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M4防松螺母_7c39aee1f54757c2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0136041 -0.044297" rpy="0 -1.05533 0" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0366541 -0.044297" rpy="3.14159 0.261965 0" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0225034 -0.00510412 -0.0252051" rpy="0 -1.05533 0" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0347309 -0.0361541 -0.0575293" rpy="0 0.799007 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0361541 -0.044297" rpy="0 0.460496 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0281541 -0.013" rpy="-3.14159 1.07015 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0281541 -0.044297" rpy="0 0.884819 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0347309 -0.0281541 -0.0575293" rpy="0 0.633633 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0411318 -0.00945412 -0.0380542" rpy="0 0.471915 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0225034 -0.0281541 -0.0252051" rpy="3.14159 0.167565 0" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0225034 -0.00945412 -0.0252051" rpy="0 0.460496 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0318176 -0.00995412 -0.0316297" rpy="-1.5708 -0.60382 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_小摇杆_默认_1d6d6219022dfb9f.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0347309 -0.0366541 -0.0575293" rpy="3.14159 0.167565 0" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0225034 -0.0184541 -0.0252051" rpy="0 0.884819 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0356541 -0.013" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_避震器上端轴套_默认_617db1147c43099a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0251541 -0.013" rpy="-0.0136818 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0184541 -0.044297" rpy="-1.5708 -1.19107 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0225034 -0.0184541 -0.0252051" rpy="-1.5708 -1.3227 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0276541 -0.044297" rpy="1.5708 0.757422 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0184541 -0.044297" rpy="0 0.884819 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0184541 -0.013" rpy="-3.14159 1.07015 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0225034 -0.0281541 -0.0252051" rpy="-3.14159 0.477718 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0225034 -0.0276541 -0.0252051" rpy="1.5708 -0.129183 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0381541 -0.0335" rpy="-1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/TB_星骏85mm金属避震_默认_52b05bdff9231d83.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0190712 -0.0281541 -0.0509132" rpy="1.5708 0.399748 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_大摇杆_默认_b01ba802a4b9b913.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0209541 -0.013" rpy="0.825397 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0190541 -0.044297" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_霍肯连杆_机架_默认_339f5e72981faf8f.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0144541 -0.013" rpy="-3.14159 0.101422 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_5_22_M4_默认_844be473183d9a51.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00169969 0.0293459 -0.03" rpy="0 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/RoBoMaster_C620电调_无线版_ad43a632f6b40794.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0285003 0.0209459 -0.011" rpy="0 -1.2792 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.08801e-07 -4.11505e-06 0.004" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_舵向传动蚊香板_默认_794c628cd28af753.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.08801e-07 -4.11505e-06 -0.004" rpy="1.5708 0 -3.06669" />
+      <geometry>
+        <mesh filename="meshes/STD_等截面四点接触轴承_K09008CPO_106_90_8_默认_26c1862f8a848b63.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.08801e-07 -4.11505e-06 0.0275" rpy="3.14159 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/TB_微型滑环18路2A_默认_d4895dc5c3252eb2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.08801e-07 -4.11505e-06 0.004" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/CNC_舵向传动件_默认_ecdbbf9bee9baeeb.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="wheel_frame_3">
+    <inertial>
+      <origin xyz="0.00245419 -0.00495604 0.00368738" rpy="0 0 0" />
+      <mass value="0.485326" />
+      <inertia ixx="0.000307082" iyy="0.000392218" izz="0.000291572" ixy="1.85413e-05" ixz="-7.51096e-05" iyz="3.49613e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0.0411314 -0.02815 0.0599458" rpy="3.14159 0.154212 0" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0411314 -0.0051 0.0599458" rpy="0 -1.05533 0" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0347306 -0.0136 0.0404707" rpy="0 -1.05533 0" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341117 -0.01905 0.053703" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_霍肯连杆轮架_默认_e9741fd22f383848.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0347306 -0.02765 0.0404707" rpy="1.5708 0.729173 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0411314 -0.02815 0.0599458" rpy="0 0.884819 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0347306 -0.01845 0.0404707" rpy="0 1.51108 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0411314 -0.01845 0.0599458" rpy="1.5708 -1.42539 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0411314 -0.02765 0.0599458" rpy="1.5708 0.708028 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0347306 -0.01845 0.0404707" rpy="1.5708 -0.969127 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.038 -0.04365 0" rpy="3.14159 -0.205201 0" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_5_22_M4_默认_844be473183d9a51.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0411314 -0.01795 0.0599458" rpy="0 0.460496 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.038 -0.03615 0" rpy="-3.14159 1.27401 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_避震器下端轴套_默认_d9850e4758bce017.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.038 -0.02515 0" rpy="2.95691 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.038 -0.02815 0" rpy="-3.14159 1.14411 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-9.81749e-06 -0.00905 -6.89177e-05" rpy="-1.5708 -1.06317 0" />
+      <geometry>
+        <mesh filename="meshes/RoboMaster_M3508_改268_17__默认_8be245fd2361e44c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.038 -0.01795 0" rpy="-3.14159 0.192369 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M4防松螺母_7c39aee1f54757c2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.038 -0.01845 0" rpy="-3.14159 1.14411 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.038 -0.02095 0" rpy="-3.01098 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="wheel_3">
+    <inertial>
+      <origin xyz="-1.80458e-07 0.000938832 -4.55573e-11" rpy="0 0 0" />
+      <mass value="0.134943" />
+      <inertia ixx="0.000161389" iyy="0.000312836" izz="0.000161388" ixy="1.75183e-10" ixz="-5.72354e-14" iyz="1.45332e-14" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0.01 0" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_轮毂_默认_d982a2c55506f7a5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0.01 0" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PU_舵轮轮毂包胶_默认_d7c2264b94b64a92.stl" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.5708 0 0" />
+      <geometry>
+        <cylinder radius="0.055" length="0.02" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="steer_4">
+    <inertial>
+      <origin xyz="-0.000193612 -0.00368275 -0.0099576" rpy="0 0 0" />
+      <mass value="0.499169" />
+      <inertia ixx="0.000547843" iyy="0.000523007" izz="0.00078188" ixy="-1.58241e-05" ixz="1.25032e-07" iyz="-5.40112e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.0284997 -0.0190541 -0.011" rpy="0 0.378982 0" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0285003 0.0209459 -0.011" rpy="0 -1.2792 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.08801e-07 0.0209459 -0.03" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_舵轮C620电调固定板_默认_2a208f05a45d1c02.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.08801e-07 0.0409459 -0.03" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_舵轮C620电调外保护板_默认_92821790e50b2c60.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0406541 -0.013" rpy="3.14159 0.220374 0" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M4防松螺母_7c39aee1f54757c2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0136041 -0.044297" rpy="0 -1.05533 0" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0366541 -0.044297" rpy="3.14159 0.261965 0" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0225034 -0.00510412 -0.0252051" rpy="0 -1.05533 0" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0347309 -0.0361541 -0.0575293" rpy="0 0.799007 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0361541 -0.044297" rpy="0 0.460496 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0281541 -0.013" rpy="-3.14159 1.07015 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0281541 -0.044297" rpy="0 0.884819 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0347309 -0.0281541 -0.0575293" rpy="0 0.633633 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0411318 -0.00945412 -0.0380542" rpy="0 0.471915 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0225034 -0.0281541 -0.0252051" rpy="3.14159 0.167565 0" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0225034 -0.00945412 -0.0252051" rpy="0 0.460496 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0318176 -0.00995412 -0.0316297" rpy="-1.5708 -0.60382 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_小摇杆_默认_1d6d6219022dfb9f.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0347309 -0.0366541 -0.0575293" rpy="3.14159 0.167565 0" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0225034 -0.0184541 -0.0252051" rpy="0 0.884819 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0356541 -0.013" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_避震器上端轴套_默认_617db1147c43099a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0251541 -0.013" rpy="-0.0136818 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0184541 -0.044297" rpy="-1.5708 -1.19107 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0225034 -0.0184541 -0.0252051" rpy="-1.5708 -1.3227 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0276541 -0.044297" rpy="1.5708 0.757422 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0184541 -0.044297" rpy="0 0.884819 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0184541 -0.013" rpy="-3.14159 1.07015 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0225034 -0.0281541 -0.0252051" rpy="-3.14159 0.477718 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0225034 -0.0276541 -0.0252051" rpy="1.5708 -0.129183 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0381541 -0.0335" rpy="-1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/TB_星骏85mm金属避震_默认_52b05bdff9231d83.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0190712 -0.0281541 -0.0509132" rpy="1.5708 0.399748 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_大摇杆_默认_b01ba802a4b9b913.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0209541 -0.013" rpy="0.825397 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341148 -0.0190541 -0.044297" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_霍肯连杆_机架_默认_339f5e72981faf8f.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0379997 -0.0144541 -0.013" rpy="-3.14159 0.101422 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_5_22_M4_默认_844be473183d9a51.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00169969 0.0293459 -0.03" rpy="0 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/RoBoMaster_C620电调_无线版_ad43a632f6b40794.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.08801e-07 -4.11505e-06 -0.006" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/CNC_舵向传动转接件_默认_735969920381f1e0.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.08801e-07 -4.11505e-06 0.004" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_舵向传动蚊香板_默认_794c628cd28af753.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.08801e-07 -4.11505e-06 -0.004" rpy="1.5708 0 -3.06669" />
+      <geometry>
+        <mesh filename="meshes/STD_等截面四点接触轴承_K09008CPO_106_90_8_默认_26c1862f8a848b63.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.08801e-07 -4.11505e-06 0.0275" rpy="3.14159 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/TB_微型滑环18路2A_默认_d4895dc5c3252eb2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.08801e-07 -4.11505e-06 0.004" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/CNC_舵向传动件_默认_ecdbbf9bee9baeeb.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="wheel_frame_4">
+    <inertial>
+      <origin xyz="0.00245419 -0.00495604 0.00368738" rpy="0 0 0" />
+      <mass value="0.485326" />
+      <inertia ixx="0.000307082" iyy="0.000392218" izz="0.000291572" ixy="1.85413e-05" ixz="-7.51096e-05" iyz="3.49613e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0.0411314 -0.02815 0.0599458" rpy="3.14159 0.154212 0" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0411314 -0.0051 0.0599458" rpy="0 -1.05533 0" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0347306 -0.0136 0.0404707" rpy="0 -1.05533 0" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00341117 -0.01905 0.053703" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_霍肯连杆轮架_默认_e9741fd22f383848.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0347306 -0.02765 0.0404707" rpy="1.5708 0.729173 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0411314 -0.02815 0.0599458" rpy="0 0.884819 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0347306 -0.01845 0.0404707" rpy="0 1.51108 0" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0411314 -0.01845 0.0599458" rpy="1.5708 -1.42539 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0411314 -0.02765 0.0599458" rpy="1.5708 0.708028 0" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0347306 -0.01845 0.0404707" rpy="1.5708 -0.969127 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.038 -0.04365 0" rpy="3.14159 -0.205201 0" />
+      <geometry>
+        <mesh filename="meshes/STD_塞打螺栓_5_22_M4_默认_844be473183d9a51.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0411314 -0.01795 0.0599458" rpy="0 0.460496 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.038 -0.03615 0" rpy="-3.14159 1.27401 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_避震器下端轴套_默认_d9850e4758bce017.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.038 -0.02515 0" rpy="2.95691 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.038 -0.02815 0" rpy="-3.14159 1.14411 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-9.81749e-06 -0.00905 -6.89177e-05" rpy="-1.5708 -1.06317 0" />
+      <geometry>
+        <mesh filename="meshes/RoboMaster_M3508_改268_17__默认_8be245fd2361e44c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.038 -0.01795 0" rpy="-3.14159 0.192369 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_防松螺母_M4防松螺母_7c39aee1f54757c2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.038 -0.01845 0" rpy="-3.14159 1.14411 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.038 -0.02095 0" rpy="-3.01098 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="wheel_4">
+    <inertial>
+      <origin xyz="-1.80458e-07 0.000938832 -4.55573e-11" rpy="0 0 0" />
+      <mass value="0.134943" />
+      <inertia ixx="0.000161389" iyy="0.000312836" izz="0.000161388" ixy="1.75183e-10" ixz="-5.72354e-14" iyz="1.45332e-14" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0.01 0" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_轮毂_默认_d982a2c55506f7a5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0.01 0" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PU_舵轮轮毂包胶_默认_d7c2264b94b64a92.stl" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.5708 0 0" />
+      <geometry>
+        <cylinder radius="0.055" length="0.02" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="big_yaw">
+    <inertial>
+      <origin xyz="-0.0244438 -0.00678398 0.0505218" rpy="0 0 0" />
+      <mass value="4.31627" />
+      <inertia ixx="0.0408957" iyy="0.0349582" izz="0.0584872" ixy="-0.00228357" ixz="0.00190889" iyz="-0.00356393" />
+    </inertial>
+    <visual>
+      <origin xyz="1.838e-09 -6.56441e-09 0.032" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_5_CF_大Yaw底板_默认_5c16763a897e7a53.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00961465 0.107039 0.157" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_云台电子元件保护盖_默认_43f17ca2d3c6dd10.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0789353 0.125539 0.14675" rpy="1.5708 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/TB_固菲亚_1230A_12_14_外_默认_ee8e34efdc71a2c8.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0693853 0.125539 0.1563" rpy="-1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/TB_固菲亚_1230A_12_14_中_默认_52dc38476e8eddea.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00313535 0.138039 0.037" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0736353 0.138039 0.049" rpy="1.5708 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0796353 0.138039 0.131" rpy="-1.5708 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0528647 0.141039 0.097" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_固定小电脑侧板_默认_11190089a26c6cc3.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0123647 0.123539 0.097" rpy="0 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_Jeston保护壳_前板_默认_fdc868c68ecb0d96.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0528647 0.123539 0.037" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_Jeston保护壳_左右侧板_默认_c08269aa6ed81168.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0528647 0.0960389 0.097" rpy="0 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_Jeston保护壳_底座_默认_b159dfab11c9cfcf.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0528647 0.123539 0.157" rpy="-3.14159 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_Jeston保护壳_左右侧板_默认_c08269aa6ed81168.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0528647 0.141039 0.097" rpy="0 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_Jeston保护壳_顶盖_默认_4fa77820d4d4b146.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0963647 0.123539 0.097" rpy="0 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_Jeston保护壳_后盖_默认_147f0c0ff9079732.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0576353 -0.142961 0.1202" rpy="3.14159 0 0" />
+      <geometry>
+        <mesh filename="meshes/主控模块_无线版_b4ec7bd2fb1d8ebb.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0516213 -0.119198 0.0384" rpy="1.5708 0 -2.22358" />
+      <geometry>
+        <mesh filename="meshes/CNC_小Yaw传动垫块_默认_c209ba510fe31ffa.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0416353 -0.0679611 0.158" rpy="-3.14159 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0416353 0.0600389 0.09" rpy="-1.5708 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0126353 -0.118961 0.158" rpy="-3.14159 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0846353 0.0750389 0.155" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0816353 0.0290389 0.158" rpy="-3.14159 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.172706 -0.044 0.151" rpy="-1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/TB_BCAS碰珠母卡扣32mm款_默认_10306dee5c420f2c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0220353 0.127539 0.119" rpy="-3.14159 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/顶盖_默认_0dd4fa257b146278.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.838e-09 -6.56441e-09 0.161" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_弹仓盖_固定__默认_bad1eab3adadf228.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.102895 -0.082 0.1603" rpy="-1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/TB_固菲亚_1230A_12_14_中_默认_52dc38476e8eddea.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0888953 -0.082 0.1603" rpy="-1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/TB_固菲亚_1230A_12_14_外_默认_ee8e34efdc71a2c8.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0888953 -0.00600001 0.1603" rpy="-1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/TB_固菲亚_1230A_12_14_外_默认_ee8e34efdc71a2c8.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.102895 -0.00600001 0.1603" rpy="-1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/TB_固菲亚_1230A_12_14_中_默认_52dc38476e8eddea.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0476353 -0.0294611 0.099" rpy="3.14159 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0186353 -0.0939611 0.142" rpy="1.5708 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0186353 -0.0939611 0.092" rpy="1.5708 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.178206 -0.044 0.157" rpy="3.14159 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/TB_BCAS碰珠公卡扣32MM款_默认_01b2571d00b7d743.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0416353 -0.0449611 0.136" rpy="1.5708 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0186353 -0.136961 0.092" rpy="1.5708 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0816353 0.101039 0.092" rpy="-1.5708 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0846353 0.104039 0.142" rpy="-3.14159 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0816353 0.0860389 0.1115" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_弹仓壁5_沿弧形逆时__默认_148e7b2279bf59c4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0416353 -0.0129611 0.1115" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_弹仓壁3_沿弧形逆时__默认_c081c62ad007bf5b.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0596353 -0.0419611 0.1315" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_弹仓壁7_侧挡板_默认_03e0e99db15cf99b.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0596353 0.0125389 0.102" rpy="0 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_弹仓壁6_上挡板_默认_e1556f7f30a5a3c2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0596353 0.0630389 0.1125" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_弹仓壁4_沿弧形逆时__默认_f0363699ad1896c5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0126353 -0.116961 0.1115" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_弹仓壁1_沿弧形逆时__默认_2c4baec5db4eab4f.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0186353 -0.136961 0.142" rpy="1.5708 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.838e-09 -6.56441e-09 0.037" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_弹仓底座_默认_022bb47928414c24.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0626353 0.0600389 0.102" rpy="-1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.838e-09 -6.56441e-09 0.062" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_弧形弹仓壁_默认_4b139983da69c32d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0261353 -0.0909611 0.1115" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_弹仓壁2_沿弧形逆时__默认_a83f4ce777b195a1.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0516213 -0.119198 0.057" rpy="1.5708 0 -1.69998" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_小YawS5M44T同步轮_主动轮挡板_默认_d84cadcd2b49e8f4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0363635 -0.147894 0.032" rpy="1.5708 0 1.0821" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_小Yaw张紧块_默认_f3ff80c63cb4aaf2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0516213 -0.119198 0.037" rpy="1.5708 0 -0.488692" />
+      <geometry>
+        <mesh filename="meshes/CNC_小Yaw4310张紧板_默认_b6120dca68900c8e.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0516213 -0.119198 0.0379" rpy="-1.5708 0 1.41456" />
+      <geometry>
+        <mesh filename="meshes/DM_J4310_2EC_默认_f208541c1be18839.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.115 -0.044 0.0186" rpy="-3.14159 0 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_小Yaw弹链延长件1_下_默认_e41bae780f871da0.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.115 -6.5644e-09 0.0386" rpy="-1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_小Yaw弹链延长件2_左_默认_e72489c8ad54a47b.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.047 -0.05 0.027" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_分层片_默认_34cd6a86a4f9f7a4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.115 -6.5644e-09 0.0386" rpy="-1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_小Yaw弹链延长件2_右_默认_eae67b17255c7162.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.115 -0.044 0.0186" rpy="-3.14159 0 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_小Yaw弹链延长件1_上_默认_974e18f473b75927.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.104 -0.02 0.0512" rpy="1.5708 0 3.05605" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_渐开线10齿拨盘_默认_d763910736f5367d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.104 -0.02 -0.00790003" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_DM4310电机固定板_默认_9a4db947c93d0870.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.104 -0.02 0.0446" rpy="-1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/DM_J4310_2EC_默认_f208541c1be18839.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.104 -0.02 0.0201" rpy="1.5708 0 2.21221" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_下拨爪_默认_506e94204f0d4e75.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.104 -0.02 0.00659997" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_拨盘壁_默认_f2f655b4413a46e8.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0516213 -0.119198 0.044" rpy="3.14159 0 3.01241" />
+      <geometry>
+        <mesh filename="meshes/CNC_小Yaw轴S5M44T同步轮_主动轮_默认_ed8dd2dac4684b5f.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.838e-09 -6.56441e-09 0.032" rpy="1.5708 0 -2.35619" />
+      <geometry>
+        <mesh filename="meshes/CNC_Yaw轴传动件_默认_68b17a9c074ec448.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.838e-09 -6.56441e-09 -3.09295e-08" rpy="3.14159 0 2.4619" />
+      <geometry>
+        <mesh filename="meshes/STD_交叉滚子轴承_RA7008UUCC0P5_70_86_8_Default_5268fa9f274342ad.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.838e-09 -6.56441e-09 -0.0266" rpy="0 0 -0.261799" />
+      <geometry>
+        <mesh filename="meshes/TB_默孚龙滑环24线_2A_22_默认_961e8c01a3c09241.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.838e-09 -6.56441e-09 -0.02615" rpy="1.5708 0 0.447501" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_交滚轴承内圈定位隔套_默认_fe985238d81017a3.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.838e-09 -6.56441e-09 -0.02565" rpy="0 0 1.8326" />
+      <geometry>
+        <mesh filename="meshes/CNC_大YawS5M44T同步轮_从动轮_默认_ed4df0b977413bb6.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.838e-09 -6.56441e-09 -0.04065" rpy="1.5708 0 -0.785398" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_同步轮从动轮挡板_默认_7e518341c4ad7d4b.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.115 -6.56441e-09 0.037" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/CNC_小Yaw底板_默认_e21e295672eeb4a5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0500353 0.133027 0.119" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/喵板_默认_9980e899fdb2f5e0.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0336354 0.135539 0.067" rpy="-1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/六路分电板_默认_72bc36b600e66dce.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0796353 0.124539 0.092" rpy="1.5708 1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_滑环集线板保护壳_默认_f9293a31fe24f1d4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0756353 0.124539 0.0899999" rpy="-1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/滑环集线板_默认_2a9464da66ca2845.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0221353 0.141039 0.119" rpy="3.14159 0 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_小pitch喵板固定座_默认_8677628149b7bfc9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.838e-09 -6.56441e-09 0.161" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_弹仓盖_翻盖__默认_3a874856e8f23c3c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.104 -0.02 0.0322" rpy="1.5708 0 2.21221" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_上拨爪_默认_607abbbe814cf921.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.104 -0.02 0.032" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_笔筒_默认_73442f534a3d3de4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0336353 0.141039 0.067" rpy="3.14159 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_分电板保护壳_默认_3f492e2132b9b8dd.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0303647 0.107739 0.051" rpy="-1.5708 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/TB_Jeston_Orin_Nano_默认_1261cf5bf8b513c7.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="small_yaw">
+    <inertial>
+      <origin xyz="-0.0264924 0.004165 0.0328786" rpy="0 0 0" />
+      <mass value="0.804302" />
+      <inertia ixx="0.000680643" iyy="0.00114483" izz="0.00113943" ixy="7.8396e-05" ixz="0.000187569" iyz="-2.2246e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="1.49749e-06 -1.85107e-06 0.00253697" rpy="0 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_超薄交叉滚子轴承_CRBTF205AT_20_53_5_默认_89191f403c286153.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.49749e-06 -1.85107e-06 0.014537" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_侧供弹链转接件_左_默认_6254c62ac5b60e44.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.49749e-06 -1.85107e-06 0.014537" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_侧供弹链转接件_右_默认_5df8528760571132.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.49749e-06 -0.0200019 0.035537" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_大pitch侧供弹链固定座_默认_1b1226d694e382b2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.49749e-06 0.0255981 0.036537" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_大pitch4310电机固定座_默认_e5a1048c16f7a622.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0529985 0.0254981 0.043037" rpy="-3.14159 0 0" />
+      <geometry>
+        <mesh filename="meshes/DM_J4310_2EC_默认_f208541c1be18839.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0045015 0.00279815 0.064537" rpy="1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_大pitch缓冲板_默认_d251b2d42a0d19f6.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0045015 0.00279815 0.069537" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/TPU95A_大pitch缓冲板_默认_e9fddaa9241c0cbc.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.49749e-06 -0.0260019 0.039537" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_大pitch支撑轴_默认_0051d736a029b044.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.49749e-06 0.0315981 0.039537" rpy="-1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_大pitch转轴_默认_332ca09266e913f2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.49749e-06 -1.85107e-06 -0.000963026" rpy="1.5708 0 -1.5966" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_小YawS5M44T同步轮_从动轮挡板_默认_de4686d05585b5a0.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="1.49749e-06 -1.85107e-06 0.020537" rpy="0 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_小Yaw轴S5M44T同步轮_从动轮_默认_92b15b27d6ba00a7.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0320015 -0.0200019 0.014537" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_小Yaw从动轮转接件_默认_afd421cafc8c47f4.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0826665 0.0400981 0.0226456" rpy="-1.5708 -1.42044 0" />
+      <geometry>
+        <mesh filename="meshes/STD_垫片_M5_7_0_5_默认_2cc482daa085930d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0826665 0.0356981 0.0226456" rpy="-2.88903 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_F695ZZ_5_13_15_1_4__默认_e2b416c4103c3263.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0826665 0.0360981 0.0226456" rpy="-2.0589 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_F695ZZ_5_13_15_1_4__默认_e2b416c4103c3263.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0529985 0.0259981 0.043037" rpy="1.5708 0.602163 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_大pitch四连杆_主动杆_默认_b180191d251d67f3.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0826665 0.0311981 0.0226456" rpy="-1.5708 1.05527 0" />
+      <geometry>
+        <mesh filename="meshes/STD_垫片_M5_7_0_5_默认_2cc482daa085930d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0753556 0.0405981 0.0412615" rpy="1.5708 1.19657 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_大pitch四连杆_连杆_默认_019e542965de4e48.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0826665 0.0445981 0.0226456" rpy="-1.5708 1.05527 0" />
+      <geometry>
+        <mesh filename="meshes/STD_垫片_M5_7_0_5_默认_2cc482daa085930d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0680446 0.0400981 0.0598773" rpy="-1.5708 1.05527 0" />
+      <geometry>
+        <mesh filename="meshes/STD_垫片_M5_7_0_5_默认_2cc482daa085930d.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="fold">
+    <inertial>
+      <origin xyz="-0.0556838 -0.0198371 0.0248712" rpy="0 0 0" />
+      <mass value="0.40476" />
+      <inertia ixx="0.00131462" iyy="0.00114795" izz="0.0019562" ixy="8.56132e-05" ixz="0.000393902" iyz="-1.07678e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.107513 -0.0428 0.0532995" rpy="0 1.45318 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_大小pitch轴承座_默认_21cfe3c818597fbd.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.107513 0.0398 0.0532995" rpy="1.5708 1.43598 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_小pitch传动件_从动轮48T_默认_0c7d855adbd1b5a6.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.92445e-07 -0.0508 -4.80455e-07" rpy="1.5708 0.00226832 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_大pitch侧供弹链支撑板_默认_cd5b04c5092ccfdd.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.107513 -0.0508 0.0532995" rpy="-3.14159 0.460244 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_侧供弹链连接件_默认_89307b8189528c49.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0948943 -0.0683355 0.048439" rpy="-1.15406 -0.201325 1.99509" />
+      <geometry>
+        <mesh filename="meshes/STD_微型轴承_3_6_2_5_默认_417d6aed76dcc186.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.055866 -0.0818 0.0223938" rpy="2.03104 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_侧供弹链内板_内_默认_a13b25306f06f52c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0516465 -0.0818 0.0309053" rpy="-1.11055 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_侧供弹链内板_内_默认_a13b25306f06f52c.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0115078 -0.0683355 0.00709992" rpy="-1.15406 -0.201325 1.99509" />
+      <geometry>
+        <mesh filename="meshes/STD_微型轴承_3_6_2_5_默认_417d6aed76dcc186.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.114228 -0.0793 0.0580237" rpy="-1.18731 -0.261063 2.13992" />
+      <geometry>
+        <mesh filename="meshes/STD_微型轴承_3_6_2_5_默认_417d6aed76dcc186.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00369687 -0.0853061 -0.000437841" rpy="-1.1244 -0.116046 1.80816" />
+      <geometry>
+        <mesh filename="meshes/STD_微型轴承_3_6_2_5_默认_417d6aed76dcc186.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00168426 -0.0899147 0.00222987" rpy="-1.11055 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_微型轴承_3_6_2_5_默认_417d6aed76dcc186.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.104718 -0.0899147 0.053309" rpy="-1.18275 -0.254022 2.122" />
+      <geometry>
+        <mesh filename="meshes/STD_微型轴承_3_6_2_5_默认_417d6aed76dcc186.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0984514 -0.0928118 0.0502024" rpy="-1.19976 -0.278885 2.18658" />
+      <geometry>
+        <mesh filename="meshes/STD_微型轴承_3_6_2_5_默认_417d6aed76dcc186.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.00795072 -0.0928118 0.00533648" rpy="-1.11055 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_微型轴承_3_6_2_5_默认_417d6aed76dcc186.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.055866 -0.0818 0.0223938" rpy="2.03104 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_侧供弹链内板_外_默认_2a90f28233692771.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.00782595 -0.0793 -0.00248485" rpy="-1.15655 -0.206654 2.00742" />
+      <geometry>
+        <mesh filename="meshes/STD_微型轴承_3_6_2_5_默认_417d6aed76dcc186.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0516465 -0.0818 0.0309053" rpy="-1.11055 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_侧供弹链内板_外_默认_2a90f28233692771.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0104216 -0.0723057 -0.00377165" rpy="-1.11142 0.0293146 1.51161" />
+      <geometry>
+        <mesh filename="meshes/STD_微型轴承_3_6_2_5_默认_417d6aed76dcc186.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.116824 -0.0723057 0.0593105" rpy="-1.15406 -0.201325 1.99509" />
+      <geometry>
+        <mesh filename="meshes/STD_微型轴承_3_6_2_5_默认_417d6aed76dcc186.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.110099 -0.0853061 0.0559767" rpy="-1.18405 -0.256059 2.12716" />
+      <geometry>
+        <mesh filename="meshes/STD_微型轴承_3_6_2_5_默认_417d6aed76dcc186.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0577538 -0.0818 0.018586" rpy="-1.11055 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_侧供弹链外板_默认_1cb4f32b9061c811.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0484263 -0.0818 0.0374008" rpy="-1.11055 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_侧供弹链外板_默认_1cb4f32b9061c811.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0680457 0.0418 0.0203399" rpy="-1.5708 1.06398 0" />
+      <geometry>
+        <mesh filename="meshes/STD_垫片_M5_7_0_5_默认_2cc482daa085930d.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0680457 0.0473 0.0203399" rpy="-1.24525 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_F695ZZ_5_13_15_1_4__默认_e2b416c4103c3263.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0680457 0.0463 0.0203399" rpy="2.64943 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁法兰轴承_F695ZZ_5_13_15_1_4__默认_e2b416c4103c3263.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.92445e-07 0.0433 -4.80455e-07" rpy="1.5708 0.00226832 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_大pitch四连杆_连架杆_默认_98620116c3f51956.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.92445e-07 -0.0428 -4.80455e-07" rpy="3.14159 -0.0221043 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_大小pitch轴承座_默认_21cfe3c818597fbd.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.92445e-07 0.0428 -4.80455e-07" rpy="0 0.00226832 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_大小pitch轴承座_默认_21cfe3c818597fbd.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.92445e-07 -0.0508 -4.80455e-07" rpy="-3.14159 0.460244 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_侧供弹链连接件_默认_89307b8189528c49.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.92445e-07 -0.0393 -4.80455e-07" rpy="3.14159 0.399168 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁深沟球轴承_25_32_7_默认_1b0542092007f335.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="3.92445e-07 0.0393 -4.80455e-07" rpy="3.14159 0.97066 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁深沟球轴承_25_32_7_默认_1b0542092007f335.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0680457 0.0513 0.0203399" rpy="-1.5708 1.05527 0" />
+      <geometry>
+        <mesh filename="meshes/STD_垫片_M5_7_0_5_默认_2cc482daa085930d.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="pitch">
+    <inertial>
+      <origin xyz="0.0496486 0.0046629 0.00112203" rpy="0 0 0" />
+      <mass value="1.2455" />
+      <inertia ixx="0.00184904" iyy="0.0094695" izz="0.0107301" ixy="-0.000512558" ixz="-0.000351374" iyz="1.78125e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="-5.56256e-07 -0.00175 -0.0310386" rpy="-3.14159 0 0" />
+      <geometry>
+        <mesh filename="meshes/通信_默认_f0b803c0afd607dc.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-5.41016e-07 -0.00174999 -0.0202002" rpy="-1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_陀螺仪保护外壳_默认_16edf05512bbc7b8.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-5.56256e-07 -0.00175 -0.0267386" rpy="0 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/陀螺仪_默认_a93ec6cb2c5abcd6.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.112999 0.05195 0.00369975" rpy="-1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_CS016相机保护壳_默认_588893ea08348ada.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.156999 0.08195 -0.0172002" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.178999 -0.08305 0.0151998" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.192999 0.05445 -0.0172002" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.198999 0.05195 0.00199975" rpy="-1.5708 0 1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_3_PMMA_相机镜头保护_默认_1af8a8ce5e3c0077.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.136999 -0.08305 0.0151998" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.156499 0.08695 0.00199975" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_发射左右侧板_默认_2517768395735d28.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.178999 0.08195 0.0151998" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.136999 0.08195 0.0151998" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.156499 -0.08605 0.00199975" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_发射左右侧板_默认_2517768395735d28.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.156999 -0.08305 -0.0172002" rpy="1.5708 0 3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0569995 -0.0367285 0.0119998" rpy="-1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/自制摩擦轮_默认_f6998bcbcef50b85.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0515005 0.04055 -0.00330025" rpy="1.5708 1.13018 3.14159" />
+      <geometry>
+        <mesh filename="meshes/PL_2_CF_小pitch传动件_主动轮22T外挡板_默认_1fe018e20c0f39cb.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0515005 0.04255 -0.00330025" rpy="1.5708 1.13018 3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_小pitch传动件_主动轮22T_默认_0f35e1d19eaf4fe5.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-5.41016e-07 0.03705 -2.47202e-07" rpy="3.14159 -0.739336 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁深沟球轴承_25_32_7_默认_1b0542092007f335.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0569995 -0.000549987 -0.0202002" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_4_CF_发射下板_默认_f01ae494c43170d0.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-5.41016e-07 -0.03705 -2.47202e-07" rpy="3.14159 -1.54507 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/STD_薄壁深沟球轴承_25_32_7_默认_1b0542092007f335.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0569995 0.0356285 0.0119998" rpy="-1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/自制摩擦轮_默认_f6998bcbcef50b85.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-5.41016e-07 -0.02405 -2.47202e-07" rpy="3.14159 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_摩擦轮弹链转接件_上_默认_c7fa83340bd4626a.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0889995 -0.000549987 -0.0202002" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_3_CF_图传测速相机固定板_默认_6aa8bb299b57f9a9.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-5.41016e-07 -0.02405 -2.47202e-07" rpy="3.14159 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_摩擦轮弹链转接件_下_默认_cc4b9f5ad2ce8f69.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.188213 0.05195 0.00369975" rpy="0 -1.36707 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/TB_MVL_HF0628M_6MPE_默认_3ea26f9b64843e90.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.137599 0.05195 0.00369975" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/TB_MV_CS016_10UMUC_默认_1a3ffbaed9e18495.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0569995 -0.000549987 0.0211998" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PL_4_CF_发射上板_默认_e6e451c804ae9571.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.147398 -0.0555493 -0.0155792" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/RoboMaster_相机图传模块_发射端__默认_4af92da3d0df12b2.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0389995 0.000950013 -0.0114002" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/STD_微型轴承_3_7_3_默认_fa767ff760ac2639.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0569995 -0.0367285 -0.00650025" rpy="-1.5708 0 -2.59129" />
+      <geometry>
+        <mesh filename="meshes/PU45A_摩擦轮包胶_默认_b9aee9e37fbdbd1e.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0569995 -0.0367285 -0.0165002" rpy="-1.5708 0 -1.69453" />
+      <geometry>
+        <mesh filename="meshes/CNC_摩擦轮铝芯_默认_e0d86717b20b5ef7.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0569995 0.0356285 -0.00650025" rpy="-1.5708 0 -1.02049" />
+      <geometry>
+        <mesh filename="meshes/PU45A_摩擦轮包胶_默认_b9aee9e37fbdbd1e.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0569995 0.0356285 -0.0165002" rpy="-1.5708 0 -0.123735" />
+      <geometry>
+        <mesh filename="meshes/CNC_摩擦轮铝芯_默认_e0d86717b20b5ef7.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0389995 -0.000549987 0.0113998" rpy="1.5708 0.131 0" />
+      <geometry>
+        <mesh filename="meshes/STD_U型轴承_内3外7槽宽1_2深0_3_默认_3ef99a0bb2bea05e.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.0249995 -0.000549987 -0.0162002" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/PETG_CF_17mm枪管_默认_a443a38efa9dfdd0.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.239728 0.0207457 -0.0542673" rpy="1.5708 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/测速模块17mm_无线版_38b77085f690b79e.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-5.41016e-07 -0.02455 0.00249975" rpy="1.5708 0 0" />
+      <geometry>
+        <mesh filename="meshes/CNC_小pitch支撑件_默认_618daac0eb910132.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.0515005 0.02095 -0.00330025" rpy="-3.14159 0.375124 0" />
+      <geometry>
+        <mesh filename="meshes/DM_J4310_2EC_默认_f208541c1be18839.stl" />
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-5.41016e-07 0.02105 0.00249975" rpy="1.5708 0 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/CNC_小pitch传动件_默认_a6fac35b1ff5a69a.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <joint name="steer_1" type="continuous">
+    <parent link="chassis" />
+    <child link="steer_1" />
+    <origin xyz="0.200997 0.200997 0.086" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <joint name="suspension_1" type="prismatic">
+    <parent link="steer_1" />
+    <child link="wheel_frame_1" />
+    <origin xyz="-3.08801e-07 4.11483e-06 -0.098" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="0" upper="0.010732" effort="1000" velocity="5" />
+  </joint>
+  <joint name="wheel_1" type="continuous">
+    <parent link="wheel_frame_1" />
+    <child link="wheel_1" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <joint name="steer_2" type="continuous">
+    <parent link="chassis" />
+    <child link="steer_2" />
+    <origin xyz="-0.200997 0.200997 0.086" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <joint name="suspension_2" type="prismatic">
+    <parent link="steer_2" />
+    <child link="wheel_frame_2" />
+    <origin xyz="-3.08801e-07 4.11483e-06 -0.098" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="0" upper="0.010732" effort="1000" velocity="5" />
+  </joint>
+  <joint name="wheel_2" type="continuous">
+    <parent link="wheel_frame_2" />
+    <child link="wheel_2" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <joint name="steer_3" type="continuous">
+    <parent link="chassis" />
+    <child link="steer_3" />
+    <origin xyz="-0.200997 -0.200997 0.086" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <joint name="suspension_3" type="prismatic">
+    <parent link="steer_3" />
+    <child link="wheel_frame_3" />
+    <origin xyz="3.08801e-07 -4.11483e-06 -0.098" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="0" upper="0.010732" effort="1000" velocity="5" />
+  </joint>
+  <joint name="wheel_3" type="continuous">
+    <parent link="wheel_frame_3" />
+    <child link="wheel_3" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <joint name="steer_4" type="continuous">
+    <parent link="chassis" />
+    <child link="steer_4" />
+    <origin xyz="0.200997 -0.200997 0.086" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <joint name="suspension_4" type="prismatic">
+    <parent link="steer_4" />
+    <child link="wheel_frame_4" />
+    <origin xyz="3.08801e-07 -4.11483e-06 -0.098" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="0" upper="0.010732" effort="1000" velocity="5" />
+  </joint>
+  <joint name="wheel_4" type="continuous">
+    <parent link="wheel_frame_4" />
+    <child link="wheel_4" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <joint name="big_yaw" type="continuous">
+    <parent link="chassis" />
+    <child link="big_yaw" />
+    <origin xyz="-1.838e-09 6.56441e-09 0.0209" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <joint name="small_yaw" type="continuous">
+    <parent link="big_yaw" />
+    <child link="small_yaw" />
+    <origin xyz="0.114999 1.8445e-06 0.045463" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <joint name="fold" type="continuous">
+    <parent link="small_yaw" />
+    <child link="fold" />
+    <origin xyz="1.10504e-06 0.00279814 0.0395375" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <joint name="pitch" type="continuous">
+    <parent link="fold" />
+    <child link="pitch" />
+    <origin xyz="-0.107512 -0.00225 0.0532998" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+  </joint>
+</robot>

@@ -1,0 +1,4 @@
+# SolidWorks 导出（约 260 MB）与由它生成的减面网格、渲染图不入库，按 README 在本机生成
+*/cad_export/
+*/meshes/
+*/render/

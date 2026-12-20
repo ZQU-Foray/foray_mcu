@@ -1,0 +1,918 @@
+<!-- 由 tool/robot_model/build_infantry.py 生成，不要手改 -->
+<mujoco model="infantry">
+  <compiler angle="radian" meshdir="meshes" inertiafromgeom="false" />
+  <option timestep="0.0005" integrator="implicitfast" />
+  <visual>
+    <global offwidth="1600" offheight="1200" />
+  </visual>
+  <default>
+    <geom contype="0" conaffinity="0" group="1" density="0" rgba=".7 .7 .7 1" />
+  </default>
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" width="512" height="512" rgb1=".2 .3 .4" rgb2=".3 .4 .5" />
+    <material name="grid" texture="grid" texrepeat="8 8" />
+    <mesh name="m0" file="STD_铝柱_M3_40_默认_351fefbdd9bb2f16.stl" inertia="shell" />
+    <mesh name="m1" file="PETG_CF_舵轮C620电调外保护板_默认_92821790e50b2c60.stl" inertia="shell" />
+    <mesh name="m2" file="CNC_舵向传动转接件_默认_735969920381f1e0.stl" inertia="shell" />
+    <mesh name="m3" file="STD_防松螺母_M4防松螺母_7c39aee1f54757c2.stl" inertia="shell" />
+    <mesh name="m4" file="STD_塞打螺栓_6_18_M5_默认_4ce1674ec2035046.stl" inertia="shell" />
+    <mesh name="m5" file="STD_防松螺母_M5防松螺母_3b463268d4ce1cc5.stl" inertia="shell" />
+    <mesh name="m6" file="STD_超薄平垫片_6_8_0_5_默认_a914cf3f247acff2.stl" inertia="shell" />
+    <mesh name="m7" file="STD_超薄平垫片_5_7_0_5_默认_cb51ef1a514bd6d9.stl" inertia="shell" />
+    <mesh name="m8" file="CNC_小摇杆_默认_1d6d6219022dfb9f.stl" inertia="shell" />
+    <mesh name="m9" file="CNC_霍肯连杆轮架_默认_e9741fd22f383848.stl" inertia="shell" />
+    <mesh name="m10" file="PETG_CF_避震器上端轴套_默认_617db1147c43099a.stl" inertia="shell" />
+    <mesh name="m11" file="STD_薄壁法兰轴承_MF85ZZ_5_8_9_2_0_6_2_5__默认_fcab6b66eb15016d.stl" inertia="shell" />
+    <mesh name="m12" file="STD_薄壁法兰轴承_MF106ZZ_6_10_11_2_0_6_3__默认_d8fa961d1b862a5a.stl" inertia="shell" />
+    <mesh name="m13" file="STD_塞打螺栓_5_22_M4_默认_844be473183d9a51.stl" inertia="shell" />
+    <mesh name="m14" file="PETG_CF_避震器下端轴套_默认_d9850e4758bce017.stl" inertia="shell" />
+    <mesh name="m15" file="TB_星骏85mm金属避震_默认_52b05bdff9231d83.stl" inertia="shell" />
+    <mesh name="m16" file="CNC_大摇杆_默认_b01ba802a4b9b913.stl" inertia="shell" />
+    <mesh name="m17" file="RoboMaster_M3508_改268_17__默认_8be245fd2361e44c.stl" inertia="shell" />
+    <mesh name="m18" file="CNC_霍肯连杆_机架_默认_339f5e72981faf8f.stl" inertia="shell" />
+    <mesh name="m19" file="CNC_轮毂_默认_d982a2c55506f7a5.stl" inertia="shell" />
+    <mesh name="m20" file="PU_舵轮轮毂包胶_默认_d7c2264b94b64a92.stl" inertia="shell" />
+    <mesh name="m21" file="RoBoMaster_C620电调_无线版_ad43a632f6b40794.stl" inertia="shell" />
+    <mesh name="m22" file="RoBoMaster_GM6020_默认_1d404b8069c6c061.stl" inertia="shell" />
+    <mesh name="m23" file="PL_3_CF_舵向传动蚊香板_默认_794c628cd28af753.stl" inertia="shell" />
+    <mesh name="m24" file="STD_等截面四点接触轴承_K09008CPO_106_90_8_默认_26c1862f8a848b63.stl" inertia="shell" />
+    <mesh name="m25" file="PL_3_CF_舵轮C620电调固定板_默认_2a208f05a45d1c02.stl" inertia="shell" />
+    <mesh name="m26" file="TB_微型滑环18路2A_默认_d4895dc5c3252eb2.stl" inertia="shell" />
+    <mesh name="m27" file="CNC_舵向传动件_默认_ecdbbf9bee9baeeb.stl" inertia="shell" />
+    <mesh name="m28" file="PL_5_CF_大Yaw底板_默认_5c16763a897e7a53.stl" inertia="shell" />
+    <mesh name="m29" file="PETG_CF_云台电子元件保护盖_默认_43f17ca2d3c6dd10.stl" inertia="shell" />
+    <mesh name="m30" file="TB_固菲亚_1230A_12_14_外_默认_ee8e34efdc71a2c8.stl" inertia="shell" />
+    <mesh name="m31" file="TB_固菲亚_1230A_12_14_中_默认_52dc38476e8eddea.stl" inertia="shell" />
+    <mesh name="m32" file="STD_6_6_21转接件_M3_默认_4d24a6b51a2f7aa2.stl" inertia="shell" />
+    <mesh name="m33" file="PL_3_CF_固定小电脑侧板_默认_11190089a26c6cc3.stl" inertia="shell" />
+    <mesh name="m34" file="PETG_CF_Jeston保护壳_前板_默认_fdc868c68ecb0d96.stl" inertia="shell" />
+    <mesh name="m35" file="PETG_CF_Jeston保护壳_左右侧板_默认_c08269aa6ed81168.stl" inertia="shell" />
+    <mesh name="m36" file="PETG_CF_Jeston保护壳_底座_默认_b159dfab11c9cfcf.stl" inertia="shell" />
+    <mesh name="m37" file="PETG_CF_Jeston保护壳_顶盖_默认_4fa77820d4d4b146.stl" inertia="shell" />
+    <mesh name="m38" file="PETG_CF_Jeston保护壳_后盖_默认_147f0c0ff9079732.stl" inertia="shell" />
+    <mesh name="m39" file="主控模块_无线版_b4ec7bd2fb1d8ebb.stl" inertia="shell" />
+    <mesh name="m40" file="CNC_小Yaw传动垫块_默认_c209ba510fe31ffa.stl" inertia="shell" />
+    <mesh name="m41" file="TB_BCAS碰珠母卡扣32mm款_默认_10306dee5c420f2c.stl" inertia="shell" />
+    <mesh name="m42" file="顶盖_默认_0dd4fa257b146278.stl" inertia="shell" />
+    <mesh name="m43" file="PL_2_CF_弹仓盖_固定__默认_bad1eab3adadf228.stl" inertia="shell" />
+    <mesh name="m44" file="TB_BCAS碰珠公卡扣32MM款_默认_01b2571d00b7d743.stl" inertia="shell" />
+    <mesh name="m45" file="PL_2_CF_弹仓壁5_沿弧形逆时__默认_148e7b2279bf59c4.stl" inertia="shell" />
+    <mesh name="m46" file="PL_2_CF_弹仓壁3_沿弧形逆时__默认_c081c62ad007bf5b.stl" inertia="shell" />
+    <mesh name="m47" file="PL_2_CF_弹仓壁7_侧挡板_默认_03e0e99db15cf99b.stl" inertia="shell" />
+    <mesh name="m48" file="PL_2_CF_弹仓壁6_上挡板_默认_e1556f7f30a5a3c2.stl" inertia="shell" />
+    <mesh name="m49" file="PL_2_CF_弹仓壁4_沿弧形逆时__默认_f0363699ad1896c5.stl" inertia="shell" />
+    <mesh name="m50" file="PL_2_CF_弹仓壁1_沿弧形逆时__默认_2c4baec5db4eab4f.stl" inertia="shell" />
+    <mesh name="m51" file="PETG_CF_弹仓底座_默认_022bb47928414c24.stl" inertia="shell" />
+    <mesh name="m52" file="PETG_CF_弧形弹仓壁_默认_4b139983da69c32d.stl" inertia="shell" />
+    <mesh name="m53" file="PL_2_CF_弹仓壁2_沿弧形逆时__默认_a83f4ce777b195a1.stl" inertia="shell" />
+    <mesh name="m54" file="PL_2_CF_小YawS5M44T同步轮_主动轮挡板_默认_d84cadcd2b49e8f4.stl" inertia="shell" />
+    <mesh name="m55" file="PETG_CF_小Yaw张紧块_默认_f3ff80c63cb4aaf2.stl" inertia="shell" />
+    <mesh name="m56" file="CNC_小Yaw4310张紧板_默认_b6120dca68900c8e.stl" inertia="shell" />
+    <mesh name="m57" file="DM_J4310_2EC_默认_f208541c1be18839.stl" inertia="shell" />
+    <mesh name="m58" file="PETG_CF_小Yaw弹链延长件1_下_默认_e41bae780f871da0.stl" inertia="shell" />
+    <mesh name="m59" file="PETG_CF_小Yaw弹链延长件2_左_默认_e72489c8ad54a47b.stl" inertia="shell" />
+    <mesh name="m60" file="PETG_CF_分层片_默认_34cd6a86a4f9f7a4.stl" inertia="shell" />
+    <mesh name="m61" file="PETG_CF_小Yaw弹链延长件2_右_默认_eae67b17255c7162.stl" inertia="shell" />
+    <mesh name="m62" file="PETG_CF_小Yaw弹链延长件1_上_默认_974e18f473b75927.stl" inertia="shell" />
+    <mesh name="m63" file="PETG_CF_渐开线10齿拨盘_默认_d763910736f5367d.stl" inertia="shell" />
+    <mesh name="m64" file="PETG_CF_DM4310电机固定板_默认_9a4db947c93d0870.stl" inertia="shell" />
+    <mesh name="m65" file="PETG_CF_下拨爪_默认_506e94204f0d4e75.stl" inertia="shell" />
+    <mesh name="m66" file="PETG_CF_拨盘壁_默认_f2f655b4413a46e8.stl" inertia="shell" />
+    <mesh name="m67" file="CNC_小Yaw轴S5M44T同步轮_主动轮_默认_ed8dd2dac4684b5f.stl" inertia="shell" />
+    <mesh name="m68" file="CNC_Yaw轴传动件_默认_68b17a9c074ec448.stl" inertia="shell" />
+    <mesh name="m69" file="STD_交叉滚子轴承_RA7008UUCC0P5_70_86_8_Default_5268fa9f274342ad.stl" inertia="shell" />
+    <mesh name="m70" file="TB_默孚龙滑环24线_2A_22_默认_961e8c01a3c09241.stl" inertia="shell" />
+    <mesh name="m71" file="PETG_CF_交滚轴承内圈定位隔套_默认_fe985238d81017a3.stl" inertia="shell" />
+    <mesh name="m72" file="CNC_大YawS5M44T同步轮_从动轮_默认_ed4df0b977413bb6.stl" inertia="shell" />
+    <mesh name="m73" file="PL_2_CF_同步轮从动轮挡板_默认_7e518341c4ad7d4b.stl" inertia="shell" />
+    <mesh name="m74" file="CNC_小Yaw底板_默认_e21e295672eeb4a5.stl" inertia="shell" />
+    <mesh name="m75" file="喵板_默认_9980e899fdb2f5e0.stl" inertia="shell" />
+    <mesh name="m76" file="六路分电板_默认_72bc36b600e66dce.stl" inertia="shell" />
+    <mesh name="m77" file="PETG_CF_滑环集线板保护壳_默认_f9293a31fe24f1d4.stl" inertia="shell" />
+    <mesh name="m78" file="滑环集线板_默认_2a9464da66ca2845.stl" inertia="shell" />
+    <mesh name="m79" file="PETG_CF_小pitch喵板固定座_默认_8677628149b7bfc9.stl" inertia="shell" />
+    <mesh name="m80" file="PETG_CF_弹仓盖_翻盖__默认_3a874856e8f23c3c.stl" inertia="shell" />
+    <mesh name="m81" file="PETG_CF_上拨爪_默认_607abbbe814cf921.stl" inertia="shell" />
+    <mesh name="m82" file="PETG_CF_笔筒_默认_73442f534a3d3de4.stl" inertia="shell" />
+    <mesh name="m83" file="PETG_CF_分电板保护壳_默认_3f492e2132b9b8dd.stl" inertia="shell" />
+    <mesh name="m84" file="TB_Jeston_Orin_Nano_默认_1261cf5bf8b513c7.stl" inertia="shell" />
+    <mesh name="m85" file="通信_默认_f0b803c0afd607dc.stl" inertia="shell" />
+    <mesh name="m86" file="PETG_CF_陀螺仪保护外壳_默认_16edf05512bbc7b8.stl" inertia="shell" />
+    <mesh name="m87" file="陀螺仪_默认_a93ec6cb2c5abcd6.stl" inertia="shell" />
+    <mesh name="m88" file="PL_4_CF_大Yaw4310固定板_默认_b03a664026625be7.stl" inertia="shell" />
+    <mesh name="m89" file="CNC_Yaw轴交滚轴承座_默认_c7ab68bab901e1e3.stl" inertia="shell" />
+    <mesh name="m90" file="PETG_CF_大Yaw4310固定板支撑件_默认_66e6edf82c040819.stl" inertia="shell" />
+    <mesh name="m91" file="PL_2_CF_大YawS5M48T同步轮_主动轮挡板_默认_30b74f8a5ae046ba.stl" inertia="shell" />
+    <mesh name="m92" file="CNC_大YawS5M44T同步轮_主动轮_默认_21ab5fa1c7666a76.stl" inertia="shell" />
+    <mesh name="m93" file="PETG_CF_大Yaw轴承座支撑件_默认_a4e75978d0c9fb90.stl" inertia="shell" />
+    <mesh name="m94" file="STD_H5M皮带_节线长近500_默认_6c71fce83511ea43.stl" inertia="shell" />
+    <mesh name="m95" file="CNC_大Yaw传动垫块_默认_ee5472a2f3e1942f.stl" inertia="shell" />
+    <mesh name="m96" file="PL_2_CF_电池接线保护板_默认_68f1dc5860579e0d.stl" inertia="shell" />
+    <mesh name="m97" file="PETG_CF_底盘中心电子元件保护板_翻盖_默认_bf00d47ab2d540f9.stl" inertia="shell" />
+    <mesh name="m98" file="PL_2_CF_大Yaw电机保护板_默认_5ffea375fc992141.stl" inertia="shell" />
+    <mesh name="m99" file="PL_3_CF_电池支架固定板2_默认_b5c305f184e6c372.stl" inertia="shell" />
+    <mesh name="m100" file="PETG_CF_场地交互_电管保护板_默认_a2efa10343968338.stl" inertia="shell" />
+    <mesh name="m101" file="PETG_CF_电池滑盖固定板_默认_875b2e4e3b9397e6.stl" inertia="shell" />
+    <mesh name="m102" file="PETG_CF_电池盖_默认_6b36d8c2246f34ff.stl" inertia="shell" />
+    <mesh name="m103" file="PL_3_CF_电池支架固定板1_默认_b509d0a995b376bd.stl" inertia="shell" />
+    <mesh name="m104" file="场地交互模块_默认_0bd670757e1ce713.stl" inertia="shell" />
+    <mesh name="m105" file="PETG_CF_AM02装甲板侧保护壳_默认_d2dc1fd9e2dd4e5d.stl" inertia="shell" />
+    <mesh name="m106" file="灯条_无线版_edd9f49977f4d3e1.stl" inertia="shell" />
+    <mesh name="m107" file="PL_2_CF_超电接线保护板_默认_8935c7ff6de544f2.stl" inertia="shell" />
+    <mesh name="m108" file="PETG_CF_灯条安装座_默认_05583835bb7fdd08.stl" inertia="shell" />
+    <mesh name="m109" file="PL_2_CF_底盘中心电子元件保护板_默认_0fca11c391821ce4.stl" inertia="shell" />
+    <mesh name="m110" file="PETG_CF_大Yaw从动轮保护壳_默认_f2fb9edfadb30af8.stl" inertia="shell" />
+    <mesh name="m111" file="PETG_CF_AM02装甲板固定座_默认_8a3359e11bddd71d.stl" inertia="shell" />
+    <mesh name="m112" file="新装甲板_默认_d5dce7650be34c42.stl" inertia="shell" />
+    <mesh name="m113" file="电源模块_无线版_19ac80aa72ed8b36.stl" inertia="shell" />
+    <mesh name="m114" file="PETG_CF_电管保护壳_默认_11151daec5d70d63.stl" inertia="shell" />
+    <mesh name="m115" file="超电控制板_默认_17edf75a14bdcd77.stl" inertia="shell" />
+    <mesh name="m116" file="PETG_CF_超电控制板保护壳_默认_054dd13f3bb13779.stl" inertia="shell" />
+    <mesh name="m117" file="DJI_Matrice_4D_电池与电池架_默认_718291d091709d71.stl" inertia="shell" />
+    <mesh name="m118" file="PETG_CF_舵轮铝管垫块_默认_830f34a04af5559c.stl" inertia="shell" />
+    <mesh name="m119" file="ALSQ_90_25_0_8_舵轮架垫管_默认_e748f493e5f741e4.stl" inertia="shell" />
+    <mesh name="m120" file="PL_2_CF_舵轮架垫管左右固定板_默认_bb1ec9ec89686943.stl" inertia="shell" />
+    <mesh name="m121" file="PL_3_CF_底盘挡板之新电_默认_38b3092f99d91aeb.stl" inertia="shell" />
+    <mesh name="m122" file="PL_3_CF_防撞架固定上下碳板_默认_2915afbae9ee49b1.stl" inertia="shell" />
+    <mesh name="m123" file="STD_导轮_PU60624_6_默认_024e23e62e924ee1.stl" inertia="shell" />
+    <mesh name="m124" file="PETG_CF_弧形防撞块_上_默认_1fae5606c3212009.stl" inertia="shell" />
+    <mesh name="m125" file="PETG_CF_弧形防撞块_下_默认_d01654037acebe10.stl" inertia="shell" />
+    <mesh name="m126" file="PETG_CF_车架铝管垫块_默认_c20986dc33c80846.stl" inertia="shell" />
+    <mesh name="m127" file="PL_3_CF_底盘挡板之大Yaw电机_默认_82583e3f5e70bab1.stl" inertia="shell" />
+    <mesh name="m128" file="PL_3_CF_底盘挡板之超电_默认_9779c97212ec9dbd.stl" inertia="shell" />
+    <mesh name="m129" file="PL_3_CF_底盘挡板之场地交互_电管_默认_b5889e48e481ebfc.stl" inertia="shell" />
+    <mesh name="m130" file="ALSQ_20_20_1_5_车架_默认_18f7f14142f9131e.stl" inertia="shell" />
+    <mesh name="m131" file="PL_2_CF_车架铝管上下固定碳板_默认_d0e9bccd7e48e721.stl" inertia="shell" />
+    <mesh name="m132" file="PETG_CF_GM6020滑环线保护壳_默认_38c2638e1d028eff.stl" inertia="shell" />
+    <mesh name="m133" file="PL_3_CF_舵轮GM6020电机固定板_默认_a6c3b9344f5ea3e0.stl" inertia="shell" />
+    <mesh name="m134" file="PL_5_CF_舵轮轮组车架连接板_默认_3a8a70ef6413fe04.stl" inertia="shell" />
+    <mesh name="m135" file="CNC_舵向轴承座_默认_9144ad184ed02ddc.stl" inertia="shell" />
+    <mesh name="m136" file="舵轮四路分电板功率计_默认_d7f856df1ca47a94.stl" inertia="shell" />
+    <mesh name="m137" file="底盖_小耳朵__默认_a3bf65fa50c21066.stl" inertia="shell" />
+    <mesh name="m138" file="超级电容_默认_da77aaf7937c09c5.stl" inertia="shell" />
+    <mesh name="m139" file="PETG_CF_超电保护壳_默认_4bac61ba29d2182c.stl" inertia="shell" />
+    <mesh name="m140" file="RoboMaster_超级电容管理模块_CM01_默认_ea2ff418ed411182.stl" inertia="shell" />
+    <mesh name="m141" file="PETG_CF_超电管理模块保护壳_默认_99cd97b06bacafc7.stl" inertia="shell" />
+    <mesh name="m142" file="PL_5_CF_Yaw轴固定板_默认_930b394708eb7094.stl" inertia="shell" />
+    <mesh name="m143" file="PETG_CF_CS016相机保护壳_默认_588893ea08348ada.stl" inertia="shell" />
+    <mesh name="m144" file="PL_3_PMMA_相机镜头保护_默认_1af8a8ce5e3c0077.stl" inertia="shell" />
+    <mesh name="m145" file="PL_2_CF_发射左右侧板_默认_2517768395735d28.stl" inertia="shell" />
+    <mesh name="m146" file="自制摩擦轮_默认_f6998bcbcef50b85.stl" inertia="shell" />
+    <mesh name="m147" file="PL_2_CF_小pitch传动件_主动轮22T外挡板_默认_1fe018e20c0f39cb.stl" inertia="shell" />
+    <mesh name="m148" file="CNC_小pitch传动件_主动轮22T_默认_0f35e1d19eaf4fe5.stl" inertia="shell" />
+    <mesh name="m149" file="STD_薄壁深沟球轴承_25_32_7_默认_1b0542092007f335.stl" inertia="shell" />
+    <mesh name="m150" file="PL_4_CF_发射下板_默认_f01ae494c43170d0.stl" inertia="shell" />
+    <mesh name="m151" file="CNC_大小pitch轴承座_默认_21cfe3c818597fbd.stl" inertia="shell" />
+    <mesh name="m152" file="PETG_CF_摩擦轮弹链转接件_上_默认_c7fa83340bd4626a.stl" inertia="shell" />
+    <mesh name="m153" file="PL_3_CF_图传测速相机固定板_默认_6aa8bb299b57f9a9.stl" inertia="shell" />
+    <mesh name="m154" file="PETG_CF_摩擦轮弹链转接件_下_默认_cc4b9f5ad2ce8f69.stl" inertia="shell" />
+    <mesh name="m155" file="TB_MVL_HF0628M_6MPE_默认_3ea26f9b64843e90.stl" inertia="shell" />
+    <mesh name="m156" file="TB_MV_CS016_10UMUC_默认_1a3ffbaed9e18495.stl" inertia="shell" />
+    <mesh name="m157" file="PL_4_CF_发射上板_默认_e6e451c804ae9571.stl" inertia="shell" />
+    <mesh name="m158" file="CNC_小pitch传动件_从动轮48T_默认_0c7d855adbd1b5a6.stl" inertia="shell" />
+    <mesh name="m159" file="RoboMaster_相机图传模块_发射端__默认_4af92da3d0df12b2.stl" inertia="shell" />
+    <mesh name="m160" file="STD_微型轴承_3_7_3_默认_fa767ff760ac2639.stl" inertia="shell" />
+    <mesh name="m161" file="PU45A_摩擦轮包胶_默认_b9aee9e37fbdbd1e.stl" inertia="shell" />
+    <mesh name="m162" file="CNC_摩擦轮铝芯_默认_e0d86717b20b5ef7.stl" inertia="shell" />
+    <mesh name="m163" file="STD_U型轴承_内3外7槽宽1_2深0_3_默认_3ef99a0bb2bea05e.stl" inertia="shell" />
+    <mesh name="m164" file="PETG_CF_17mm枪管_默认_a443a38efa9dfdd0.stl" inertia="shell" />
+    <mesh name="m165" file="测速模块17mm_无线版_38b77085f690b79e.stl" inertia="shell" />
+    <mesh name="m166" file="STD_超薄交叉滚子轴承_CRBTF205AT_20_53_5_默认_89191f403c286153.stl" inertia="shell" />
+    <mesh name="m167" file="PETG_CF_侧供弹链转接件_左_默认_6254c62ac5b60e44.stl" inertia="shell" />
+    <mesh name="m168" file="PETG_CF_侧供弹链转接件_右_默认_5df8528760571132.stl" inertia="shell" />
+    <mesh name="m169" file="CNC_大pitch侧供弹链支撑板_默认_cd5b04c5092ccfdd.stl" inertia="shell" />
+    <mesh name="m170" file="CNC_侧供弹链连接件_默认_89307b8189528c49.stl" inertia="shell" />
+    <mesh name="m171" file="CNC_大pitch侧供弹链固定座_默认_1b1226d694e382b2.stl" inertia="shell" />
+    <mesh name="m172" file="STD_微型轴承_3_6_2_5_默认_417d6aed76dcc186.stl" inertia="shell" />
+    <mesh name="m173" file="PETG_CF_侧供弹链内板_内_默认_a13b25306f06f52c.stl" inertia="shell" />
+    <mesh name="m174" file="PETG_CF_侧供弹链内板_外_默认_2a90f28233692771.stl" inertia="shell" />
+    <mesh name="m175" file="PL_3_CF_侧供弹链外板_默认_1cb4f32b9061c811.stl" inertia="shell" />
+    <mesh name="m176" file="STD_垫片_M5_7_0_5_默认_2cc482daa085930d.stl" inertia="shell" />
+    <mesh name="m177" file="STD_薄壁法兰轴承_F695ZZ_5_13_15_1_4__默认_e2b416c4103c3263.stl" inertia="shell" />
+    <mesh name="m178" file="CNC_大pitch四连杆_连架杆_默认_98620116c3f51956.stl" inertia="shell" />
+    <mesh name="m179" file="CNC_大pitch四连杆_连杆_默认_019e542965de4e48.stl" inertia="shell" />
+    <mesh name="m180" file="CNC_大pitch四连杆_主动杆_默认_b180191d251d67f3.stl" inertia="shell" />
+    <mesh name="m181" file="CNC_大pitch4310电机固定座_默认_e5a1048c16f7a622.stl" inertia="shell" />
+    <mesh name="m182" file="PETG_CF_大pitch缓冲板_默认_d251b2d42a0d19f6.stl" inertia="shell" />
+    <mesh name="m183" file="TPU95A_大pitch缓冲板_默认_e9fddaa9241c0cbc.stl" inertia="shell" />
+    <mesh name="m184" file="CNC_大pitch支撑轴_默认_0051d736a029b044.stl" inertia="shell" />
+    <mesh name="m185" file="CNC_大pitch转轴_默认_332ca09266e913f2.stl" inertia="shell" />
+    <mesh name="m186" file="PL_2_CF_小YawS5M44T同步轮_从动轮挡板_默认_de4686d05585b5a0.stl" inertia="shell" />
+    <mesh name="m187" file="CNC_小pitch支撑件_默认_618daac0eb910132.stl" inertia="shell" />
+    <mesh name="m188" file="CNC_小Yaw轴S5M44T同步轮_从动轮_默认_92b15b27d6ba00a7.stl" inertia="shell" />
+    <mesh name="m189" file="CNC_小Yaw从动轮转接件_默认_afd421cafc8c47f4.stl" inertia="shell" />
+    <mesh name="m190" file="CNC_小pitch传动件_默认_a6fac35b1ff5a69a.stl" inertia="shell" />
+  </asset>
+  <worldbody>
+    <light pos="0 0 3" dir="0 0 -1" directional="true" />
+    <geom name="floor" type="plane" size="5 5 0.1" material="grid" contype="2" conaffinity="1" group="0" />
+    <body name="chassis" pos="0 0 0.069">
+      <freejoint name="root" />
+      <inertial pos="0.00591014 0.00231495 0.035334" mass="10.5135" fullinertia="0.338551 0.34081 0.614786 0.000908255 0.00561497 0.00233373" />
+      <geom type="mesh" mesh="m22" pos="0.201 0.201 0.0179521" quat="0 0.991445 0.130526 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m22" pos="-0.201 0.201 0.0179521" quat="0 0.608761 0.793353 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m22" pos="-0.201 -0.201 0.0179521" quat="0 -0.130526 0.991445 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m22" pos="0.201 -0.201 0.0179521" quat="0 0.793353 -0.608761 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m88" pos="0 -0.21 -0.00435" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m89" pos="0 0 0.0149" quat="0.353553 0.353553 0.612372 0.612372" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m57" pos="0 -0.21 -0.00025" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m90" pos="-0.063 -0.1955 -0.00435" quat="-0.5 -0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m91" pos="0 -0.21 -0.01975" quat="0.529487 0.529487 -0.468661 -0.468661" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m92" pos="0 -0.21 0.00175" quat="0.748808 0 0 -0.662787" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m90" pos="0.075 -0.1955 -0.00435" quat="-0.5 -0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m93" pos="0 0 0.005" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m94" pos="0 -0.21 -0.0175" quat="-0.5 -0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m95" pos="0 -0.21 -0.00575" quat="0.529487 0.529487 -0.468661 -0.468661" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m96" pos="0.17375 0 0.007" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m97" pos="0 -0.032 -0.025" quat="0.5 -0.5 -0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m98" pos="0 -0.17375 0.007" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m32" pos="0.1721 0.0295 -0.022" quat="0.707107 0 0 -0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m32" pos="0.254 0.029 -0.025" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m32" pos="0.251 -0.029 -0.022" quat="0 0.707107 0.707107 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m99" pos="0.251 0 -0.025" quat="0.5 0.5 -0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m100" pos="-0.17375 0 0.01" quat="-0.5 0.5 0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m101" pos="0.1601 0 -0.025" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m32" pos="0.1751 -0.0295 -0.019" quat="0.5 -0.5 0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m30" pos="0.07 -0.043 -0.0243" quat="-0.5 0.5 -0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m31" pos="0.07 -0.029 -0.0243" quat="0.5 -0.5 -0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m30" pos="-0.07 -0.043 -0.0243" quat="-0.5 0.5 -0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m31" pos="-0.07 -0.029 -0.0243" quat="0.5 -0.5 -0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m102" pos="0.210077 0.000252135 -0.038" quat="-0.5 -0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m103" pos="0.1781 7.70834e-10 -0.025" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m104" pos="-0.182 0.0325 -0.0208" quat="0.5 0.5 -0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m105" pos="-0.1155 0.2665 0.045" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m106" pos="-0.240049 -0.118756 0.128089" quat="-0.5 -0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m107" pos="0 0.17375 0.007" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m108" pos="-0.2205 0 0.068" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m109" pos="0 0 -0.027" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m110" pos="0 0 -0.024" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m111" pos="0.2385 0 0.035" quat="0.5 0.5 -0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m111" pos="0 0.235 0.035" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m111" pos="0 -0.235 0.035" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m112" pos="-0.269652 0 0.0578291" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m113" pos="-0.197377 -0.0284157 -0.0037929" quat="0.5 0.5 -0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m114" pos="-0.1745 -0.064 -0.025" quat="0.5 0.5 -0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m115" pos="-0.0182633 0.196607 -0.048459" quat="0.707107 0 0 -0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m116" pos="0.02 0.1615 -0.025" quat="0.5 0.5 -0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m117" pos="0.1838 7.70786e-10 0.088802" quat="-0.707107 3.19369e-05 -3.19312e-05 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m112" pos="0 0.266152 0.0578291" quat="-0.5 -0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m111" pos="-0.2385 0 0.035" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m112" pos="0 -0.266152 0.0578291" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m112" pos="0.269652 0 0.0578291" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m118" pos="-0.1155 -0.2315 0.045" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m119" pos="-0.1155 -0.2315 0.045" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="-0.128 -0.2315 0.045" quat="-0.5 -0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m121" pos="0.2115 0 -0.028" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m122" pos="0.128 -0.128 -0.028" quat="-0.5 -0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m122" pos="0.128 -0.128 0" quat="-0.5 -0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="0.2845 -0.168 -0.0125" quat="0.702184 -0.083295 -0.702184 -0.083295" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="0.249192 -0.283133 -0.0125" quat="0.120525 -0.69676 0.120525 0.69676" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m124" pos="0.128 -0.128 0" quat="-0.5 -0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="0.168 -0.2845 -0.0125" quat="0.120525 -0.69676 0.120525 0.69676" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m125" pos="0.128 -0.128 -0.025" quat="-0.5 -0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="0.283133 -0.249192 -0.0125" quat="0.702184 -0.083295 -0.702184 -0.083295" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m122" pos="-0.128 0.128 -0.028" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m122" pos="-0.128 0.128 0" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="-0.2845 0.168 -0.0125" quat="0.083295 0.702184 -0.083295 0.702184" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="-0.249192 0.283133 -0.0125" quat="0.69676 0.120525 0.69676 -0.120525" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m124" pos="-0.128 0.128 0" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="-0.168 0.2845 -0.0125" quat="0.69676 0.120525 0.69676 -0.120525" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m125" pos="-0.128 0.128 -0.025" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="-0.283133 0.249192 -0.0125" quat="0.083295 0.702184 -0.083295 0.702184" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="0.2315 -0.101 0.045" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m118" pos="0.2315 -0.1155 0.045" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m119" pos="0.2315 -0.1155 0.045" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="0.2315 -0.128 0.045" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="-0.2315 -0.13 0.045" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m118" pos="-0.2315 -0.1155 0.045" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m119" pos="-0.2315 -0.1155 0.045" quat="0.5 0.5 -0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="-0.2315 -0.103 0.045" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="0.2315 0.13 0.045" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m118" pos="0.2315 0.1155 0.045" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m119" pos="0.2315 0.1155 0.045" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="0.2315 0.103 0.045" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="0.101 0.2315 0.045" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m118" pos="0.1155 0.2315 0.045" quat="0.5 0.5 -0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m119" pos="0.1155 0.2315 0.045" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="0.128 0.2315 0.045" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="-0.13 0.2315 0.045" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m118" pos="-0.1155 0.2315 0.045" quat="0.5 0.5 -0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m119" pos="-0.1155 0.2315 0.045" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="-0.103 0.2315 0.045" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m126" pos="-0.1155 -0.1155 -0.0125" quat="0 0 -0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m126" pos="0.1155 0.1155 -0.0125" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="-0.2315 0.101 0.045" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m118" pos="-0.2315 0.1155 0.045" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m119" pos="-0.2315 0.1155 0.045" quat="0.5 0.5 -0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="-0.2315 0.128 0.045" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m126" pos="-0.1155 -0.1155 -0.0125" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m126" pos="-0.1155 0.1155 -0.0125" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="0.13 -0.2315 0.045" quat="0.5 0.5 -0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m122" pos="-0.128 -0.128 -0.028" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m122" pos="-0.128 -0.128 0" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="-0.168 -0.2845 -0.0125" quat="-0.43762 0.555417 0.43762 0.555417" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="-0.283133 -0.249192 -0.0125" quat="0.577907 -0.40746 0.577907 0.40746" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m124" pos="-0.128 -0.128 0" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="-0.2845 -0.168 -0.0125" quat="0.577907 -0.40746 0.577907 0.40746" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m125" pos="-0.128 -0.128 -0.025" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="-0.249192 -0.283133 -0.0125" quat="-0.43762 0.555417 0.43762 0.555417" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m127" pos="0 -0.2115 -0.028" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m122" pos="0.128 0.128 -0.028" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m122" pos="0.128 0.128 0" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="0.168 0.2845 -0.0125" quat="0.555417 0.43762 -0.555417 0.43762" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="0.283133 0.249192 -0.0125" quat="-0.40746 -0.577907 -0.40746 0.577907" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m124" pos="0.128 0.128 0" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="0.2845 0.168 -0.0125" quat="-0.40746 -0.577907 -0.40746 0.577907" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m125" pos="0.128 0.128 -0.025" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m123" pos="0.249192 0.283133 -0.0125" quat="0.555417 0.43762 -0.555417 0.43762" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m128" pos="0 0.2115 -0.028" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m129" pos="-0.2115 0 -0.028" quat="0.5 0.5 -0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="-0.101 -0.2315 0.045" quat="-0.5 -0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m130" pos="0 0.1155 -0.0125" quat="0 0 0.707107 -0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m131" pos="-0.1155 -0.1155 0.001" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m130" pos="0 -0.1155 -0.0125" quat="0 0 -0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m130" pos="-0.1155 0 -0.0125" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m126" pos="0.1155 -0.1155 -0.0125" quat="-0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m131" pos="-0.1155 0.1155 -0.026" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m130" pos="0.1155 0 -0.0125" quat="0.5 0.5 -0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m131" pos="-0.1155 0.1155 0.001" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m131" pos="0.1155 -0.1155 -0.026" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m131" pos="0.1155 -0.1155 0.001" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m131" pos="0.1155 0.1155 0.001" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m131" pos="0.1155 0.1155 -0.026" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m126" pos="-0.1155 0.1155 -0.0125" quat="0 0 0.707107 -0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m126" pos="0.1155 0.1155 -0.0125" quat="0 0 0.707107 -0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m131" pos="-0.1155 -0.1155 -0.026" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m126" pos="0.1155 -0.1155 -0.0125" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m120" pos="0.103 -0.2315 0.045" quat="0.5 0.5 -0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m119" pos="0.1155 -0.2315 0.045" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m118" pos="0.1155 -0.2315 0.045" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m132" pos="0.201 -0.201 0.138" quat="-0.270598 -0.270598 0.653281 0.653281" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="0.166705 -0.256508 0.095" quat="0.625567 0.625567 0.329646 0.329646" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="0.145492 -0.235295 0.095" quat="0.678049 0.678049 0.200624 0.200624" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="0.256508 -0.166705 0.095" quat="-0.148388 -0.148388 0.691362 0.691362" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="0.235295 -0.145492 0.095" quat="-0.155813 -0.155813 0.689726 0.689726" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m133" pos="0.201 -0.201 0.135" quat="-0.270598 -0.270598 0.653281 0.653281" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m134" pos="0.201 -0.201 0.09" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m135" pos="0.201 -0.201 0.08" quat="0.092296 0.092296 0.701057 0.701057" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m132" pos="0.201 0.201 0.138" quat="0.653281 0.653281 -0.270598 -0.270598" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m133" pos="0.201 0.201 0.135" quat="0.653281 0.653281 -0.270598 -0.270598" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="0.166705 0.256508 0.095" quat="0.593792 0.593792 -0.383941 -0.383941" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="0.145492 0.235295 0.095" quat="0.597886 0.597886 -0.377534 -0.377534" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="0.235295 0.145492 0.095" quat="0.337591 0.337591 0.621315 0.621315" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m134" pos="0.201 0.201 0.09" quat="0.5 0.5 -0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m135" pos="0.201 0.201 0.08" quat="-0.430459 -0.430459 0.560986 0.560986" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="0.256508 0.166705 0.095" quat="0.209247 0.209247 0.675437 0.675437" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="-0.235295 0.145492 0.095" quat="0.689726 0.689726 0.155813 0.155813" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="-0.145492 0.235295 0.095" quat="-0.200624 -0.200624 0.678049 0.678049" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="-0.166705 0.256508 0.095" quat="-0.329646 -0.329646 0.625567 0.625567" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m132" pos="-0.201 0.201 0.138" quat="0.653281 0.653281 0.270598 0.270598" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m134" pos="-0.201 0.201 0.09" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m135" pos="-0.201 0.201 0.08" quat="0.701057 0.701057 -0.092296 -0.092296" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="-0.256508 0.166705 0.095" quat="0.691362 0.691362 0.148388 0.148388" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m133" pos="-0.201 0.201 0.135" quat="0.653281 0.653281 0.270598 0.270598" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m132" pos="-0.201 -0.201 0.138" quat="0.270598 0.270598 0.653281 0.653281" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m134" pos="-0.201 -0.201 0.09" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="-0.166705 -0.256508 0.095" quat="0.383941 0.383941 0.593792 0.593792" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="-0.235295 -0.145492 0.095" quat="0.621315 0.621315 -0.337591 -0.337591" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="-0.256508 -0.166705 0.095" quat="0.675437 0.675437 -0.209247 -0.209247" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m133" pos="-0.201 -0.201 0.135" quat="0.270598 0.270598 0.653281 0.653281" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m135" pos="-0.201 -0.201 0.08" quat="0.560986 0.560986 0.430459 0.430459" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m0" pos="-0.145492 -0.235295 0.095" quat="0.377534 0.377534 0.597886 0.597886" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m83" pos="0.068 0.073 0" quat="-0.5 0.5 -0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m136" pos="0.068 0.073 -0.0055" quat="0 0 1 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m76" pos="-4.57201e-08 0.073 -0.0055" quat="0 0 1 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m83" pos="0 0.073 0" quat="-0.5 0.5 -0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m42" pos="-0.066 0.061 -0.0115" quat="-0.5 -0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m75" pos="-0.066 0.0331 -0.00601224" quat="0 0.707107 0.707107 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m137" pos="-0.066 0.061 0" quat="-0.5 0.5 0.5 -0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m138" pos="0.01 0.22 0.01" quat="0.707107 0 0 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m139" pos="0 0.22 -0.025" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m140" pos="-0.082 0.212 -0.0114" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m141" pos="-0.082 0.212 -0.025" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m78" pos="0.07 0.02 -0.004" quat="0 -0.707107 0.707107 0" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m77" pos="0.072 0.02 0" quat="0 0 -0.707107 0.707107" rgba=".55 .6 .65 1" />
+      <geom type="mesh" mesh="m142" pos="0 0 0" quat="0.5 0.5 0.5 0.5" rgba=".55 .6 .65 1" />
+      <body name="steer_1" pos="0.200997 0.200997 0.086" quat="1 0 0 0">
+        <joint name="steer_1" axis="0 0 1" type="hinge" damping="0.001" armature="0" />
+        <inertial pos="0.000193612 0.00368275 -0.0099576" mass="0.499169" fullinertia="0.000547843 0.000523007 0.00078188 -1.58241e-05 -1.25032e-07 5.40112e-05" />
+        <geom type="mesh" mesh="m0" pos="0.0284997 0.0190541 -0.011" quat="0 -0.188359 0 0.9821" />
+        <geom type="mesh" mesh="m1" pos="-3.08801e-07 -0.0409459 -0.03" quat="0 0 0.707107 0.707107" />
+        <geom type="mesh" mesh="m2" pos="-3.08801e-07 4.11505e-06 -0.006" quat="0.5 0.5 0.5 0.5" />
+        <geom type="mesh" mesh="m0" pos="-0.0285003 -0.0209459 -0.011" quat="0.802333 0 -0.596876 0" />
+        <geom type="mesh" mesh="m3" pos="0.0379997 0.0406541 -0.013" quat="0.109964 0 0.993936 0" />
+        <geom type="mesh" mesh="m4" pos="-0.00341148 0.0136041 -0.044297" quat="0 0.503515 0 0.863986" />
+        <geom type="mesh" mesh="m5" pos="-0.00341148 0.0366541 -0.044297" quat="0.130608 0 0.991434 0" />
+        <geom type="mesh" mesh="m4" pos="-0.0225034 0.00510412 -0.0252051" quat="0 0.503515 0 0.863986" />
+        <geom type="mesh" mesh="m6" pos="-0.0347309 0.0361541 -0.0575293" quat="0.921254 0 0.388961 0" />
+        <geom type="mesh" mesh="m6" pos="-0.00341148 0.0361541 -0.044297" quat="0.97361 0 0.228219 0" />
+        <geom type="mesh" mesh="m7" pos="0.0379997 0.0281541 -0.013" quat="0 0.860229 0 -0.509907" />
+        <geom type="mesh" mesh="m6" pos="-0.00341148 0.0281541 -0.044297" quat="0 -0.428118 0 0.903723" />
+        <geom type="mesh" mesh="m6" pos="-0.0347309 0.0281541 -0.0575293" quat="0 -0.311543 0 0.950232" />
+        <geom type="mesh" mesh="m6" pos="-0.0411318 0.00945412 -0.0380542" quat="0.972291 0 0.233774 0" />
+        <geom type="mesh" mesh="m5" pos="-0.0225034 0.0281541 -0.0252051" quat="0.0836846 0 0.996492 0" />
+        <geom type="mesh" mesh="m6" pos="-0.0225034 0.00945412 -0.0252051" quat="0.97361 0 0.228219 0" />
+        <geom type="mesh" mesh="m8" pos="-0.0318176 0.00995412 -0.0316297" quat="-0.675125 0.675125 0.210254 0.210254" />
+        <geom type="mesh" mesh="m5" pos="-0.0347309 0.0366541 -0.0575293" quat="0.0836846 0 0.996492 0" />
+        <geom type="mesh" mesh="m6" pos="-0.0225034 0.0184541 -0.0252051" quat="0 -0.428118 0 0.903723" />
+        <geom type="mesh" mesh="m10" pos="0.0379997 0.0356541 -0.013" quat="0 0 0 1" />
+        <geom type="mesh" mesh="m11" pos="0.0379997 0.0251541 -0.013" quat="0.70709 -0.00483721 -0.00483721 0.70709" />
+        <geom type="mesh" mesh="m12" pos="-0.00341148 0.0184541 -0.044297" quat="-0.396653 -0.396653 0.585377 -0.585377" />
+        <geom type="mesh" mesh="m12" pos="-0.0225034 0.0184541 -0.0252051" quat="-0.434292 -0.434292 0.558023 -0.558023" />
+        <geom type="mesh" mesh="m12" pos="-0.00341148 0.0276541 -0.044297" quat="0.261434 -0.261434 0.657003 0.657003" />
+        <geom type="mesh" mesh="m6" pos="-0.00341148 0.0184541 -0.044297" quat="0 -0.428118 0 0.903723" />
+        <geom type="mesh" mesh="m7" pos="0.0379997 0.0184541 -0.013" quat="0 0.860229 0 -0.509907" />
+        <geom type="mesh" mesh="m6" pos="-0.0225034 0.0281541 -0.0252051" quat="0 0.971609 0 -0.236594" />
+        <geom type="mesh" mesh="m12" pos="-0.0225034 0.0276541 -0.0252051" quat="-0.0456412 0.0456412 0.705632 0.705632" />
+        <geom type="mesh" mesh="m15" pos="0.0379997 0.0381541 -0.0335" quat="0 0 0.707107 -0.707107" />
+        <geom type="mesh" mesh="m16" pos="-0.0190712 0.0281541 -0.0509132" quat="0.140393 -0.140393 0.693029 0.693029" />
+        <geom type="mesh" mesh="m11" pos="0.0379997 0.0209541 -0.013" quat="-0.647739 -0.283608 0.283608 0.647739" />
+        <geom type="mesh" mesh="m18" pos="-0.00341148 0.0190541 -0.044297" quat="0 0 0.707107 0.707107" />
+        <geom type="mesh" mesh="m13" pos="0.0379997 0.0144541 -0.013" quat="0 0.998714 0 -0.0506893" />
+        <geom type="mesh" mesh="m21" pos="0.00169969 -0.0293459 -0.03" quat="1 0 0 0" />
+        <geom type="mesh" mesh="m23" pos="-3.08801e-07 4.11505e-06 0.004" quat="0.707107 0.707107 0 0" />
+        <geom type="mesh" mesh="m24" pos="-3.08801e-07 4.11505e-06 -0.004" quat="0.706611 0.706611 0.0264755 0.0264755" />
+        <geom type="mesh" mesh="m25" pos="-3.08801e-07 -0.0209459 -0.03" quat="0.707107 0.707107 0 0" />
+        <geom type="mesh" mesh="m26" pos="-3.08801e-07 4.11505e-06 0.0275" quat="0 -0.707107 0.707107 0" />
+        <geom type="mesh" mesh="m27" pos="-3.08801e-07 4.11505e-06 0.004" quat="0.5 0.5 0.5 0.5" />
+        <body name="wheel_frame_1" pos="-3.08801e-07 4.11483e-06 -0.098" quat="1 0 0 0">
+          <joint name="suspension_1" axis="0 0 1" type="slide" range="0 0.0107321" limited="true" stiffness="4375.6" springref="-0.0026079" damping="60" />
+          <inertial pos="-0.00245419 0.00495604 0.00368738" mass="0.485326" fullinertia="0.000307082 0.000392218 0.000291572 1.85413e-05 7.51096e-05 -3.49613e-05" />
+          <geom type="mesh" mesh="m5" pos="-0.0411314 0.02815 0.0599458" quat="0.0770296 0 0.997029 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m4" pos="-0.0411314 0.0051 0.0599458" quat="0 0.503515 0 0.863986" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m4" pos="-0.0347306 0.0136 0.0404707" quat="0 0.503515 0 0.863986" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m9" pos="-0.00341117 0.01905 0.053703" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="-0.0347306 0.02765 0.0404707" quat="0.252128 -0.252128 0.66063 0.66063" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m6" pos="-0.0411314 0.02815 0.0599458" quat="0 -0.428118 0 0.903723" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m6" pos="-0.0347306 0.01845 0.0404707" quat="0 -0.685683 0 0.7279" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="-0.0411314 0.01845 0.0599458" quat="0.535 0.535 -0.462359 0.462359" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="-0.0411314 0.02765 0.0599458" quat="0.24513 -0.24513 0.663258 0.663258" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="-0.0347306 0.01845 0.0404707" quat="0.625703 0.625703 -0.329386 0.329386" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m13" pos="0.038 0.04365 0" quat="-0.102421 0 0.994741 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m6" pos="-0.0411314 0.01795 0.0599458" quat="0.97361 0 0.228219 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m14" pos="0.038 0.03615 0" quat="0 0.803879 0 -0.594792" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m11" pos="0.038 0.02515 0" quat="0.065201 0.704094 0.704094 0.065201" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m7" pos="0.038 0.02815 0" quat="0 0.840791 0 -0.541359" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m17" pos="9.81749e-06 0.00905 -6.89177e-05" quat="-0.358434 -0.358434 0.609529 -0.609529" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m3" pos="0.038 0.01795 0" quat="0 0.995378 0 -0.0960364" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m7" pos="0.038 0.01845 0" quat="0 0.840791 0 -0.541359" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m11" pos="0.038 0.02095 0" quat="0.0461472 -0.705599 0.705599 -0.0461472" rgba=".55 .6 .65 1" />
+          <body name="wheel_1" pos="0 0 0" quat="1 0 0 0">
+            <joint name="wheel_1" axis="0 1 0" type="hinge" damping="0.001" armature="0.00297717" />
+            <inertial pos="1.80458e-07 -0.000938832 -4.55573e-11" mass="0.134943" fullinertia="0.000161389 0.000312836 0.000161388 1.75183e-10 0 0" />
+            <geom type="mesh" mesh="m19" pos="0 -0.01 0" quat="0 0 0.707107 0.707107" />
+            <geom type="mesh" mesh="m20" pos="0 -0.01 0" quat="0 0 0.707107 0.707107" />
+            <geom name="tire_1" type="cylinder" size="0.055 0.01" quat="0.707107 -0.707107 0 0" contype="1" conaffinity="2" group="3" friction="1.0 0.02 0.001" condim="6" rgba=".1 .1 .1 .4" />
+          </body>
+        </body>
+      </body>
+      <body name="steer_2" pos="-0.200997 0.200997 0.086" quat="1 0 0 0">
+        <joint name="steer_2" axis="0 0 1" type="hinge" damping="0.001" armature="0" />
+        <inertial pos="0.000193612 0.00368275 -0.0099576" mass="0.499169" fullinertia="0.000547843 0.000523007 0.00078188 -1.58241e-05 -1.25032e-07 5.40112e-05" />
+        <geom type="mesh" mesh="m0" pos="0.0284997 0.0190541 -0.011" quat="0 -0.188359 0 0.9821" />
+        <geom type="mesh" mesh="m0" pos="-0.0285003 -0.0209459 -0.011" quat="0.802333 0 -0.596876 0" />
+        <geom type="mesh" mesh="m25" pos="-3.08801e-07 -0.0209459 -0.03" quat="0.707107 0.707107 0 0" />
+        <geom type="mesh" mesh="m3" pos="0.0379997 0.0406541 -0.013" quat="0.109964 0 0.993936 0" />
+        <geom type="mesh" mesh="m4" pos="-0.00341148 0.0136041 -0.044297" quat="0 0.503515 0 0.863986" />
+        <geom type="mesh" mesh="m5" pos="-0.00341148 0.0366541 -0.044297" quat="0.130608 0 0.991434 0" />
+        <geom type="mesh" mesh="m4" pos="-0.0225034 0.00510412 -0.0252051" quat="0 0.503515 0 0.863986" />
+        <geom type="mesh" mesh="m6" pos="-0.0347309 0.0361541 -0.0575293" quat="0.921254 0 0.388961 0" />
+        <geom type="mesh" mesh="m6" pos="-0.00341148 0.0361541 -0.044297" quat="0.97361 0 0.228219 0" />
+        <geom type="mesh" mesh="m7" pos="0.0379997 0.0281541 -0.013" quat="0 0.860229 0 -0.509907" />
+        <geom type="mesh" mesh="m6" pos="-0.00341148 0.0281541 -0.044297" quat="0 -0.428118 0 0.903723" />
+        <geom type="mesh" mesh="m6" pos="-0.0347309 0.0281541 -0.0575293" quat="0 -0.311543 0 0.950232" />
+        <geom type="mesh" mesh="m6" pos="-0.0411318 0.00945412 -0.0380542" quat="0.972291 0 0.233774 0" />
+        <geom type="mesh" mesh="m5" pos="-0.0225034 0.0281541 -0.0252051" quat="0.0836846 0 0.996492 0" />
+        <geom type="mesh" mesh="m6" pos="-0.0225034 0.00945412 -0.0252051" quat="0.97361 0 0.228219 0" />
+        <geom type="mesh" mesh="m8" pos="-0.0318176 0.00995412 -0.0316297" quat="-0.675125 0.675125 0.210254 0.210254" />
+        <geom type="mesh" mesh="m5" pos="-0.0347309 0.0366541 -0.0575293" quat="0.0836846 0 0.996492 0" />
+        <geom type="mesh" mesh="m6" pos="-0.0225034 0.0184541 -0.0252051" quat="0 -0.428118 0 0.903723" />
+        <geom type="mesh" mesh="m10" pos="0.0379997 0.0356541 -0.013" quat="0 0 0 1" />
+        <geom type="mesh" mesh="m11" pos="0.0379997 0.0251541 -0.013" quat="0.70709 -0.00483721 -0.00483721 0.70709" />
+        <geom type="mesh" mesh="m12" pos="-0.00341148 0.0184541 -0.044297" quat="0.396653 0.396653 -0.585377 0.585377" />
+        <geom type="mesh" mesh="m12" pos="-0.0225034 0.0184541 -0.0252051" quat="-0.434292 -0.434292 0.558023 -0.558023" />
+        <geom type="mesh" mesh="m12" pos="-0.00341148 0.0276541 -0.044297" quat="0.261434 -0.261434 0.657003 0.657003" />
+        <geom type="mesh" mesh="m6" pos="-0.00341148 0.0184541 -0.044297" quat="0 -0.428118 0 0.903723" />
+        <geom type="mesh" mesh="m7" pos="0.0379997 0.0184541 -0.013" quat="0 0.860229 0 -0.509907" />
+        <geom type="mesh" mesh="m6" pos="-0.0225034 0.0281541 -0.0252051" quat="0 0.971609 0 -0.236594" />
+        <geom type="mesh" mesh="m12" pos="-0.0225034 0.0276541 -0.0252051" quat="-0.0456412 0.0456412 0.705632 0.705632" />
+        <geom type="mesh" mesh="m15" pos="0.0379997 0.0381541 -0.0335" quat="0 0 0.707107 -0.707107" />
+        <geom type="mesh" mesh="m16" pos="-0.0190712 0.0281541 -0.0509132" quat="0.140393 -0.140393 0.693029 0.693029" />
+        <geom type="mesh" mesh="m11" pos="0.0379997 0.0209541 -0.013" quat="0.647739 0.283608 -0.283608 -0.647739" />
+        <geom type="mesh" mesh="m18" pos="-0.00341148 0.0190541 -0.044297" quat="0 0 0.707107 0.707107" />
+        <geom type="mesh" mesh="m13" pos="0.0379997 0.0144541 -0.013" quat="0 0.998714 0 -0.0506893" />
+        <geom type="mesh" mesh="m21" pos="0.00169969 -0.0293459 -0.03" quat="1 0 0 0" />
+        <geom type="mesh" mesh="m2" pos="-3.08801e-07 4.11505e-06 -0.006" quat="0.5 0.5 0.5 0.5" />
+        <geom type="mesh" mesh="m23" pos="-3.08801e-07 4.11505e-06 0.004" quat="0.707107 0.707107 0 0" />
+        <geom type="mesh" mesh="m24" pos="-3.08801e-07 4.11505e-06 -0.004" quat="0.706611 0.706611 0.0264755 0.0264755" />
+        <geom type="mesh" mesh="m1" pos="-3.08801e-07 -0.0409459 -0.03" quat="0 0 0.707107 0.707107" />
+        <geom type="mesh" mesh="m26" pos="-3.08801e-07 4.11505e-06 0.0275" quat="0 -0.707107 0.707107 0" />
+        <geom type="mesh" mesh="m27" pos="-3.08801e-07 4.11505e-06 0.004" quat="0.5 0.5 0.5 0.5" />
+        <body name="wheel_frame_2" pos="-3.08801e-07 4.11483e-06 -0.098" quat="1 0 0 0">
+          <joint name="suspension_2" axis="0 0 1" type="slide" range="0 0.0107321" limited="true" stiffness="4375.6" springref="-0.0026079" damping="60" />
+          <inertial pos="-0.00245419 0.00495604 0.00368738" mass="0.485326" fullinertia="0.000307082 0.000392218 0.000291572 1.85413e-05 7.51096e-05 -3.49613e-05" />
+          <geom type="mesh" mesh="m5" pos="-0.0411314 0.02815 0.0599458" quat="0.0770296 0 0.997029 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m4" pos="-0.0411314 0.0051 0.0599458" quat="0 0.503515 0 0.863986" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m4" pos="-0.0347306 0.0136 0.0404707" quat="0 0.503515 0 0.863986" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m9" pos="-0.00341117 0.01905 0.053703" quat="0 0 0.707107 0.707107" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="-0.0347306 0.02765 0.0404707" quat="0.252128 -0.252128 0.66063 0.66063" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m6" pos="-0.0411314 0.02815 0.0599458" quat="0 -0.428118 0 0.903723" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m6" pos="-0.0347306 0.01845 0.0404707" quat="0 -0.685683 0 0.7279" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="-0.0411314 0.01845 0.0599458" quat="0.535 0.535 -0.462359 0.462359" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="-0.0411314 0.02765 0.0599458" quat="0.24513 -0.24513 0.663258 0.663258" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="-0.0347306 0.01845 0.0404707" quat="0.625703 0.625703 -0.329386 0.329386" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m13" pos="0.038 0.04365 0" quat="-0.102421 0 0.994741 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m6" pos="-0.0411314 0.01795 0.0599458" quat="0.97361 0 0.228219 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m14" pos="0.038 0.03615 0" quat="0 0.803879 0 -0.594792" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m11" pos="0.038 0.02515 0" quat="0.065201 0.704094 0.704094 0.065201" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m7" pos="0.038 0.02815 0" quat="0 0.840791 0 -0.541359" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m17" pos="9.81749e-06 0.00905 -6.89177e-05" quat="0.358434 0.358434 -0.609529 0.609529" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m3" pos="0.038 0.01795 0" quat="0 0.995378 0 -0.0960364" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m7" pos="0.038 0.01845 0" quat="0 0.840791 0 -0.541359" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m11" pos="0.038 0.02095 0" quat="-0.0461472 0.705599 -0.705599 0.0461472" rgba=".55 .6 .65 1" />
+          <body name="wheel_2" pos="0 0 0" quat="1 0 0 0">
+            <joint name="wheel_2" axis="0 1 0" type="hinge" damping="0.001" armature="0.00274817" />
+            <inertial pos="1.80458e-07 -0.000938832 -4.55573e-11" mass="0.134943" fullinertia="0.000161389 0.000312836 0.000161388 1.75183e-10 0 0" />
+            <geom type="mesh" mesh="m19" pos="0 -0.01 0" quat="0 0 0.707107 0.707107" />
+            <geom type="mesh" mesh="m20" pos="0 -0.01 0" quat="0 0 0.707107 0.707107" />
+            <geom name="tire_2" type="cylinder" size="0.055 0.01" quat="0.707107 -0.707107 0 0" contype="1" conaffinity="2" group="3" friction="1.0 0.02 0.001" condim="6" rgba=".1 .1 .1 .4" />
+          </body>
+        </body>
+      </body>
+      <body name="steer_3" pos="-0.200997 -0.200997 0.086" quat="1 0 0 0">
+        <joint name="steer_3" axis="0 0 1" type="hinge" damping="0.001" armature="0" />
+        <inertial pos="-0.000193612 -0.00368275 -0.0099576" mass="0.499169" fullinertia="0.000547843 0.000523007 0.00078188 -1.58241e-05 1.25032e-07 -5.40112e-05" />
+        <geom type="mesh" mesh="m0" pos="-0.0284997 -0.0190541 -0.011" quat="0.9821 0 0.188359 0" />
+        <geom type="mesh" mesh="m1" pos="3.08801e-07 0.0409459 -0.03" quat="0.707107 0.707107 0 0" />
+        <geom type="mesh" mesh="m2" pos="3.08801e-07 -4.11505e-06 -0.006" quat="-0.5 -0.5 0.5 0.5" />
+        <geom type="mesh" mesh="m25" pos="3.08801e-07 0.0209459 -0.03" quat="0 0 0.707107 0.707107" />
+        <geom type="mesh" mesh="m3" pos="-0.0379997 -0.0406541 -0.013" quat="0 0.993936 0 -0.109964" />
+        <geom type="mesh" mesh="m4" pos="0.00341148 -0.0136041 -0.044297" quat="0.863986 0 -0.503515 0" />
+        <geom type="mesh" mesh="m5" pos="0.00341148 -0.0366541 -0.044297" quat="0 0.991434 0 -0.130608" />
+        <geom type="mesh" mesh="m4" pos="0.0225034 -0.00510412 -0.0252051" quat="0.863986 0 -0.503515 0" />
+        <geom type="mesh" mesh="m6" pos="0.0347309 -0.0361541 -0.0575293" quat="0 -0.388961 0 0.921254" />
+        <geom type="mesh" mesh="m6" pos="0.00341148 -0.0361541 -0.044297" quat="0 -0.228219 0 0.97361" />
+        <geom type="mesh" mesh="m7" pos="-0.0379997 -0.0281541 -0.013" quat="0.509907 0 0.860229 0" />
+        <geom type="mesh" mesh="m6" pos="0.00341148 -0.0281541 -0.044297" quat="0.903723 0 0.428118 0" />
+        <geom type="mesh" mesh="m6" pos="0.0347309 -0.0281541 -0.0575293" quat="0.950232 0 0.311543 0" />
+        <geom type="mesh" mesh="m6" pos="0.0411318 -0.00945412 -0.0380542" quat="0 -0.233774 0 0.972291" />
+        <geom type="mesh" mesh="m5" pos="0.0225034 -0.0281541 -0.0252051" quat="0 0.996492 0 -0.0836846" />
+        <geom type="mesh" mesh="m6" pos="0.0225034 -0.00945412 -0.0252051" quat="0 -0.228219 0 0.97361" />
+        <geom type="mesh" mesh="m8" pos="0.0318176 -0.00995412 -0.0316297" quat="-0.210254 -0.210254 0.675125 -0.675125" />
+        <geom type="mesh" mesh="m5" pos="0.0347309 -0.0366541 -0.0575293" quat="0 0.996492 0 -0.0836846" />
+        <geom type="mesh" mesh="m6" pos="0.0225034 -0.0184541 -0.0252051" quat="0.903723 0 0.428118 0" />
+        <geom type="mesh" mesh="m10" pos="-0.0379997 -0.0356541 -0.013" quat="1 0 0 0" />
+        <geom type="mesh" mesh="m11" pos="-0.0379997 -0.0251541 -0.013" quat="-0.70709 0.00483721 -0.00483721 0.70709" />
+        <geom type="mesh" mesh="m12" pos="0.00341148 -0.0184541 -0.044297" quat="-0.585377 0.585377 0.396653 0.396653" />
+        <geom type="mesh" mesh="m12" pos="0.0225034 -0.0184541 -0.0252051" quat="-0.558023 0.558023 0.434292 0.434292" />
+        <geom type="mesh" mesh="m12" pos="0.00341148 -0.0276541 -0.044297" quat="0.657003 0.657003 0.261434 -0.261434" />
+        <geom type="mesh" mesh="m6" pos="0.00341148 -0.0184541 -0.044297" quat="0.903723 0 0.428118 0" />
+        <geom type="mesh" mesh="m7" pos="-0.0379997 -0.0184541 -0.013" quat="0.509907 0 0.860229 0" />
+        <geom type="mesh" mesh="m6" pos="0.0225034 -0.0281541 -0.0252051" quat="0.236594 0 0.971609 0" />
+        <geom type="mesh" mesh="m12" pos="0.0225034 -0.0276541 -0.0252051" quat="0.705632 0.705632 -0.0456412 0.0456412" />
+        <geom type="mesh" mesh="m15" pos="-0.0379997 -0.0381541 -0.0335" quat="-0.707107 0.707107 0 0" />
+        <geom type="mesh" mesh="m16" pos="0.0190712 -0.0281541 -0.0509132" quat="0.693029 0.693029 0.140393 -0.140393" />
+        <geom type="mesh" mesh="m11" pos="-0.0379997 -0.0209541 -0.013" quat="0.647739 0.283608 0.283608 0.647739" />
+        <geom type="mesh" mesh="m18" pos="0.00341148 -0.0190541 -0.044297" quat="0.707107 0.707107 0 0" />
+        <geom type="mesh" mesh="m13" pos="-0.0379997 -0.0144541 -0.013" quat="0.0506893 0 0.998714 0" />
+        <geom type="mesh" mesh="m21" pos="-0.00169969 0.0293459 -0.03" quat="0 0 0 1" />
+        <geom type="mesh" mesh="m0" pos="0.0285003 0.0209459 -0.011" quat="0 0.596876 0 0.802333" />
+        <geom type="mesh" mesh="m23" pos="3.08801e-07 -4.11505e-06 0.004" quat="0 0 0.707107 0.707107" />
+        <geom type="mesh" mesh="m24" pos="3.08801e-07 -4.11505e-06 -0.004" quat="-0.0264755 -0.0264755 0.706611 0.706611" />
+        <geom type="mesh" mesh="m26" pos="3.08801e-07 -4.11505e-06 0.0275" quat="0 0.707107 0.707107 0" />
+        <geom type="mesh" mesh="m27" pos="3.08801e-07 -4.11505e-06 0.004" quat="-0.5 -0.5 0.5 0.5" />
+        <body name="wheel_frame_3" pos="3.08801e-07 -4.11483e-06 -0.098" quat="1 0 0 0">
+          <joint name="suspension_3" axis="0 0 1" type="slide" range="0 0.0107321" limited="true" stiffness="4375.6" springref="-0.0026079" damping="60" />
+          <inertial pos="0.00245419 -0.00495604 0.00368738" mass="0.485326" fullinertia="0.000307082 0.000392218 0.000291572 1.85413e-05 -7.51096e-05 3.49613e-05" />
+          <geom type="mesh" mesh="m5" pos="0.0411314 -0.02815 0.0599458" quat="0 0.997029 0 -0.0770296" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m4" pos="0.0411314 -0.0051 0.0599458" quat="0.863986 0 -0.503515 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m4" pos="0.0347306 -0.0136 0.0404707" quat="0.863986 0 -0.503515 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m9" pos="0.00341117 -0.01905 0.053703" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="0.0347306 -0.02765 0.0404707" quat="0.66063 0.66063 0.252128 -0.252128" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m6" pos="0.0411314 -0.02815 0.0599458" quat="0.903723 0 0.428118 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m6" pos="0.0347306 -0.01845 0.0404707" quat="0.7279 0 0.685683 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="0.0411314 -0.01845 0.0599458" quat="-0.462359 0.462359 0.535 0.535" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="0.0411314 -0.02765 0.0599458" quat="0.663258 0.663258 0.24513 -0.24513" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="0.0347306 -0.01845 0.0404707" quat="-0.329386 0.329386 0.625703 0.625703" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m13" pos="-0.038 -0.04365 0" quat="0 0.994741 0 0.102421" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m6" pos="0.0411314 -0.01795 0.0599458" quat="0 -0.228219 0 0.97361" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m14" pos="-0.038 -0.03615 0" quat="0.594792 0 0.803879 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m11" pos="-0.038 -0.02515 0" quat="-0.065201 -0.704094 0.704094 0.065201" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m7" pos="-0.038 -0.02815 0" quat="0.541359 0 0.840791 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m17" pos="-9.81749e-06 -0.00905 -6.89177e-05" quat="-0.609529 0.609529 0.358434 0.358434" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m3" pos="-0.038 -0.01795 0" quat="0.0960364 0 0.995378 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m7" pos="-0.038 -0.01845 0" quat="0.541359 0 0.840791 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m11" pos="-0.038 -0.02095 0" quat="-0.0461472 0.705599 0.705599 -0.0461472" rgba=".55 .6 .65 1" />
+          <body name="wheel_3" pos="0 0 0" quat="1 0 0 0">
+            <joint name="wheel_3" axis="0 1 0" type="hinge" damping="0.001" armature="0.00289117" />
+            <inertial pos="-1.80458e-07 0.000938832 -4.55573e-11" mass="0.134943" fullinertia="0.000161389 0.000312836 0.000161388 1.75183e-10 0 0" />
+            <geom type="mesh" mesh="m19" pos="0 0.01 0" quat="0.707107 0.707107 0 0" />
+            <geom type="mesh" mesh="m20" pos="0 0.01 0" quat="0.707107 0.707107 0 0" />
+            <geom name="tire_3" type="cylinder" size="0.055 0.01" quat="0.707107 -0.707107 0 0" contype="1" conaffinity="2" group="3" friction="1.0 0.02 0.001" condim="6" rgba=".1 .1 .1 .4" />
+          </body>
+        </body>
+      </body>
+      <body name="steer_4" pos="0.200997 -0.200997 0.086" quat="1 0 0 0">
+        <joint name="steer_4" axis="0 0 1" type="hinge" damping="0.001" armature="0" />
+        <inertial pos="-0.000193612 -0.00368275 -0.0099576" mass="0.499169" fullinertia="0.000547843 0.000523007 0.00078188 -1.58241e-05 1.25032e-07 -5.40112e-05" />
+        <geom type="mesh" mesh="m0" pos="-0.0284997 -0.0190541 -0.011" quat="0.9821 0 0.188359 0" />
+        <geom type="mesh" mesh="m0" pos="0.0285003 0.0209459 -0.011" quat="0 0.596876 0 0.802333" />
+        <geom type="mesh" mesh="m25" pos="3.08801e-07 0.0209459 -0.03" quat="0 0 0.707107 0.707107" />
+        <geom type="mesh" mesh="m1" pos="3.08801e-07 0.0409459 -0.03" quat="0.707107 0.707107 0 0" />
+        <geom type="mesh" mesh="m3" pos="-0.0379997 -0.0406541 -0.013" quat="0 0.993936 0 -0.109964" />
+        <geom type="mesh" mesh="m4" pos="0.00341148 -0.0136041 -0.044297" quat="0.863986 0 -0.503515 0" />
+        <geom type="mesh" mesh="m5" pos="0.00341148 -0.0366541 -0.044297" quat="0 0.991434 0 -0.130608" />
+        <geom type="mesh" mesh="m4" pos="0.0225034 -0.00510412 -0.0252051" quat="0.863986 0 -0.503515 0" />
+        <geom type="mesh" mesh="m6" pos="0.0347309 -0.0361541 -0.0575293" quat="0 -0.388961 0 0.921254" />
+        <geom type="mesh" mesh="m6" pos="0.00341148 -0.0361541 -0.044297" quat="0 -0.228219 0 0.97361" />
+        <geom type="mesh" mesh="m7" pos="-0.0379997 -0.0281541 -0.013" quat="0.509907 0 0.860229 0" />
+        <geom type="mesh" mesh="m6" pos="0.00341148 -0.0281541 -0.044297" quat="0.903723 0 0.428118 0" />
+        <geom type="mesh" mesh="m6" pos="0.0347309 -0.0281541 -0.0575293" quat="0.950232 0 0.311543 0" />
+        <geom type="mesh" mesh="m6" pos="0.0411318 -0.00945412 -0.0380542" quat="0 -0.233774 0 0.972291" />
+        <geom type="mesh" mesh="m5" pos="0.0225034 -0.0281541 -0.0252051" quat="0 0.996492 0 -0.0836846" />
+        <geom type="mesh" mesh="m6" pos="0.0225034 -0.00945412 -0.0252051" quat="0 -0.228219 0 0.97361" />
+        <geom type="mesh" mesh="m8" pos="0.0318176 -0.00995412 -0.0316297" quat="-0.210254 -0.210254 0.675125 -0.675125" />
+        <geom type="mesh" mesh="m5" pos="0.0347309 -0.0366541 -0.0575293" quat="0 0.996492 0 -0.0836846" />
+        <geom type="mesh" mesh="m6" pos="0.0225034 -0.0184541 -0.0252051" quat="0.903723 0 0.428118 0" />
+        <geom type="mesh" mesh="m10" pos="-0.0379997 -0.0356541 -0.013" quat="1 0 0 0" />
+        <geom type="mesh" mesh="m11" pos="-0.0379997 -0.0251541 -0.013" quat="-0.70709 0.00483721 -0.00483721 0.70709" />
+        <geom type="mesh" mesh="m12" pos="0.00341148 -0.0184541 -0.044297" quat="-0.585377 0.585377 0.396653 0.396653" />
+        <geom type="mesh" mesh="m12" pos="0.0225034 -0.0184541 -0.0252051" quat="-0.558023 0.558023 0.434292 0.434292" />
+        <geom type="mesh" mesh="m12" pos="0.00341148 -0.0276541 -0.044297" quat="0.657003 0.657003 0.261434 -0.261434" />
+        <geom type="mesh" mesh="m6" pos="0.00341148 -0.0184541 -0.044297" quat="0.903723 0 0.428118 0" />
+        <geom type="mesh" mesh="m7" pos="-0.0379997 -0.0184541 -0.013" quat="0.509907 0 0.860229 0" />
+        <geom type="mesh" mesh="m6" pos="0.0225034 -0.0281541 -0.0252051" quat="0.236594 0 0.971609 0" />
+        <geom type="mesh" mesh="m12" pos="0.0225034 -0.0276541 -0.0252051" quat="0.705632 0.705632 -0.0456412 0.0456412" />
+        <geom type="mesh" mesh="m15" pos="-0.0379997 -0.0381541 -0.0335" quat="-0.707107 0.707107 0 0" />
+        <geom type="mesh" mesh="m16" pos="0.0190712 -0.0281541 -0.0509132" quat="0.693029 0.693029 0.140393 -0.140393" />
+        <geom type="mesh" mesh="m11" pos="-0.0379997 -0.0209541 -0.013" quat="0.647739 0.283608 0.283608 0.647739" />
+        <geom type="mesh" mesh="m18" pos="0.00341148 -0.0190541 -0.044297" quat="0.707107 0.707107 0 0" />
+        <geom type="mesh" mesh="m13" pos="-0.0379997 -0.0144541 -0.013" quat="0.0506893 0 0.998714 0" />
+        <geom type="mesh" mesh="m21" pos="-0.00169969 0.0293459 -0.03" quat="0 0 0 1" />
+        <geom type="mesh" mesh="m2" pos="3.08801e-07 -4.11505e-06 -0.006" quat="-0.5 -0.5 0.5 0.5" />
+        <geom type="mesh" mesh="m23" pos="3.08801e-07 -4.11505e-06 0.004" quat="0 0 0.707107 0.707107" />
+        <geom type="mesh" mesh="m24" pos="3.08801e-07 -4.11505e-06 -0.004" quat="-0.0264755 -0.0264755 0.706611 0.706611" />
+        <geom type="mesh" mesh="m26" pos="3.08801e-07 -4.11505e-06 0.0275" quat="0 0.707107 0.707107 0" />
+        <geom type="mesh" mesh="m27" pos="3.08801e-07 -4.11505e-06 0.004" quat="-0.5 -0.5 0.5 0.5" />
+        <body name="wheel_frame_4" pos="3.08801e-07 -4.11483e-06 -0.098" quat="1 0 0 0">
+          <joint name="suspension_4" axis="0 0 1" type="slide" range="0 0.0107321" limited="true" stiffness="4375.6" springref="-0.0026079" damping="60" />
+          <inertial pos="0.00245419 -0.00495604 0.00368738" mass="0.485326" fullinertia="0.000307082 0.000392218 0.000291572 1.85413e-05 -7.51096e-05 3.49613e-05" />
+          <geom type="mesh" mesh="m5" pos="0.0411314 -0.02815 0.0599458" quat="0 0.997029 0 -0.0770296" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m4" pos="0.0411314 -0.0051 0.0599458" quat="0.863986 0 -0.503515 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m4" pos="0.0347306 -0.0136 0.0404707" quat="0.863986 0 -0.503515 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m9" pos="0.00341117 -0.01905 0.053703" quat="0.707107 0.707107 0 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="0.0347306 -0.02765 0.0404707" quat="0.66063 0.66063 0.252128 -0.252128" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m6" pos="0.0411314 -0.02815 0.0599458" quat="0.903723 0 0.428118 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m6" pos="0.0347306 -0.01845 0.0404707" quat="0.7279 0 0.685683 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="0.0411314 -0.01845 0.0599458" quat="-0.462359 0.462359 0.535 0.535" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="0.0411314 -0.02765 0.0599458" quat="0.663258 0.663258 0.24513 -0.24513" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m12" pos="0.0347306 -0.01845 0.0404707" quat="-0.329386 0.329386 0.625703 0.625703" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m13" pos="-0.038 -0.04365 0" quat="0 0.994741 0 0.102421" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m6" pos="0.0411314 -0.01795 0.0599458" quat="0 -0.228219 0 0.97361" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m14" pos="-0.038 -0.03615 0" quat="0.594792 0 0.803879 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m11" pos="-0.038 -0.02515 0" quat="-0.065201 -0.704094 0.704094 0.065201" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m7" pos="-0.038 -0.02815 0" quat="0.541359 0 0.840791 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m17" pos="-9.81749e-06 -0.00905 -6.89177e-05" quat="-0.609529 0.609529 0.358434 0.358434" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m3" pos="-0.038 -0.01795 0" quat="0.0960364 0 0.995378 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m7" pos="-0.038 -0.01845 0" quat="0.541359 0 0.840791 0" rgba=".55 .6 .65 1" />
+          <geom type="mesh" mesh="m11" pos="-0.038 -0.02095 0" quat="-0.0461472 0.705599 0.705599 -0.0461472" rgba=".55 .6 .65 1" />
+          <body name="wheel_4" pos="0 0 0" quat="1 0 0 0">
+            <joint name="wheel_4" axis="0 1 0" type="hinge" damping="0.001" armature="0.00291817" />
+            <inertial pos="-1.80458e-07 0.000938832 -4.55573e-11" mass="0.134943" fullinertia="0.000161389 0.000312836 0.000161388 1.75183e-10 0 0" />
+            <geom type="mesh" mesh="m19" pos="0 0.01 0" quat="0.707107 0.707107 0 0" />
+            <geom type="mesh" mesh="m20" pos="0 0.01 0" quat="0.707107 0.707107 0 0" />
+            <geom name="tire_4" type="cylinder" size="0.055 0.01" quat="0.707107 -0.707107 0 0" contype="1" conaffinity="2" group="3" friction="1.0 0.02 0.001" condim="6" rgba=".1 .1 .1 .4" />
+          </body>
+        </body>
+      </body>
+      <body name="big_yaw" pos="-1.838e-09 6.56441e-09 0.0209" quat="1 0 0 0">
+        <joint name="big_yaw" axis="0 0 1" type="hinge" damping="0.001" />
+        <inertial pos="-0.0244438 -0.00678398 0.0505218" mass="4.31627" fullinertia="0.0408957 0.0349582 0.0584872 -0.00228357 0.00190889 -0.00356393" />
+        <geom type="mesh" mesh="m28" pos="1.838e-09 -6.56441e-09 0.032" quat="0 0 0.707107 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m29" pos="0.00961465 0.107039 0.157" quat="0 0 0.707107 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m30" pos="-0.0789353 0.125539 0.14675" quat="-0.5 -0.5 -0.5 0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m31" pos="-0.0693853 0.125539 0.1563" quat="-0.707107 0.707107 0 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.00313535 0.138039 0.037" quat="0 0 0.707107 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0736353 0.138039 0.049" quat="0.5 0.5 -0.5 0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0796353 0.138039 0.131" quat="0.5 -0.5 -0.5 -0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m33" pos="0.0528647 0.141039 0.097" quat="0 0 0.707107 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m34" pos="0.0123647 0.123539 0.097" quat="0.707107 0 -0.707107 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m35" pos="0.0528647 0.123539 0.037" quat="1 0 0 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m36" pos="0.0528647 0.0960389 0.097" quat="0.707107 0 -0.707107 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m35" pos="0.0528647 0.123539 0.157" quat="0 0 1 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m37" pos="0.0528647 0.141039 0.097" quat="0.707107 0 -0.707107 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m38" pos="0.0963647 0.123539 0.097" quat="0.707107 0 -0.707107 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m39" pos="-0.0576353 -0.142961 0.1202" quat="0 1 0 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m40" pos="0.0516213 -0.119198 0.0384" quat="-0.313289 -0.313289 0.633916 0.633916" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0416353 -0.0679611 0.158" quat="0 -0.707107 0.707107 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0416353 0.0600389 0.09" quat="0.5 -0.5 0.5 0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0126353 -0.118961 0.158" quat="0 -0.707107 0.707107 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0846353 0.0750389 0.155" quat="0.5 0.5 0.5 0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0816353 0.0290389 0.158" quat="0 -0.707107 0.707107 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m41" pos="-0.172706 -0.044 0.151" quat="-0.5 0.5 0.5 -0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m42" pos="-0.0220353 0.127539 0.119" quat="0 0 1 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m43" pos="1.838e-09 -6.56441e-09 0.161" quat="0 0 0.707107 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m31" pos="-0.102895 -0.082 0.1603" quat="0 0 0.707107 -0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m30" pos="-0.0888953 -0.082 0.1603" quat="0.707107 -0.707107 0 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m30" pos="-0.0888953 -0.00600001 0.1603" quat="0.707107 -0.707107 0 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m31" pos="-0.102895 -0.00600001 0.1603" quat="0 0 0.707107 -0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0476353 -0.0294611 0.099" quat="0 0.707107 0.707107 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0186353 -0.0939611 0.142" quat="0.5 0.5 0.5 -0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0186353 -0.0939611 0.092" quat="0.5 0.5 0.5 -0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m44" pos="-0.178206 -0.044 0.157" quat="0 0.707107 0.707107 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0416353 -0.0449611 0.136" quat="0.5 0.5 -0.5 0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0186353 -0.136961 0.092" quat="-0.5 -0.5 -0.5 0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0816353 0.101039 0.092" quat="0.5 -0.5 0.5 0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0846353 0.104039 0.142" quat="0 0.707107 0 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m45" pos="-0.0816353 0.0860389 0.1115" quat="0.5 0.5 0.5 0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m46" pos="-0.0416353 -0.0129611 0.1115" quat="0.5 0.5 0.5 0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m47" pos="-0.0596353 -0.0419611 0.1315" quat="0 0 0.707107 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m48" pos="-0.0596353 0.0125389 0.102" quat="0.707107 0 0 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m49" pos="-0.0596353 0.0630389 0.1125" quat="0 0 0.707107 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m50" pos="-0.0126353 -0.116961 0.1115" quat="0.5 0.5 0.5 0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0186353 -0.136961 0.142" quat="0.5 0.5 0.5 -0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m51" pos="1.838e-09 -6.56441e-09 0.037" quat="0 0 0.707107 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m32" pos="-0.0626353 0.0600389 0.102" quat="0 0 0.707107 -0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m52" pos="1.838e-09 -6.56441e-09 0.062" quat="0 0 0.707107 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m53" pos="-0.0261353 -0.0909611 0.1115" quat="0 0 0.707107 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m54" pos="0.0516213 -0.119198 0.057" quat="-0.466684 -0.466684 0.531231 0.531231" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m55" pos="0.0363635 -0.147894 0.032" quat="0.606109 0.606109 0.364187 0.364187" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m56" pos="0.0516213 -0.119198 0.037" quat="0.686103 0.686103 -0.171065 -0.171065" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m57" pos="0.0516213 -0.119198 0.0379" quat="-0.537496 0.537496 0.459454 -0.459454" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m58" pos="0.115 -0.044 0.0186" quat="0 1 0 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m59" pos="0.115 -6.5644e-09 0.0386" quat="-0.5 0.5 0.5 -0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m60" pos="-0.047 -0.05 0.027" quat="0 0 0.707107 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m61" pos="0.115 -6.5644e-09 0.0386" quat="-0.5 0.5 0.5 -0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m62" pos="0.115 -0.044 0.0186" quat="0 1 0 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m63" pos="-0.104 -0.02 0.0512" quat="0.0302351 0.0302351 0.70646 0.70646" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m64" pos="-0.104 -0.02 -0.00790003" quat="0.707107 0.707107 0 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m57" pos="-0.104 -0.02 0.0446" quat="0.707107 -0.707107 0 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m65" pos="-0.104 -0.02 0.0201" quat="0.316888 0.316888 0.632125 0.632125" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m66" pos="-0.104 -0.02 0.00659997" quat="0 0 0.707107 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m67" pos="0.0516213 -0.119198 0.044" quat="0 0.0645471 0.997915 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m68" pos="1.838e-09 -6.56441e-09 0.032" quat="-0.270598 -0.270598 0.653281 0.653281" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m69" pos="1.838e-09 -6.56441e-09 -3.09295e-08" quat="0 0.333343 0.942806 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m70" pos="1.838e-09 -6.56441e-09 -0.0266" quat="0.991445 0 0 -0.130526" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m71" pos="1.838e-09 -6.56441e-09 -0.02615" quat="0.68948 0.68948 0.156899 0.156899" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m72" pos="1.838e-09 -6.56441e-09 -0.02565" quat="0.608761 0 0 0.793353" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m73" pos="1.838e-09 -6.56441e-09 -0.04065" quat="0.653281 0.653281 -0.270598 -0.270598" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m74" pos="0.115 -6.56441e-09 0.037" quat="0.5 0.5 -0.5 -0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m75" pos="-0.0500353 0.133027 0.119" quat="0.707107 0.707107 0 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m76" pos="-0.0336354 0.135539 0.067" quat="0 0 0.707107 -0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m77" pos="-0.0796353 0.124539 0.092" quat="-0.5 -0.5 -0.5 0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m78" pos="-0.0756353 0.124539 0.0899999" quat="0.5 -0.5 0.5 -0.5" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m79" pos="-0.0221353 0.141039 0.119" quat="0 1 0 0" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m80" pos="1.838e-09 -6.56441e-09 0.161" quat="0 0 0.707107 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m81" pos="-0.104 -0.02 0.0322" quat="0.316888 0.316888 0.632125 0.632125" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m82" pos="-0.104 -0.02 0.032" quat="0 0 0.707107 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m83" pos="-0.0336353 0.141039 0.067" quat="0 0.707107 0 0.707107" rgba=".85 .6 .3 1" />
+        <geom type="mesh" mesh="m84" pos="0.0303647 0.107739 0.051" quat="-0.5 0.5 0.5 0.5" rgba=".85 .6 .3 1" />
+        <body name="small_yaw" pos="0.114999 1.8445e-06 0.045463" quat="1 0 0 0">
+          <joint name="small_yaw" axis="0 0 1" type="hinge" damping="0.001" />
+          <inertial pos="-0.0242015 0.00234748 0.0326615" mass="0.759803" fullinertia="0.000626004 0.00105398 0.00101051 1.97314e-05 0.000185499 -1.71209e-05" />
+          <geom type="mesh" mesh="m166" pos="1.49749e-06 -1.85107e-06 0.00253697" quat="0 0 0 1" rgba=".4 .7 .4 1" />
+          <geom type="mesh" mesh="m167" pos="1.49749e-06 -1.85107e-06 0.014537" quat="0.5 0.5 0.5 0.5" rgba=".4 .7 .4 1" />
+          <geom type="mesh" mesh="m168" pos="1.49749e-06 -1.85107e-06 0.014537" quat="0.5 0.5 0.5 0.5" rgba=".4 .7 .4 1" />
+          <geom type="mesh" mesh="m171" pos="1.49749e-06 -0.0200019 0.035537" quat="0.707107 0.707107 0 0" rgba=".4 .7 .4 1" />
+          <geom type="mesh" mesh="m181" pos="1.49749e-06 0.0255981 0.036537" quat="0 0 0.707107 0.707107" rgba=".4 .7 .4 1" />
+          <geom type="mesh" mesh="m57" pos="-0.0529985 0.0254981 0.043037" quat="0 1 0 0" rgba=".4 .7 .4 1" />
+          <geom type="mesh" mesh="m182" pos="0.0045015 0.00279815 0.064537" quat="0.5 0.5 0.5 0.5" rgba=".4 .7 .4 1" />
+          <geom type="mesh" mesh="m183" pos="0.0045015 0.00279815 0.069537" quat="0.5 0.5 -0.5 -0.5" rgba=".4 .7 .4 1" />
+          <geom type="mesh" mesh="m184" pos="1.49749e-06 -0.0260019 0.039537" quat="0.707107 0.707107 0 0" rgba=".4 .7 .4 1" />
+          <geom type="mesh" mesh="m185" pos="1.49749e-06 0.0315981 0.039537" quat="0.707107 -0.707107 0 0" rgba=".4 .7 .4 1" />
+          <geom type="mesh" mesh="m186" pos="1.49749e-06 -1.85107e-06 -0.000963026" quat="-0.493508 -0.493508 0.506409 0.506409" rgba=".4 .7 .4 1" />
+          <geom type="mesh" mesh="m188" pos="1.49749e-06 -1.85107e-06 0.020537" quat="0 0 0 1" rgba=".4 .7 .4 1" />
+          <geom type="mesh" mesh="m189" pos="0.0320015 -0.0200019 0.014537" quat="0 0 0.707107 0.707107" rgba=".4 .7 .4 1" />
+          <body name="fold" pos="1.10504e-06 0.00279814 0.0395375" quat="1 0 0 0">
+            <joint name="fold" axis="0 1 0" type="hinge" damping="0.001" />
+            <inertial pos="-0.0556838 -0.0198371 0.0248712" mass="0.40476" fullinertia="0.00131462 0.00114795 0.0019562 8.56132e-05 0.000393902 -1.07678e-05" />
+            <geom type="mesh" mesh="m151" pos="-0.107513 -0.0428 0.0532995" quat="0.747445 0 0.664323 0" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m158" pos="-0.107513 0.0398 0.0532995" quat="0.465187 -0.465187 0.532542 0.532542" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m169" pos="3.92445e-07 -0.0508 -4.80455e-07" quat="0.000801973 -0.000801973 0.707106 0.707106" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m170" pos="-0.107513 -0.0508 0.0532995" quat="0 0.973639 0 -0.228096" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m172" pos="-0.0948943 -0.0683355 0.048439" quat="0.498308 -0.223624 -0.501686 0.670815" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m173" pos="-0.055866 -0.0818 0.0223938" quat="0.372771 0.600867 0.600867 0.372771" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m173" pos="-0.0516465 -0.0818 0.0309053" quat="0.600867 -0.372771 -0.372771 0.600867" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m172" pos="-0.0115078 -0.0683355 0.00709992" quat="0.498308 -0.223624 -0.501686 0.670815" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m172" pos="-0.114228 -0.0793 0.0580237" quat="0.458486 -0.171673 -0.538322 0.685951" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m172" pos="0.00369687 -0.0853061 -0.000437841" quat="0.546639 -0.290532 -0.448538 0.644664" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m172" pos="-0.00168426 -0.0899147 0.00222987" quat="0.600867 -0.372771 -0.372771 0.600867" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m172" pos="-0.104718 -0.0899147 0.053309" quat="0.463502 -0.178083 -0.534009 0.684315" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m172" pos="-0.0984514 -0.0928118 0.0502024" quat="0.445333 -0.155034 -0.549252 0.689902" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m172" pos="-0.00795072 -0.0928118 0.00533648" quat="0.600867 -0.372771 -0.372771 0.600867" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m174" pos="-0.055866 -0.0818 0.0223938" quat="0.372771 0.600867 0.600867 0.372771" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m172" pos="0.00782595 -0.0793 -0.00248485" quat="0.494986 -0.219192 -0.504964 0.672276" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m174" pos="-0.0516465 -0.0818 0.0309053" quat="0.600867 -0.372771 -0.372771 0.600867" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m172" pos="0.0104216 -0.0723057 -0.00377165" quat="0.612846 -0.392404 -0.352732 0.588234" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m172" pos="-0.116824 -0.0723057 0.0593105" quat="0.498308 -0.223624 -0.501686 0.670815" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m172" pos="-0.110099 -0.0853061 0.0559767" quat="0.462061 -0.176238 -0.535257 0.684792" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m175" pos="-0.0577538 -0.0818 0.018586" quat="0.600867 -0.372771 -0.372771 0.600867" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m175" pos="-0.0484263 -0.0818 0.0374008" quat="0.600867 -0.372771 -0.372771 0.600867" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m176" pos="-0.0680457 0.0418 0.0203399" quat="0.609385 -0.609385 0.358679 0.358679" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m177" pos="-0.0680457 0.0473 0.0203399" quat="0.574418 -0.412365 -0.412365 0.574418" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m177" pos="-0.0680457 0.0463 0.0203399" quat="0.172254 0.685805 -0.685805 -0.172254" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m178" pos="3.92445e-07 0.0433 -4.80455e-07" quat="0.000801973 -0.000801973 0.707106 0.707106" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m151" pos="3.92445e-07 -0.0428 -4.80455e-07" quat="-0.0110519 0 0.999939 0" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m151" pos="3.92445e-07 0.0428 -4.80455e-07" quat="0 -0.00113416 0 0.999999" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m170" pos="3.92445e-07 -0.0508 -4.80455e-07" quat="0 0.973639 0 -0.228096" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m149" pos="3.92445e-07 -0.0393 -4.80455e-07" quat="0.198261 0 0.980149 0" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m149" pos="3.92445e-07 0.0393 -4.80455e-07" quat="0.4665 0 0.884521 0" rgba=".3 .5 .85 1" />
+            <geom type="mesh" mesh="m176" pos="-0.0680457 0.0513 0.0203399" quat="0.610941 -0.610941 0.356022 0.356022" rgba=".3 .5 .85 1" />
+            <body name="pitch" pos="-0.107512 -0.00225 0.0532998" quat="1 0 0 0">
+              <joint name="pitch" axis="0 1 0" type="hinge" damping="0.001" />
+              <inertial pos="0.0496486 0.0046629 0.00112203" mass="1.2455" fullinertia="0.00184904 0.0094695 0.0107301 -0.000512558 -0.000351374 1.78125e-06" />
+              <geom type="mesh" mesh="m85" pos="-5.56256e-07 -0.00175 -0.0310386" quat="0 1 0 0" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m86" pos="-5.41016e-07 -0.00174999 -0.0202002" quat="0.5 -0.5 0.5 -0.5" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m87" pos="-5.56256e-07 -0.00175 -0.0267386" quat="0.707107 0 0 0.707107" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m143" pos="0.112999 0.05195 0.00369975" quat="0.5 -0.5 0.5 -0.5" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m32" pos="0.156999 0.08195 -0.0172002" quat="0 0 0.707107 0.707107" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m32" pos="0.178999 -0.08305 0.0151998" quat="0 0 0.707107 0.707107" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m32" pos="0.192999 0.05445 -0.0172002" quat="0.5 0.5 -0.5 -0.5" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m144" pos="0.198999 0.05195 0.00199975" quat="0.5 -0.5 -0.5 0.5" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m32" pos="0.136999 -0.08305 0.0151998" quat="0 0 0.707107 0.707107" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m145" pos="0.156499 0.08695 0.00199975" quat="0.707107 0.707107 0 0" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m32" pos="0.178999 0.08195 0.0151998" quat="0 0 0.707107 0.707107" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m32" pos="0.136999 0.08195 0.0151998" quat="0 0 0.707107 0.707107" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m145" pos="0.156499 -0.08605 0.00199975" quat="0.707107 0.707107 0 0" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m32" pos="0.156999 -0.08305 -0.0172002" quat="0 0 0.707107 0.707107" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m146" pos="0.0569995 -0.0367285 0.0119998" quat="0.707107 -0.707107 0 0" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m147" pos="-0.0515005 0.04055 -0.00330025" quat="0.378651 -0.378651 0.59718 0.59718" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m148" pos="-0.0515005 0.04255 -0.00330025" quat="0.378651 -0.378651 0.59718 0.59718" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m149" pos="-5.41016e-07 0.03705 -2.47202e-07" quat="-0.361306 0 0.932447 0" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m150" pos="0.0569995 -0.000549987 -0.0202002" quat="0.5 0.5 -0.5 -0.5" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m149" pos="-5.41016e-07 -0.03705 -2.47202e-07" quat="-0.697952 0 0.716145 0" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m146" pos="0.0569995 0.0356285 0.0119998" quat="0.5 -0.5 0.5 -0.5" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m152" pos="-5.41016e-07 -0.02405 -2.47202e-07" quat="0 0 1 0" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m153" pos="0.0889995 -0.000549987 -0.0202002" quat="0.5 0.5 -0.5 -0.5" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m154" pos="-5.41016e-07 -0.02405 -2.47202e-07" quat="0 0 1 0" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m155" pos="0.188213 0.05195 0.00369975" quat="0.548253 -0.446563 -0.446563 -0.548253" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m156" pos="0.137599 0.05195 0.00369975" quat="0.5 0.5 -0.5 -0.5" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m157" pos="0.0569995 -0.000549987 0.0211998" quat="0.5 0.5 -0.5 -0.5" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m159" pos="0.147398 -0.0555493 -0.0155792" quat="-2.93139e-09 -2.93139e-09 0.707107 0.707107" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m160" pos="0.0389995 0.000950013 -0.0114002" quat="0.5 0.5 -0.5 -0.5" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m161" pos="0.0569995 -0.0367285 -0.00650025" quat="0.192116 -0.192116 0.680508 -0.680508" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m162" pos="0.0569995 -0.0367285 -0.0165002" quat="-0.468129 0.468129 -0.529958 0.529958" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m161" pos="0.0569995 0.0356285 -0.00650025" quat="0.617038 -0.617038 0.345346 -0.345346" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m162" pos="0.0569995 0.0356285 -0.0165002" quat="0.705754 -0.705754 0.0437191 -0.0437191" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m163" pos="0.0389995 -0.000549987 0.0113998" quat="0.70559 0.70559 0.0462825 -0.0462825" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m164" pos="0.0249995 -0.000549987 -0.0162002" quat="0.5 0.5 -0.5 -0.5" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m165" pos="0.239728 0.0207457 -0.0542673" quat="0.5 0.5 -0.5 -0.5" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m187" pos="-5.41016e-07 -0.02455 0.00249975" quat="0.707107 0.707107 0 0" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m57" pos="-0.0515005 0.02095 -0.00330025" quat="0 0.982462 0 -0.186464" rgba=".85 .35 .35 1" />
+              <geom type="mesh" mesh="m190" pos="-5.41016e-07 0.02105 0.00249975" quat="0 0 0.707107 0.707107" rgba=".85 .35 .35 1" />
+              <site name="external_gyro" pos="-0.000712793 -0.00183997 -0.0257248" size="0.008" />
+            </body>
+          </body>
+          <body name="fold_crank" pos="-0.0529177 0.00365726 0.043037" quat="1 0 0 0">
+            <joint name="fold_motor" axis="0 1 0" type="hinge" damping="0.001" />
+            <inertial pos="-0.0107933 0.0301 -0.00736285" mass="0.0372432" fullinertia="6.25492e-06 1.50054e-05 9.75321e-06 8.54104e-07 -4.55734e-06 5.87044e-07" />
+            <geom type="mesh" mesh="m176" pos="-0.0297488 0.0364409 -0.0203914" quat="0.536141 -0.536141 -0.461035 -0.461035" />
+            <geom type="mesh" mesh="m177" pos="-0.0297488 0.0320409 -0.0203914" quat="-0.0890569 0.701476 -0.701476 0.0890569" />
+            <geom type="mesh" mesh="m177" pos="-0.0297488 0.0324409 -0.0203914" quat="-0.364365 0.606002 0.606002 -0.364365" />
+            <geom type="mesh" mesh="m180" pos="-8.0783e-05 0.0223409 -9.81655e-10" quat="0.209695 -0.209695 0.675299 0.675299" />
+            <geom type="mesh" mesh="m176" pos="-0.0297488 0.0275409 -0.0203914" quat="0.610941 -0.610941 0.356022 0.356022" />
+            <body name="fold_coupler" pos="-0.0297488 0.0322409 -0.0203914" quat="1 0 0 0">
+              <joint name="fold_coupler" axis="0 1 0" type="hinge" damping="0.001" />
+              <inertial pos="0.00731098 0.0067 0.0186158" mass="0.00725536" fullinertia="1.70866e-06 2.11034e-06 4.23136e-07 2.43169e-09 -5.96928e-07 6.19177e-09" />
+              <geom type="mesh" mesh="m179" pos="0.00731098 0.0047 0.0186158" quat="0.398262 -0.398262 0.584283 0.584283" />
+              <geom type="mesh" mesh="m176" pos="0 0.0087 -1.74817e-12" quat="0.610941 -0.610941 0.356022 0.356022" />
+              <geom type="mesh" mesh="m176" pos="0.014622 0.0042 0.0372317" quat="0.610941 -0.610941 0.356022 0.356022" />
+              <site name="coupler_end" pos="0.014622 0.0137 0.0372317" size="0.004" />
+            </body>
+          </body>
+        </body>
+        <site name="gimbal_board_imu" pos="-0.0236743 0.131859 0.119472" size="0.008" />
+      </body>
+      <geom name="chassis_box" type="box" pos="0 0 -0.012" size="0.14 0.14 0.016" contype="1" conaffinity="2" group="3" rgba=".5 .5 .5 .3" />
+      <site name="chassis_imu" pos="-0.0655276 0.059461 -0.00718034" size="0.008" />
+    </body>
+  </worldbody>
+  <equality>
+    <connect name="four_bar" body1="fold_coupler" body2="fold" anchor="0.014622 0.0137 0.0372317" solref="0.002 1" />
+  </equality>
+  <actuator>
+    <motor name="steer_1" joint="steer_1" ctrlrange="-1.2 1.2" />
+    <motor name="wheel_1" joint="wheel_1" ctrlrange="-4.72941 4.72941" />
+    <motor name="steer_2" joint="steer_2" ctrlrange="-1.2 1.2" />
+    <motor name="wheel_2" joint="wheel_2" ctrlrange="-4.72941 4.72941" />
+    <motor name="steer_3" joint="steer_3" ctrlrange="-1.2 1.2" />
+    <motor name="wheel_3" joint="wheel_3" ctrlrange="-4.72941 4.72941" />
+    <motor name="steer_4" joint="steer_4" ctrlrange="-1.2 1.2" />
+    <motor name="wheel_4" joint="wheel_4" ctrlrange="-4.72941 4.72941" />
+    <motor name="big_yaw" joint="big_yaw" ctrlrange="-7 7" />
+    <motor name="small_yaw" joint="small_yaw" ctrlrange="-7 7" />
+    <motor name="fold" joint="fold_motor" ctrlrange="-7 7" />
+    <motor name="pitch" joint="pitch" ctrlrange="-15.2727 15.2727" />
+  </actuator>
+  <sensor>
+    <gyro name="chassis_imu_gyro" site="chassis_imu" />
+    <accelerometer name="chassis_imu_accel" site="chassis_imu" />
+    <framequat name="chassis_imu_quat" objtype="site" objname="chassis_imu" />
+    <gyro name="gimbal_board_imu_gyro" site="gimbal_board_imu" />
+    <accelerometer name="gimbal_board_imu_accel" site="gimbal_board_imu" />
+    <framequat name="gimbal_board_imu_quat" objtype="site" objname="gimbal_board_imu" />
+    <gyro name="external_gyro_gyro" site="external_gyro" />
+    <accelerometer name="external_gyro_accel" site="external_gyro" />
+    <framequat name="external_gyro_quat" objtype="site" objname="external_gyro" />
+  </sensor>
+</mujoco>
