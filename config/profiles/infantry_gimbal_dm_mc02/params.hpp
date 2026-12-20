@@ -30,8 +30,10 @@ inline constexpr device::Bmi088Heater::Config HEATER = []
 }();
 
 // IMU 的安装方向：板子与大 yaw 固连，姿态当作大 yaw 系（x 在大 yaw 为 0 时指向车头、y 向左、z 向上）。
-// 下面的映射是旧两轴台架上测的（板子水平转了 90°，BMI088 的 x 指向左、y 指向后：x = −y，y = x，z = z），
-// 上车按板子在大 yaw 上的实际方向重测（低头时姿态报的应是 pitch，左转时 yaw 增大）。
+// 初值由整车模型推出，待上车核对：模型里板子侧立在大 yaw 上（Type-C 朝上），板子模型的 x 指向车头、y 朝上、
+// z（元件面法向）指向右；假设 BMI088 的轴与板子模型的轴相同，则大 yaw 系 x = 传感器 x，y = −传感器 z，
+// z = 传感器 y。核对：静止时加速度计读 +9.8 的应是大 yaw 系 z；大 yaw 左转时姿态 yaw 增大。
+// （旧两轴台架上的映射是 source {1, 0, 2}、sign {−1, 1, 1}，板子是平放的。）
 // 零偏分两段：上电先用 power_on_calibration 的 0.5 s 静止窗口（不等温度，约 1 s 内进 READY，云台随即能出力），
 // 精确标定仍在 50 ℃ 恒温稳定后做（旧板实测参数），后台完成，不重取 yaw 零点。
 // 精确标定、快速零偏、零偏记录用默认参数；按温度重算零偏关着（bias_update_temperature_celsius 默认 0）。
@@ -39,8 +41,8 @@ inline constexpr imu::Imu::Parameters IMU = []
 {
     imu::Imu::Parameters p{};
     p.driver.gyro_bandwidth = device::Bmi088Gyro::Bandwidth::ODR_2000_HZ_532_HZ;
-    p.mounting.source = {1U, 0U, 2U};
-    p.mounting.sign = {-1, 1, 1};
+    p.mounting.source = {0U, 2U, 1U};
+    p.mounting.sign = {1, -1, 1};
     p.publish_period_us = 1000U;
     p.heater_target_celsius = 50.0F;
     p.calibrated_bias_uncertainty_rad_per_sec = 0.0F; // 保留 VQF 现有协方差
