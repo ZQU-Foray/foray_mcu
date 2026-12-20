@@ -145,8 +145,8 @@ def main() -> int:
     module_param = params_value(r"modules\[0\] = \{([0-9.]+)F")
     radius_param = params_value(r"wheel_radius_m = ([0-9.]+)F")
     say(
-        f"\n- 现在的参数：模块坐标 ±{module_param} m、轮半径 "
-        f"{radius_param} m，都是占位；模型给的是上表。"
+        f"\n- `params.hpp` 里现在是：模块坐标 ±{module_param} m、轮半径 {radius_param} m"
+        "（与上表不同时以上表为准）。"
         "轮半径是 CAD 里包胶的外径，实车按胶的压缩与磨损用直线跑距离复核。\n"
         "- 轮心在舵轴正下方（偏离为 0），舵向转动时接地点不平移，现有舵轮逆解不用加偏置修正。\n"
         "- 模块序号与车体系：CAD 的 +x 是车头（负责人确认），wheelset_1 在 (+x, +y)，"

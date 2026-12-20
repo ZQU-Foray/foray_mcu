@@ -123,12 +123,13 @@ inline constexpr chassis::SwerveChassis::Parameters CHASSIS = []
     }
     p.tunable.default_dt_seconds = 0.001F;
 
-    // 整车：模块坐标、轮半径是占位，S1 实测后改；速度、加速度先按落地低速给，S2 上板逐步放开。
-    p.tunable.drive.modules[0] = {0.20F, 0.20F};   // 左上：x、y（m，车体系）
-    p.tunable.drive.modules[1] = {-0.20F, 0.20F};  // 左下
-    p.tunable.drive.modules[2] = {-0.20F, -0.20F}; // 右下
-    p.tunable.drive.modules[3] = {0.20F, -0.20F};  // 右上
-    p.tunable.drive.wheel_radius_m = 0.060F;
+    // 整车：模块坐标（舵轴）与轮半径取整车模型的 CAD 值（tool/robot_model/infantry/report.md §1），
+    // 轮半径是包胶外径，落地后按直线跑距离复核；速度、加速度先按落地低速给，S2 上板逐步放开。
+    p.tunable.drive.modules[0] = {0.201F, 0.201F};   // 左上：x、y（m，车体系）
+    p.tunable.drive.modules[1] = {-0.201F, 0.201F};  // 左下
+    p.tunable.drive.modules[2] = {-0.201F, -0.201F}; // 右下
+    p.tunable.drive.modules[3] = {0.201F, -0.201F};  // 右上
+    p.tunable.drive.wheel_radius_m = 0.055F;
     p.tunable.drive.maximum_wheel_speed_mps = 1.50F; // ≤ 0.06 × 30 = 1.8
     p.tunable.drive.standstill_speed_mps = 0.02F;
     p.tunable.drive.maximum_speed_mps = 0.50F; // 落地低速
