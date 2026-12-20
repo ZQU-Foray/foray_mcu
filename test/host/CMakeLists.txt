@@ -59,6 +59,18 @@ host_test(swerve
 host_test(omni
     SOURCES unit/kinematics/omni_test.cpp
     LINK lib_kinematics)
+# 平面四连杆：平行四边形的手算值、正反解互逆、传动比与数值微分一致、死点与无效参数
+host_test(four_bar
+    SOURCES unit/kinematics/four_bar_test.cpp
+    LINK lib_kinematics)
+# 串联转动链：单摆与双摆的手算值、位姿、平衡重力的力矩与能量法一致、无效参数
+host_test(serial_chain
+    SOURCES unit/kinematics/serial_chain_test.cpp
+    LINK lib_kinematics)
+# 步兵云台：整车模型导出的链与四连杆参数，对照 MuJoCo 与 linkage.py 生成的数据
+host_test(infantry_gimbal_model
+    SOURCES unit/kinematics/infantry_gimbal_model_test.cpp
+    LINK lib_kinematics)
 # 底盘电机组：4 轮 + 4 舵经 DjiMotor 与 mock CAN，闭环只经关节 Joint。
 host_test(chassis
     SOURCES unit/chassis/chassis_test.cpp
