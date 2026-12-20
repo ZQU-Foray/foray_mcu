@@ -60,7 +60,7 @@ foray_mcu/
 ├── legacy/                   迁移源的 README 与既有架构图（源码已在 P2、P2.5 全部搬出）
 │   ├── .docs/images/         既有架构图
 │   └── README.md
-├── test/host/                宿主测试（由根工程 host-tests preset 引入，ctest；见 test/host/README.md）
+├── test/host/                宿主测试（由根工程 host-tests preset 引入，ctest；见 test/host/README.md）；`sil/` 是整车软件在环程序（由 tool/robot_model/demo_infantry.py 驱动，Decision-20261220-01）
 ├── test/host_sim/            宿主后端的联调测试（由 host-sim preset 引入）：自建 PTY 扮上位机，验握手、判活与断开（Decision-20261113-01）
 ├── test/framework/           框架独立构建用：template_check.cpp 显式实例化只有头文件的模板（F1，Decision-20261031-06）
 ├── test/data/imu/            真实 IMU 数据（原固件静态陀螺采集 ×2）

@@ -366,6 +366,13 @@ host_test(arbiter_pc_direct
     LINK app_command app_actuator platform_mock)
 # 云台能力：两台达妙电机、CanBus、DmMotor、安全门都是真的，IMU 与 PC 目标由测试发布。
 # topic 只能有一个发布者，场景按参数分进程运行。
+host_test(fold_posture
+    SOURCES unit/gimbal/fold_posture_test.cpp
+    LINK app_gimbal)
+# 步兵整车的软件在环：由 tool/robot_model/demo_infantry.py 启动，经标准输入输出与 MuJoCo 一问一答，不登记成测试。
+host_test(infantry_sil NO_TEST
+    SOURCES sil/infantry_sil.cpp
+    LINK app_gimbal app_chassis lib_kinematics)
 host_test(gimbal NO_TEST
     SOURCES unit/gimbal/gimbal_test.cpp
     LINK app_gimbal app_actuator driver_motor_dm platform_mock)

@@ -18,7 +18,7 @@
 | `linkage.py` | 平面连杆：四连杆扫描、霍肯连杆悬挂轨迹、减震器弹簧换到轮心 |
 | `spiral_plate.py` | 舵向蚊香板的扭转刚度（中面截面的平面应力有限元） |
 | `build_infantry.py` | 生成 `infantry/infantry.urdf`、`infantry.xml`（MuJoCo）、`model.json`、`mass_table.csv`，以及减面网格 `infantry/meshes/` |
-| `demo_infantry.py` | MuJoCo 实时演示：云台各关节摆动、折叠抬起收回、底盘画圆与小陀螺（演示用的 PD + 重力前馈，不是固件控制律）；`--check` 不开窗口跑一个循环，打印跟踪误差 |
+| `demo_infantry.py` | 软件在环演示（Decision-20261220-01）：MuJoCo 算物理，C++ 程序 `test_infantry_sil`（`test/host/sil/infantry_sil.cpp`）跑上车用的逻辑——折叠两态、小陀螺联锁、大小 yaw 分配与跟随窗口（`gimbal::FoldPosture`）、关节控制律与重力前馈、底盘跟随与舵轮逆解；Python 只按剧本当操作手，舵向、轮速的底层闭环用简单 PD 代替。`--check` 不开窗口跑两个循环，检查行为并打印误差与刚度 |
 | `export_gimbal.py` | 导出步兵云台的链与折叠四连杆参数，并用 MuJoCo 生成对照数据，写 `test/host/unit/kinematics/infantry_gimbal_model.hpp`（Decision-20261219-02） |
 | `render_infantry.py` | 加载 MuJoCo 模型、静置仿真、出图（`infantry/render/`），或打开交互窗口 |
 | `analyze_infantry.py` | 分析报告 `infantry/report.md` 与图 `infantry/report_*.png` |
@@ -49,6 +49,33 @@ python tool/robot_model/render_infantry.py
 # 4. 报告
 python tool/robot_model/analyze_infantry.py
 ```
+
+软件在环演示要先编出 C++ 程序 `test_infantry_sil`（宿主测试工程里的一个 target）。Linux 上就是 host-tests：
+
+```sh
+cmake --preset host-tests && cmake --build --preset host-tests --target test_infantry_sil
+python tool/robot_model/demo_infantry.py --sil build/host-tests/test/host/test_infantry_sil
+```
+
+Windows 上没有本机编译器时，可以用 pip 的 `ziglang`（clang）。仓库的宿主构建按 GCC 零告警，clang 会多报几处
+既有代码的告警（未用的私有成员、常量），所以包装脚本在最后加 `-Wno-error`，只用来编仿真程序：
+
+```bat
+python -m pip install ziglang
+rem 在 %TEMP%\foray_zig 里写四个包装脚本，各一行：
+rem   zig-cc.cmd     @python -m ziglang cc %*
+rem   zig-c++.cmd    @python -m ziglang c++ %* -Wno-error
+rem   zig-ar.cmd     @python -m ziglang ar %*
+rem   zig-ranlib.cmd @python -m ziglang ranlib %*
+cmake --preset host-tests -B %TEMP%\foray_host_tests -DCMAKE_C_COMPILER=%TEMP%/foray_zig/zig-cc.cmd ^
+  -DCMAKE_CXX_COMPILER=%TEMP%/foray_zig/zig-c++.cmd -DCMAKE_AR=%TEMP%/foray_zig/zig-ar.cmd ^
+  -DCMAKE_RANLIB=%TEMP%/foray_zig/zig-ranlib.cmd
+cmake --build %TEMP%\foray_host_tests --target test_infantry_sil
+python tool/robot_model/demo_infantry.py            # 默认在 %TEMP%\foray_host_tests 与 build/host-tests 里找
+```
+
+改了 C++ 只需重编 `test_infantry_sil`。仿真里的参数（机构范围、过渡俯仰、增益）在 `infantry_sil.cpp` 开头，
+机构范围是占位值，待设计者核对。
 
 改了质量：在 `mass_table.csv` 的"给定质量_g"一列填单件质量（同名零件共用一行），再跑 2–4。
 重新导出 CAD 后，零件归属规则按零件名匹配，一般不用改；`build_infantry.py` 遇到没有规则命中的零件会报错。

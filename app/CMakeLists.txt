@@ -202,9 +202,12 @@ target_link_libraries(app_bringup PUBLIC
 
 # app_gimbal：云台能力。按 imu.attitude 稳住指向、跟踪 PC 目标；只用关节 Joint，不认识电机品牌。
 # axis_loop 是单轴串级的控制律（纯计算），由 gimbal.cpp 使用，也单独做宿主测试。
+# fold_posture 是折叠云台的姿态管理（纯计算）：折叠两态、小陀螺联锁、大小 yaw 分配与跟随窗口。
 app_library(app_gimbal
     gimbal/axis_loop.cpp
     gimbal/axis_loop.hpp
+    gimbal/fold_posture.cpp
+    gimbal/fold_posture.hpp
     gimbal/gimbal.cpp
     gimbal/gimbal.hpp)
 target_link_libraries(app_gimbal PUBLIC
@@ -215,6 +218,7 @@ target_link_libraries(app_gimbal PUBLIC
     driver_motor
     hal_os
     utils_math
-    lib_control)
+    lib_control
+    lib_kinematics)
 
 # ---- 新能力加在这一行之前（tool/scaffold/new_capability.py 按它定位） ----

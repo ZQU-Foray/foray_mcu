@@ -1,0 +1,171 @@
+#ifndef GIMBAL_FOLD_POSTURE_HPP
+#define GIMBAL_FOLD_POSTURE_HPP
+
+#include "lib/kinematics/four_bar.hpp"
+#include "topics/command.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace gimbal
+{
+
+/**
+ * @brief 折叠云台的姿态管理：折叠两态、小陀螺联锁、大小 yaw 分配与跟随夹角。纯计算、SI 单位、不读时间。
+ *
+ * 机构：大 yaw → 小 yaw（都是竖直轴）→ 折叠臂（小 yaw 上的电机经四连杆驱动）→ pitch。
+ * 关节角按整车模型的约定：q = 0 是 CAD 位姿（折叠收起），yaw 左转为正，折叠臂抬起为正，pitch 低头为正，
+ * 所以枪管相对底盘平面的俯仰（低头为正）= 折叠角 + pitch 关节角。折叠关节的测量与目标都用电机角。
+ *
+ * - 折叠只有两种形态：收起（`stowed_motor_rad`）与展开（`deployed_motor_rad`，四连杆输出死点附近，
+ *   重力不能反推电机）。过渡先"准备"（小 yaw 回中、枪管转到过渡俯仰），到位后折叠电机按梯形曲线走到目标，
+ *   到达后误差在容差内保持 `settle_time_s` 才算完成。过渡中途改请求就从当前曲线位置掉头。
+ * - 小陀螺只在 `DEPLOYED` 且请求展开时批准，否则改发 `FOLLOW`；收起前底盘还在转就先等它停下。
+ * - 大 yaw 跟期望朝向 h = wrap(瞄准 yaw − 底盘 yaw)，`FOLLOW` 时钳到 ±跟随窗口；目标再经速度、加速度
+ *   受限的曲线（带角速度前馈），所以快到窗口边缘时提前刹车，不会冲过去。小 yaw 补
+ *   wrap(h − 大 yaw 测量值)，钳到行程，大 yaw 慢、被钳时枪管朝向由它补。跟随窗口"只收不放"：刚退出小陀螺时 |θ| 可能很大、
+ *   大 yaw 目标还在转，允许范围从"当前 |θ|"与"目标曲线现在刹车能停下的位置"中较大的起，随底盘追上而收紧，
+ *   所以目标不会越过允许范围。
+ * - pitch 关节目标 = 瞄准俯仰 − 折叠角（测量电机角经四连杆正解），钳到当前形态的范围。
+ */
+class FoldPosture final
+{
+  public:
+    enum class Fold : std::uint8_t
+    {
+        STOWED = 0U,
+        DEPLOYING = 1U,
+        DEPLOYED = 2U,
+        STOWING = 3U
+    };
+
+    /** 过渡分两段：先把小 yaw 回中、枪管转到过渡俯仰，再动折叠电机（期间 pitch 随折叠反着转，枪管俯仰不变）。 */
+    enum class Stage : std::uint8_t
+    {
+        IDLE = 0U,     // 不在过渡
+        PREPARE = 1U,  // 小 yaw 回中、枪管转到过渡俯仰
+        MOVE = 2U,     // 折叠电机按曲线走
+        SETTLE = 3U,   // 曲线已到目标，等误差进容差并保持
+        WAIT_SPIN = 4U // 收起前等底盘停转
+    };
+
+    /** 关节下标：输出与测量都按这个顺序。 */
+    enum Joint : std::size_t
+    {
+        BIG_YAW = 0U,
+        SMALL_YAW = 1U,
+        FOLD_MOTOR = 2U,
+        PITCH = 3U
+    };
+    static constexpr std::size_t JOINT_COUNT{4U};
+
+    struct Range
+    {
+        float minimum_rad;
+        float maximum_rad;
+    };
+
+    struct Parameters
+    {
+        kinematics::FourBar::Config four_bar; // 折叠电机角 → 折叠角
+        float stowed_motor_rad;               // 收起位的折叠电机角
+        float deployed_motor_rad;             // 展开位的折叠电机角（死点之前）
+        float fold_rate_rad_per_second;       // 折叠电机过渡时的最大角速度
+        float fold_acceleration_rad_per_second2;
+        float settle_tolerance_rad;        // 过渡各步"到位"的容差（关节角）
+        float settle_time_s;               // 折叠电机进容差后保持这么久才算完成
+        float follow_window_rad;           // FOLLOW 时 |θ| 的上限，θ = 大 yaw 关节角
+        float big_yaw_rate_rad_per_second; // 大 yaw 目标相对底盘的最大角速度
+        float big_yaw_acceleration_rad_per_second2; // 大 yaw 目标的最大角加速度：靠近窗口边缘时按它提前刹车
+        float big_yaw_resync_rad; // 大 yaw 目标与测量差超过它视为失步，目标曲线从测量值重新开始
+        float spin_stop_rate;     // 底盘 yaw 角速度低于这个值才开始收起，rad/s
+        Range small_yaw_stowed;   // 小 yaw 行程（收起）
+        Range small_yaw_deployed; // 小 yaw 行程（展开）
+        Range pitch_stowed;       // pitch 关节范围（收起）
+        Range pitch_deployed;     // pitch 关节范围（展开）
+        float transition_barrel_pitch_rad; // 过渡期间枪管相对底盘平面的俯仰（低头为正），pitch 关节 = 它 − 折叠角
+    };
+
+    struct Request
+    {
+        bool deploy;                          // true 展开，false 收起
+        topics::command::ChassisMode chassis; // 操作手要的底盘模式
+        float yaw_rad;                        // 世界系瞄准 yaw，左转为正
+        float pitch_rad;                      // 枪管相对底盘平面的俯仰，低头为正
+        float yaw_rate;                       // rad/s，前馈
+        float pitch_rate;
+    };
+
+    struct Measurement
+    {
+        float chassis_yaw_rad; // 底盘世界系 yaw（任意圈数）
+        float chassis_yaw_rate;
+        std::array<float, JOINT_COUNT> angle_rad; // 关节角；折叠是电机角
+        std::array<float, JOINT_COUNT> rate;      // rad/s
+    };
+
+    struct Target
+    {
+        float angle_rad; // 大 yaw 已展开到测量值附近（误差不超过半圈）
+        float rate;      // 角速度前馈
+    };
+
+    struct Output
+    {
+        std::array<Target, JOINT_COUNT> joints;
+        Fold fold;
+        Stage stage;
+        topics::command::ChassisMode chassis; // 批准的底盘模式
+        float yaw_joint_rad;                  // θ = 大 yaw 关节角，回绕到 (−π, π]，给底盘跟随
+        float yaw_joint_rate;                 // θ̇
+        float fold_rad;                       // 测量的折叠角（四连杆正解）
+        float fold_ratio;                     // d折叠/d电机
+        float follow_bound_rad;               // 这一拍大 yaw 允许的 |θ|
+        bool aiming;                          // 小 yaw、pitch 在跟瞄准（过渡期间为 false）
+    };
+
+    /** 检查参数并初始化四连杆。无效时返回 false，状态不变。 */
+    [[nodiscard]] bool init(const Parameters &parameters) noexcept;
+
+    /** 上电或重新使能：电机角靠近展开位判为 DEPLOYED，否则按收起处理（不在收起位就走一次收起）。 */
+    void reset(const Measurement &measurement) noexcept;
+
+    /**
+     * @brief 算一拍。
+     * @return 未初始化、dt 非法或测量非有限时 false，output 不动、状态不动。
+     */
+    [[nodiscard]] bool step(const Request &request, const Measurement &measurement, float dt, Output &output) noexcept;
+
+    [[nodiscard]] Fold fold() const noexcept
+    {
+        return fold_;
+    }
+
+  private:
+    void start_transition(Fold fold) noexcept;
+    void advance_profile(float goal, float dt) noexcept;
+    [[nodiscard]] float goal_motor() const noexcept;
+    [[nodiscard]] Range pitch_range() const noexcept;
+    [[nodiscard]] Range small_yaw_range() const noexcept;
+
+    kinematics::FourBar four_bar_{};
+    Parameters parameters_{};
+    Fold fold_{Fold::STOWED};
+    Stage stage_{Stage::IDLE};
+    float profile_angle_{0.0F}; // 折叠电机曲线的当前位置
+    float profile_rate_{0.0F};
+    float settle_elapsed_s_{0.0F};
+    float follow_bound_rad_{0.0F};
+    float last_fold_rad_{0.0F}; // 四连杆正解失败（死点附近）时沿用
+    float last_ratio_{0.0F};
+    float big_reference_rad_{0.0F}; // 大 yaw 目标曲线（关节角，连续）
+    float big_reference_rate_{0.0F};
+    bool following_{false}; // 上一拍批准的是 FOLLOW
+    bool initialized_{false};
+    bool has_reset_{false};
+};
+
+} // namespace gimbal
+
+#endif // GIMBAL_FOLD_POSTURE_HPP
