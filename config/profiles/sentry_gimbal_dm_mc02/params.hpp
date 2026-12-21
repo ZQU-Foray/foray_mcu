@@ -2,19 +2,20 @@
 #define PARAMS_HPP
 
 // sentry_gimbal_dm_mc02（哨兵云台节点）的参数，只含数据。
-// 由步兵云台的参数复制而来：机构相关的值（零点、限位、IMU 安装方向、重力前馈）是占位，
-// 装到哨兵上逐项标定后再改；PID 沿用步兵 2026-11-06 的点亮值作为起点。
+// 云台是三关节的 DualYawGimbal（大 yaw、小 yaw、pitch，没有折叠）。增益、范围取整车模型与软件在环的值
+// （tool/robot_model/demo_sentry.py），零点、方向、IMU 安装方向是占位，装到哨兵上逐项标定后再改。
 // 写法：每组参数在 constexpr lambda 里逐个字段赋值，不按位置初始化；没写的字段用结构里的默认值（没有默认值的为 0）。
 
 #include "actuator/power_outputs.hpp"
 #include "actuator/safety_gate.hpp"
 #include "board_link/gimbal_node.hpp"
 #include "command/arbiter.hpp"
-#include "gimbal/gimbal.hpp"
+#include "gimbal/dual_yaw_gimbal.hpp"
 #include "imu/imu.hpp"
 #include "pc_link/pc_link.hpp"
 #include "remote/remote.hpp"
 
+#include <array>
 #include <cstdint>
 
 namespace params
@@ -30,7 +31,8 @@ inline constexpr device::Bmi088Heater::Config HEATER = []
     return p;
 }();
 
-// IMU 的安装方向：占位（按板面原样）。装到哨兵上后按板子朝向改：云台系 x 是枪管向前、y 向左、z 向上；
+// IMU 的安装方向：占位（按板面原样）。板子与大 yaw 固连，姿态当作大 yaw 系（x 在大 yaw 为 0 时指向车头、
+// y 向左、z 向上），装到哨兵上后按板子朝向改（tool/debug/imu_mount_probe.py）；
 // 步兵云台的板子水平转了 90°，用的是 source {1, 0, 2}、sign {−1, 1, 1}。
 // 零偏分两段：上电先用 power_on_calibration 的 0.5 s 静止窗口（不等温度，约 1 s 内进 READY，云台随即能出力），
 // 精确标定仍在 50 ℃ 恒温稳定后做（旧板实测参数），后台完成，不重取 yaw 零点。
@@ -73,77 +75,98 @@ inline constexpr actuator::PowerOutputs::Parameters POWER_OUTPUTS = []
     return p;
 }();
 
-// 云台电机：CAN1 上两台 DM-J4310（MIT 模式，2026-12-01 起 PMAX 3.14159、VMAX 30、TMAX 10；出厂 PMAX 12.5）。
-// 电机 ID、主机 ID 同步兵云台（小 yaw 1 / 0x11，pitch 2 / 0x12）；传动按 1:1。
-// 方向让关节与 IMU 同号（yaw 左转为正、pitch 低头为正），零点在云台水平朝前：先在电机里把零点设成水平朝前
-// （断电不丢），zero_offset_rad 留 0。方向是占位，装上后逐个核对。
-inline constexpr std::uint16_t YAW_ESC_ID{1U};
-inline constexpr std::uint16_t YAW_MASTER_ID{0x11U};
-inline constexpr device::JointMechanics YAW_MECHANICS = []
+// 云台电机：CAN1 上三台 DM-J4310，刷达妙一拖四固件（C620 协议：控制帧 0x200，反馈 0x200 + ID），与步兵相同。
+// ID：大 yaw 1、小 yaw 2、pitch 3（一个控制帧带三台）。三个关节都经同步带 48T:48T，传动比 1。
+// 关节角的约定（与整车模型一致）：大小 yaw 朝车头、枪管水平 = 0；yaw 左转为正，pitch 低头为正。
+// 方向与零点是占位，上车标定：在零位姿态读三个关节角填 zero_offset_rad，转一下看符号填 direction。
+// 一拖四的量程、角度口径（输出轴还是转子）、停发是否停没有文档，实测清单（docs/ai/decisions/2026-12-19-达妙一拖四）
+// 做完之前不放开安全门。
+inline constexpr std::array<std::uint8_t, 3> GIMBAL_ESC_ID{1U, 2U, 3U};
+inline constexpr std::array<device::JointMechanics, 3> GIMBAL_MECHANICS = []
 {
-    device::JointMechanics p{};
-    p.direction = 1;
-    p.gear_ratio = 1.0F;
-    p.zero_offset_rad = 0.0F;
-    p.command_timeout_us = 3000U;
-    return p;
-}();
-inline constexpr std::uint16_t PITCH_ESC_ID{2U};
-inline constexpr std::uint16_t PITCH_MASTER_ID{0x12U};
-inline constexpr device::JointMechanics PITCH_MECHANICS = []
-{
-    device::JointMechanics p{};
-    p.direction = 1;
-    p.gear_ratio = 1.0F;
-    p.zero_offset_rad = 0.0F;
-    p.command_timeout_us = 3000U;
+    std::array<device::JointMechanics, 3> p{};
+    for (device::JointMechanics &joint : p)
+    {
+        joint.direction = 1;
+        joint.gear_ratio = 1.0F;
+        joint.zero_offset_rad = 0.0F;
+        joint.command_timeout_us = 3000U;
+    }
     return p;
 }();
 
-// 云台（角速度环 → 角度环，力矩模式）。2026-11-06 上板调出的 PID（点亮用，之后换 LQR + ESO）：
-// - 角速度环 kp：只开 P、逐档翻倍。pitch 在 1.6 振荡（约 49 Hz），yaw 在 3.2 振荡（约 24 Hz）；
-//   陀螺静止噪声约 0.06 rad/s，kp 再大主要是放大噪声，所以离振荡点留 2.5 倍以上：pitch 0.5、yaw 0.6；
-// - 角速度环积分取 kp 的 5 倍，积分上限 0.3 N·m：上限给 1 N·m 时按住再松手会攒满积分、超调约 90%；
-//   托住云台只要零点几 N·m（重力矩约 0.05，齿轮箱静摩擦约 0.2）；
-// - pitch 角度环 kp 20：压下 3–5° 松手约 0.15 s 回位、超调约 10%；
-// - yaw 角度环 kp 8、角速度上限 3 rad/s：yaw 惯量是 pitch 的 3–5 倍，总限幅 1 N·m 下 kp 20 会打满力矩、
-//   来回猛抖（约 5 Hz）；kp 8 时拨开 2–4° 约 0.5 s 回位、无超调；
-// - 总限幅 1 N·m（4310 峰值 12.5 N·m，夹到手指会很疼），放宽前先重新验 yaw；
-// - 重力前馈：点亮时读不出 τ_g（重力矩比摩擦小，稳态补偿力矩随摩擦在 −0.1 ~ +0.05 N·m 之间漂）；
-//   2026-11-06 辨识的 G 项（四段扫描合并）是 −0.046 N·m，按它填；
-// - 积分碰上库仑摩擦会慢慢"爬行"：静止时每十来秒跳一次、幅度约 0.2°。
-inline constexpr gimbal::Gimbal::Parameters GIMBAL = []
+// 三关节云台（关节空间，按编码器与电机角速度闭环）。每个关节两种控制律，law 选：
+// 0 串级 PID（角度环 rad → rad/s，角速度环 rad/s → N·m），1 LQR + ESO（b₀ 取 gimbal_model.hpp 的零位惯量）。
+// 台架上逐关节把 law 写 1 切过去，确认后改默认；软件在环默认用 1。
+// 增益、跟随窗口取软件在环的值（test/host/sil/sentry_sil.cpp），上车按辨识重新整定。
+// 力矩上限先按台架取 3 N·m（仿真里用 7），看过实测的量程与行为再放宽。
+// 模型几何（链与等效惯量）不在这里：由 tool/robot_model/export_sentry_gimbal.py 生成到同目录的 gimbal_model.hpp，
+// 组合根把它填进 chain 与 inertia。
+inline constexpr gimbal::DualYawGimbal::Parameters GIMBAL = []
 {
-    gimbal::Gimbal::Parameters p{};
+    gimbal::DualYawGimbal::Parameters p{};
+    constexpr float MOTOR_TORQUE_LIMIT{3.0F};
 
-    // yaw：小 yaw 没有滑环，按有限位处理，偏移 = IMU 的 yaw − 小 yaw 关节角。
-    // 限位是占位（比步兵的 ±1.50 收窄）：量出机械两端后每边往里收约 0.07 rad
-    p.tunable.yaw.angle.kp = 8.0F;
-    p.tunable.yaw.angle.output_limit = 3.0F; // 角速度上限 rad/s
-    p.tunable.yaw.rate.kp = 0.6F;
-    p.tunable.yaw.rate.ki = 3.0F;
-    p.tunable.yaw.rate.integral_limit = 0.3F;
-    p.tunable.yaw.rate.output_limit = 1.0F;
-    p.yaw.limited = true;
-    p.yaw.minimum_rad = -0.50F;
-    p.yaw.maximum_rad = 0.50F;
-    p.yaw.maximum_target_rate = 6.0F; // 目标转动速度上限 rad/s（自瞄吸过去的速度、手动角速度的钳位）
-
-    // pitch：机械限位按关节角给（水平为 0、低头为正）。
-    // 限位是占位（比步兵的 −0.52 ~ +0.32 收窄）：量出挡块位置后每边往里收约 0.06 rad
-    p.tunable.pitch.angle.kp = 20.0F;
-    p.tunable.pitch.angle.output_limit = 6.0F;
+    // 大 yaw：带着整个上装（零位等效惯量 179 g·m²，约是小 yaw 的 10 倍）
+    p.tunable.big_yaw.angle.kp = 20.0F;
+    p.tunable.big_yaw.angle.output_limit = 10.0F;
+    p.tunable.big_yaw.rate.kp = 4.0F;
+    p.tunable.big_yaw.rate.ki = 40.0F;
+    p.tunable.big_yaw.rate.integral_limit = 2.0F;
+    p.tunable.big_yaw.rate.output_limit = MOTOR_TORQUE_LIMIT;
+    // 小 yaw
+    p.tunable.small_yaw.angle.kp = 40.0F;
+    p.tunable.small_yaw.angle.output_limit = 15.0F;
+    p.tunable.small_yaw.rate.kp = 0.6F;
+    p.tunable.small_yaw.rate.ki = 8.0F;
+    p.tunable.small_yaw.rate.integral_limit = 0.5F;
+    p.tunable.small_yaw.rate.output_limit = MOTOR_TORQUE_LIMIT;
+    // pitch
+    p.tunable.pitch.angle.kp = 40.0F;
+    p.tunable.pitch.angle.output_limit = 10.0F;
     p.tunable.pitch.rate.kp = 0.5F;
-    p.tunable.pitch.rate.ki = 2.5F;
-    p.tunable.pitch.rate.integral_limit = 0.3F;
-    p.tunable.pitch.rate.output_limit = 1.0F;
-    p.pitch.limited = true;
-    p.pitch.minimum_rad = -0.20F;
-    p.pitch.maximum_rad = 0.20F;
-    p.pitch.maximum_target_rate = 6.0F;
+    p.tunable.pitch.rate.ki = 6.0F;
+    p.tunable.pitch.rate.integral_limit = 0.5F;
+    p.tunable.pitch.rate.output_limit = MOTOR_TORQUE_LIMIT;
 
-    p.tunable.pitch_gravity_newton_meter = 0.0F; // 低头方向为正，枪管一侧偏重时是负数；占位，辨识后填
-    p.torque_limit_newton_meter = 1.0F;
+    // LQR + ESO：增益在加速度域，按闭环带宽 ω_c 取 k_θ = ω_c²、k_ω = 2ω_c；ω₀ 取 4 倍 ω_c。
+    // 惯量修正系数 = 辨识的 J / 模型的 J（identify_axis.py），F̂c 按辨识填，上车前都是 1 与 0。
+    const auto lqr = [](float bandwidth, float maximum_rate, float compensation_limit)
+    {
+        gimbal::JointLqrEso::Parameters q{};
+        q.angle_gain = bandwidth * bandwidth;
+        q.rate_gain = 2.0F * bandwidth;
+        q.maximum_rate = maximum_rate;
+        q.observer_bandwidth = 4.0F * bandwidth;
+        q.inertia_scale = 1.0F;
+        q.compensation_gain = 1.0F;
+        q.compensation_limit = compensation_limit;
+        q.friction_newton_meter = 0.0F;
+        q.friction_speed = 0.5F;
+        return q;
+    };
+    p.tunable.lqr = {lqr(30.0F, 10.0F, MOTOR_TORQUE_LIMIT),  // 大 yaw
+                     lqr(60.0F, 15.0F, MOTOR_TORQUE_LIMIT),  // 小 yaw
+                     lqr(60.0F, 10.0F, MOTOR_TORQUE_LIMIT)}; // pitch
+    for (std::uint32_t &law : p.tunable.law)
+    {
+        law = static_cast<std::uint32_t>(gimbal::DualYawGimbal::Law::PID);
+    }
+
+    // 大小 yaw 分配：底盘与大 yaw 的夹角上限约 34°（待定），大 yaw 目标曲线的速度与加速度，目标与实测差 90° 视为失步
+    p.yaw_split.follow_window_rad = 0.6F;
+    p.yaw_split.big_yaw_rate_rad_per_second = 6.0F;
+    p.yaw_split.big_yaw_acceleration_rad_per_second2 = 15.0F;
+    p.yaw_split.big_yaw_resync_rad = 1.57F;
+    // 机构范围：整车模型的网格干涉量出（tool/robot_model/clearance_sentry.py --small-yaw 1.2），不含线缆：
+    // 小 yaw 撞块约 ±76°，用 ±1.2 rad（±69°）；小 yaw 在这个范围里时 pitch 撞块约 −46.4°（抬头）… +12.2°（低头），
+    // 每边往里收约 0.05 rad。小 yaw 转过约 70° 后 pitch 能低头的范围变小（76° 时只剩 1.8°），所以小 yaw 不放到撞块
+    p.small_yaw_range = {-1.2F, 1.2F};
+    p.pitch_range = {-0.76F, 0.16F}; // 枪管抬头 43.5°、低头 9.2°
+
+    p.torque_limit_newton_meter = {MOTOR_TORQUE_LIMIT, MOTOR_TORQUE_LIMIT, MOTOR_TORQUE_LIMIT};
+    p.maximum_target_rate = 6.0F; // 目标转动速度上限 rad/s（自瞄吸过去的速度、手动角速度的钳位）
+    p.maximum_yaw_lead_rad = 1.57F; // RATE：yaw 目标最多领先枪管 90°
     p.attitude_timeout_us = 10000U; // 10 ms 没有新姿态就停
     p.enable_timeout_us = 200000U;  // 200 ms 没确认就回 DISABLED
     p.command_timeout_us = 20000U; // 20 ms 收不到 command.gimbal 就按 HOLD（仲裁同一个任务里每轮都发）
