@@ -88,6 +88,7 @@ foray_mcu/
         ├── assets/controller_code-固件恢复可行性评估.md      迁移源基线证据（未入 git 的工作区文件转存）
         ├── reviews/2026-10-25-foray_mcu-架构评审报告.md      v1.0（已确认）
         ├── reviews/archive/                                  v0.1–v0.4 原文存档
+        ├── log/                                             智能体日志：每篇写明哪个智能体、改了什么、定了什么，只追加（Decision-20261220-06）
         ├── archive/2026-12-04-plan存档.md                   2026-10-25 至 12-04 的 plan.md 原文（已完成阶段的任务、验收与进度记录）
         ├── decisions/2026-12-04-负责人方向对齐/              方向对齐确认表的问题、负责人的答案与 AI 的评估（Decision-20261204-02）
         ├── decisions/2026-10-25-迁移基线与对照.md           基线数据、SHA、工具链、P0 复核记录、芯片 Flash 存档记录
@@ -177,6 +178,7 @@ foray_mcu/
 | 进度与计划 | `plan.md`（已完成阶段的存档在 `docs/ai/archive/`） |
 | 架构判据、依赖规则、例外 | `docs/ai/architecture.md` |
 | 决策 | `decision.md`；证据与上板记录在 `docs/ai/decisions/` |
+| 智能体日志（谁改了什么、执行时定的做法、智能体之间的交流） | `docs/ai/log/` |
 | 怎样新增外设、驱动、topic、能力、profile、板 | `docs/ai/guide/框架使用指南.md` |
 | 硬件契约 / OS 契约 / 启动入口 | `src/hal/`、`src/hal/os/`、`src/boot/` |
 | 基础件 / topic 机制 / 状态机 / 上位机链路协议 / 任务运行器 / 可调参数 / 录制缓冲 | `src/utils/`、`src/middleware/{topic,fsm,robolink,scheduler,param,record}/` |
