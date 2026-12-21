@@ -9,7 +9,7 @@
 // - 底盘：两路模拟 CAN → DjiMotor → SwerveChassis → 控制帧 → 关节力矩，指令 500 Hz，控制 1 kHz。
 //
 // 协议（空格分隔的文本，一问一答）：
-//   init P|A0|A1|B0|B1|PL truth|sensors → ok 输入字段数
+//   init P|A0|A1|B0|B1|PL|L truth|sensors → ok 输入字段数
 //   step <STEP_FIELDS 个数> → 云台报告、底盘指令与状态、四轮与四舵力矩（N·m）
 //   reset                               → ok            仿真复位：相当于实车重新使能（关节撤销一拍再放开），斜坡清零
 //   quit                                → 退出
@@ -159,13 +159,14 @@ class Sil
         {
             return false;
         }
-        const char *groups[] = {"P", "A0", "A1", "B0", "B1", "PL"};
+        const char *groups[] = {"P", "A0", "A1", "B0", "B1", "PL", "L"};
+        constexpr unsigned GROUP_COUNT = sizeof(groups) / sizeof(groups[0]);
         unsigned id = 0;
-        while (id < 6 && std::strcmp(groups[id], group) != 0)
+        while (id < GROUP_COUNT && std::strcmp(groups[id], group) != 0)
         {
             ++id;
         }
-        if (id == 6)
+        if (id == GROUP_COUNT)
         {
             return false;
         }
@@ -211,6 +212,14 @@ class Sil
             for (chassis::SteerLadrc &steer : config.parameters.tunable.steer)
             {
                 steer.law = static_cast<std::uint32_t>(chassis::SteerLaw::LADRC);
+            }
+        }
+        if (group_ == chassis::ForceGroup::L)
+        {
+            // L：轮也用固件的 LADRC（profile 的初值，b₀ 是架空的 310）
+            for (chassis::WheelLadrc &wheel : config.parameters.tunable.wheel)
+            {
+                wheel.law = static_cast<std::uint32_t>(chassis::WheelLaw::LADRC);
             }
         }
         if (!wheels_.init(config.wheels) || !steers_.init(config.steers) || !chassis_.init(config) ||
@@ -327,7 +336,7 @@ class Sil
             gyro_yaw_ = math::wrap_pi(gyro_yaw_ + measured.wz * 0.001F);
             yaw = gyro_yaw_;
         }
-        if (group_ != chassis::ForceGroup::P && group_ != chassis::ForceGroup::PL)
+        if (group_ != chassis::ForceGroup::P && group_ != chassis::ForceGroup::PL && group_ != chassis::ForceGroup::L)
         {
             // 复用固件的就绪检查、对位、指令整形、目标生成与舵向 LADRC。在总线发送前替换暂存的轮速 PID 命令，
             // 每个关节每拍只有一条命令上总线，PID 的输出不与前馈相加。
@@ -408,7 +417,17 @@ class Sil
         write_values(f.inertia);
         write_values(f.forward);
         write_values(f.correction);
-        write_values(f.wheel_disturbance);
+        if (group_ == chassis::ForceGroup::L)
+        {
+            for (std::size_t i = 0; i < 4; ++i)
+            {
+                std::printf(" %.7g", static_cast<double>(report.axes[i].disturbance)); // 固件轮 ESO 的 f̂
+            }
+        }
+        else
+        {
+            write_values(f.wheel_disturbance);
+        }
         for (std::size_t i = 0; i < 4; ++i)
         {
             std::printf(" %.7g", static_cast<double>(report.axes[i + 4].disturbance)); // 固件舵向 ESO 的 f̂

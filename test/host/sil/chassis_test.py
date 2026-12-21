@@ -82,6 +82,16 @@ def main():
     assert pl[109][25:29] != rows[109][25:29]
     assert any(pl[109][59:63])
 
+    # L 再把轮换成固件 LADRC：舵力矩与 PL 逐拍相同，轮力矩与 P 不同；力控诊断为 0，
+    # 轮侧 f̂ 一列是固件轮 ESO 的估计，运行时不为 0。
+    lad = simulate("L", "truth")
+    for row, pl_row in zip(lad, pl):
+        assert row[25:29] == pl_row[25:29]
+        assert not any(row[29:55])
+    assert lad[109][21:25] != rows[109][21:25]
+    assert any(lad[109][55:59])
+    assert not any(pl[109][55:59])
+
     for group in ("A0", "A1", "B0", "B1"):
         rows = simulate(group, "sensors")
         # 伪造平移速度和航向，传感器档应逐拍不变。真值档对平移速度敏感。

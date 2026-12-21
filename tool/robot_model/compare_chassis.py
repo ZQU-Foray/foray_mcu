@@ -1,4 +1,4 @@
-"""步兵底盘控制对照（P、PL 与四个力控组）。每个场景启动全新控制器，接触参数和真值日志仅在 Python 端使用。"""
+"""步兵底盘控制对照（P、PL、L 与四个力控组）。每个场景启动全新控制器，接触参数和真值日志仅在 Python 端使用。"""
 
 import argparse
 import csv
@@ -14,7 +14,7 @@ import mujoco
 import numpy as np
 
 # 轮子走固件速度环的组：没有整车力分配，分配残差、接触残差与求解耗时不适用。
-WHEEL_PID = ("P", "PL")
+WHEEL_PID = ("P", "PL", "L")  # 不经力分配层的组：没有分配残差
 # 滑动、扭转。滚动摩擦保持 MJCF 的值。
 SURFACES = {
     "G0": (1.0, 0.02),
@@ -346,6 +346,7 @@ def main():
     parser.add_argument(
         "--feedback", nargs="+", choices=sim.FEEDBACK, default=sim.FEEDBACK
     )
+    parser.add_argument("--groups", nargs="+", choices=sim.GROUPS, default=sim.GROUPS)
     args = parser.parse_args()
     path = sim.find_sil(args.sil).resolve()
     folder = args.out.resolve()
@@ -355,6 +356,7 @@ def main():
         "dt": sim.CONTROL_DT,
         "scenes": args.scenes,
         "feedback": list(args.feedback),
+        "groups": list(args.groups),
         "sha256": {
             f.name: hashlib.sha256(f.read_bytes()).hexdigest()
             for f in (
@@ -382,7 +384,7 @@ def main():
         (path, folder, g, f, s, args.resume)
         for f in args.feedback
         for s in args.scenes
-        for g in sim.GROUPS
+        for g in args.groups
     ]
     bad = 0
     with ProcessPoolExecutor(max_workers=args.jobs) as pool, (
