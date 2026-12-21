@@ -6,6 +6,9 @@
 - 四连杆：小 yaw 上的折叠电机 → 折叠臂（`kinematics::FourBar`），平面取 xz（关节绕 +y，关节角 = −平面角）。
 - 对照数据：随机姿态、随机底盘倾斜下 MuJoCo 的 qfrc_bias（平衡重力的力矩）与外挂陀螺仪的位置；
   四连杆按 linkage.py 的扫描取样。
+- 等效惯量表：四个关节（折叠一级是折叠电机，按电机角）的等效惯量随折叠电机角的变化，含转子 armature，
+  给 LQR + ESO 的 b₀ = 1/J 查表用。小 yaw 取 0、pitch 取"枪管水平"（pitch = −折叠角），
+  另打印小 yaw、pitch 走全行程时惯量的变化。
 
 先跑 build_infantry.py，再在装了 MuJoCo 的机器上跑本脚本：
     python tool/robot_model/export_gimbal.py
@@ -43,6 +46,12 @@ SEED = 20261219
 MAX_TILT_RAD = 0.35
 FOUR_BAR_SAMPLES = 13
 G = 9.81
+# 等效惯量表：折叠电机角从收起（0）到展开（与 params.hpp 的 deployed_motor_rad 一致）等分
+INERTIA_SAMPLES = 9
+STOWED_MOTOR_RAD = 0.0
+DEPLOYED_MOTOR_RAD = 2.68
+SMALL_YAW_RANGE = (-0.6, 0.6)
+PITCH_RANGES = ((-0.6, 0.45), (-1.75, 0.05))  # 收起、展开时的 pitch 关节范围
 
 
 def f(value: float) -> str:
@@ -203,6 +212,89 @@ def mujoco_vectors() -> list[dict]:
     return vectors
 
 
+def loop_angles(config: dict, motor):
+    """折叠电机关节角 → (折叠关节角, 连杆相对曲柄的关节角)，都是 MuJoCo 的关节角（绕 +y）。"""
+    o2, a, b, o4 = config["points"]
+    sweep = four_bar(o2, a, b, o4)
+    order = np.argsort(-sweep["input"])
+    motor_axis = -sweep["input"][order]
+    fold = -sweep["output"][order]
+    coupler_planar = np.unwrap(
+        np.arctan2(*(sweep["b"] - sweep["a"])[order][:, ::-1].T)
+    ) - math.atan2(*(b - a)[::-1])
+    coupler = -(coupler_planar - sweep["input"][order])
+    if not (motor_axis[0] <= np.min(motor) and np.max(motor) <= motor_axis[-1]):
+        raise SystemExit("折叠电机角超出四连杆的可解范围")
+    return np.interp(motor, motor_axis, fold), np.interp(motor, motor_axis, coupler)
+
+
+def inertia_table(config: dict) -> tuple[list[float], list[list[float]], list[float]]:
+    """(电机角, 每个电机角下四个关节的等效惯量, 小 yaw 与 pitch 走全行程时各关节惯量的最大相对变化)。"""
+    model = mujoco.MjModel.from_xml_path(str(OUT / "infantry.xml"))
+    data = mujoco.MjData(model)
+
+    def joint(name):
+        index = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, name)
+        return model.jnt_qposadr[index], model.jnt_dofadr[index]
+
+    big, small, fold, pitch, motor, coupler = (
+        joint(n)
+        for n in ("big_yaw", "small_yaw", "fold", "pitch", "fold_motor", "fold_coupler")
+    )
+    step = 1.0e-4
+
+    def inertias(m: float, small_yaw: float, pitch_rad: float | None) -> list[float]:
+        (fold_rad, coupler_rad), (
+            fold_behind,
+            coupler_behind,
+        ) = (  # 向后差分：展开位离死点很近
+            [float(v[0]) for v in loop_angles(config, np.array([x]))]
+            for x in (m, m - step)
+        )
+        mujoco.mj_resetData(model, data)
+        data.qpos[motor[0]] = m
+        data.qpos[coupler[0]] = coupler_rad
+        data.qpos[fold[0]] = fold_rad
+        data.qpos[small[0]] = small_yaw
+        data.qpos[pitch[0]] = -fold_rad if pitch_rad is None else pitch_rad
+        mujoco.mj_forward(model, data)
+        full = np.zeros((model.nv, model.nv))
+        mujoco.mj_fullM(model, data, full)
+        # 折叠电机转 1 rad/s 时环内三个关节的速度（四连杆约束一致）
+        velocity = np.zeros(model.nv)
+        velocity[motor[1]] = 1.0
+        velocity[fold[1]] = (fold_rad - fold_behind) / step
+        velocity[coupler[1]] = (coupler_rad - coupler_behind) / step
+        return [
+            float(full[big[1], big[1]]),
+            float(full[small[1], small[1]]),
+            float(velocity @ full @ velocity),
+            float(full[pitch[1], pitch[1]]),
+        ]
+
+    motors = np.linspace(STOWED_MOTOR_RAD, DEPLOYED_MOTOR_RAD, INERTIA_SAMPLES)
+    table = [inertias(float(m), 0.0, None) for m in motors]
+    spread = [0.0] * 4
+    for m, nominal in zip(motors, table):
+        deployed = m > 0.5 * (STOWED_MOTOR_RAD + DEPLOYED_MOTOR_RAD)
+        low, high = PITCH_RANGES[1 if deployed else 0]
+        for small_yaw in np.linspace(*SMALL_YAW_RANGE, 5):
+            for pitch_rad in np.linspace(low, high, 5):
+                values = inertias(float(m), float(small_yaw), float(pitch_rad))
+                for i in range(4):
+                    spread[i] = max(spread[i], abs(values[i] / nominal[i] - 1.0))
+    return [float(m) for m in motors], table, spread
+
+
+def inertia_lines(motors, table, indent: str) -> list[str]:
+    """`FoldGimbal::InertiaTable table` 的逐字段赋值。"""
+    lines = []
+    for i, (m, row) in enumerate(zip(motors, table)):
+        lines.append(f"{indent}table.motor_rad[{i}] = {f(m)};")
+        lines.append(f"{indent}table.inertia[{i}] = {vector(row)};")
+    return lines
+
+
 def chain_lines(joints) -> list[str]:
     """`Chain::Config config` 的逐字段赋值（缩进 4 格）。"""
     lines = []
@@ -238,7 +330,7 @@ def fold_lines(fold) -> list[str]:
     ]
 
 
-def write_profile_header(joints, fold) -> None:
+def write_profile_header(joints, fold, motors, table) -> None:
     lines = [
         "#ifndef GIMBAL_MODEL_HPP",
         "#define GIMBAL_MODEL_HPP",
@@ -271,6 +363,16 @@ def write_profile_header(joints, fold) -> None:
         "    return config;",
         "}();",
         "",
+        "// 四个关节的等效惯量（kg·m²，含转子）随折叠电机角的变化：LQR + ESO 的 b₀ = 1/J 按它插值",
+        "inline constexpr gimbal::FoldGimbal::InertiaTable GIMBAL_INERTIA = []",
+        "{",
+        "    gimbal::FoldGimbal::InertiaTable table{};",
+    ]
+    lines += inertia_lines(motors, table, "    ")
+    lines += [
+        "    return table;",
+        "}();",
+        "",
         "} // namespace params",
         "",
         "#endif",
@@ -278,7 +380,9 @@ def write_profile_header(joints, fold) -> None:
     PROFILE_HEADER.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
-def write_header(model: dict, joints, fold, fold_vectors, vectors) -> None:
+def write_header(
+    model: dict, joints, fold, fold_vectors, vectors, motors, table
+) -> None:
     gyro_local = model["sites"]["external_gyro"]["pos"]
     lines = [
         "// 由 tool/robot_model/export_gimbal.py 从整车模型生成，不要手改。",
@@ -321,6 +425,16 @@ def write_header(model: dict, joints, fold, fold_vectors, vectors) -> None:
     lines += [
         "    return config;",
         "}",
+        "",
+        "// 四个关节的等效惯量（kg·m²，含转子）随折叠电机角的变化（收起 → 展开）",
+        f"inline constexpr std::array<float, {len(motors)}U> INERTIA_MOTOR_RAD{{{{"
+        + ", ".join(f(m) for m in motors)
+        + "}};",
+        f"inline constexpr std::array<std::array<float, JOINT_COUNT>, {len(motors)}U> INERTIA{{{{",
+    ]
+    lines += [f"    {{{{{', '.join(f(v) for v in row)}}}}}," for row in table]
+    lines += [
+        "}};",
         "",
         "struct FoldVector",
         "{",
@@ -366,8 +480,9 @@ def main() -> int:
     fold = four_bar_config(model)
     fold_vectors = four_bar_vectors(fold)
     vectors = mujoco_vectors()
-    write_header(model, joints, fold, fold_vectors, vectors)
-    write_profile_header(joints, fold)
+    motors, table, spread = inertia_table(fold)
+    write_header(model, joints, fold, fold_vectors, vectors, motors, table)
+    write_profile_header(joints, fold, motors, table)
     print(HEADER)
     print(PROFILE_HEADER)
     print(
@@ -375,6 +490,14 @@ def main() -> int:
         f"r4 {fold['lengths'][2] * 1000:.2f} mm，分支 out {fold['output_branch']:+g} / "
         f"in {fold['input_branch']:+g}；对照 {len(fold_vectors)} + {len(vectors)} 组"
     )
+    names = ("大 yaw", "小 yaw", "折叠电机", "pitch")
+    for i, name in enumerate(names):
+        column = [row[i] for row in table]
+        print(
+            f"{name}：等效惯量 {min(column) * 1e3:.3f}–{max(column) * 1e3:.3f} g·m²"
+            f"（收起 {column[0] * 1e3:.3f}，展开 {column[-1] * 1e3:.3f}），"
+            f"小 yaw 与 pitch 走全行程时最多变 {spread[i] * 100:.0f}%"
+        )
     return 0
 
 

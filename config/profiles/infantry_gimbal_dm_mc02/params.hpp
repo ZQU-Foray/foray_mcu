@@ -95,12 +95,14 @@ inline constexpr std::array<device::JointMechanics, 4> GIMBAL_MECHANICS = []
     return p;
 }();
 
-// 折叠云台（关节空间：角度环 rad → rad/s，角速度环 rad/s → N·m；外挂陀螺仪未定，先按编码器闭环）。
+// 折叠云台（关节空间，按编码器与电机角速度闭环；外挂陀螺仪未定）。每个关节两种控制律，law 选：
+// 0 串级 PID（角度环 rad → rad/s，角速度环 rad/s → N·m，冻结），1 LQR + ESO（b₀ 按 gimbal_model.hpp 的惯量表插值）。
+// 台架上逐关节把 law 写 1 切过去，确认后改默认；软件在环默认用 1。
 // 形态范围与增益取软件在环的值（tool/robot_model/demo_infantry.py，Decision-20261220-01），
 // 机构范围待设计者核对，增益上车重新整定。
 // 力矩上限先按台架取 3 N·m（电机侧；仿真里用 7），看过实测的量程与行为再放宽。
-// 模型几何（链与折叠四连杆）不在这里：由 tool/robot_model/export_gimbal.py 生成到同目录的 gimbal_model.hpp，
-// 组合根把它填进 chain 与 posture.four_bar。
+// 模型几何（链、折叠四连杆与等效惯量表）不在这里：由 tool/robot_model/export_gimbal.py 生成到同目录的
+// gimbal_model.hpp，组合根把它填进 chain、posture.four_bar 与 inertia。
 inline constexpr gimbal::FoldGimbal::Parameters GIMBAL = []
 {
     gimbal::FoldGimbal::Parameters p{};
@@ -135,6 +137,31 @@ inline constexpr gimbal::FoldGimbal::Parameters GIMBAL = []
     p.tunable.pitch.rate.ki = 15.0F;
     p.tunable.pitch.rate.integral_limit = 0.8F;
     p.tunable.pitch.rate.output_limit = MOTOR_TORQUE_LIMIT * PITCH_RATIO;
+
+    // LQR + ESO：增益在加速度域，按闭环带宽 ω_c 取 k_θ = ω_c²、k_ω = 2ω_c；ω₀ 取 4 倍 ω_c。
+    // 惯量修正系数 = 辨识的 J / 模型的 J（identify_axis.py），F̂c 按辨识填，上车前都是 1 与 0。
+    const auto lqr = [](float bandwidth, float maximum_rate, float compensation_limit)
+    {
+        gimbal::JointLqrEso::Parameters q{};
+        q.angle_gain = bandwidth * bandwidth;
+        q.rate_gain = 2.0F * bandwidth;
+        q.maximum_rate = maximum_rate;
+        q.observer_bandwidth = 4.0F * bandwidth;
+        q.inertia_scale = 1.0F;
+        q.compensation_gain = 1.0F;
+        q.compensation_limit = compensation_limit;
+        q.friction_newton_meter = 0.0F;
+        q.friction_speed = 0.5F;
+        return q;
+    };
+    p.tunable.lqr = {lqr(45.0F, 12.0F, MOTOR_TORQUE_LIMIT),                // 大 yaw：带着整个上装
+                     lqr(60.0F, 15.0F, MOTOR_TORQUE_LIMIT),                // 小 yaw
+                     lqr(30.0F, 8.0F, MOTOR_TORQUE_LIMIT),                 // 折叠电机（电机角）
+                     lqr(60.0F, 10.0F, MOTOR_TORQUE_LIMIT * PITCH_RATIO)}; // pitch（关节侧）
+    for (std::uint32_t &law : p.tunable.law)
+    {
+        law = static_cast<std::uint32_t>(gimbal::FoldGimbal::Law::PID);
+    }
 
     // 姿态管理：初值取自整车模型（tool/robot_model/infantry/report.md §3、§4）
     p.posture.stowed_motor_rad = 0.0F;         // CAD 位姿就是收起

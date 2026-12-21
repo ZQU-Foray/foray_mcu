@@ -40,6 +40,55 @@ const AxisLoop::Parameters &FoldGimbal::loop_parameters(const Tunable &tunable, 
     }
 }
 
+std::array<float, FoldGimbal::JOINT_COUNT> FoldGimbal::inertia(float motor_rad) const noexcept
+{
+    const InertiaTable &table = config_.parameters.inertia;
+    if (!(motor_rad > table.motor_rad[0U])) // 也接住 NaN
+    {
+        return table.inertia[0U];
+    }
+    for (std::size_t i = 1U; i < INERTIA_SAMPLES; ++i)
+    {
+        if (motor_rad <= table.motor_rad[i])
+        {
+            const float weight = (motor_rad - table.motor_rad[i - 1U]) / (table.motor_rad[i] - table.motor_rad[i - 1U]);
+            std::array<float, JOINT_COUNT> value{};
+            for (std::size_t joint = 0U; joint < JOINT_COUNT; ++joint)
+            {
+                const float low = table.inertia[i - 1U][joint];
+                value[joint] = low + weight * (table.inertia[i][joint] - low);
+            }
+            return value;
+        }
+    }
+    return table.inertia[INERTIA_SAMPLES - 1U];
+}
+
+bool FoldGimbal::inertia_valid(const InertiaTable &table) noexcept
+{
+    for (std::size_t i = 0U; i < INERTIA_SAMPLES; ++i)
+    {
+        if (!std::isfinite(table.motor_rad[i]) || (i > 0U && !(table.motor_rad[i] > table.motor_rad[i - 1U])))
+        {
+            return false;
+        }
+        for (const float value : table.inertia[i])
+        {
+            if (!positive(value))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool FoldGimbal::tune_lqr(JointLqrEso &loop, const JointLqrEso::Parameters &parameters, bool required) noexcept
+{
+    const bool tuned = loop.initialized() ? loop.retune(parameters) : loop.init(parameters);
+    return tuned || !required;
+}
+
 bool FoldGimbal::init(const Config &config) noexcept
 {
     initialized_ = false;
@@ -52,7 +101,7 @@ bool FoldGimbal::init(const Config &config) noexcept
         }
     }
     if (!positive(p.maximum_target_rate) || !positive(p.maximum_yaw_lead_rad) || p.attitude_timeout_us == 0U ||
-        p.enable_timeout_us == 0U || p.command_timeout_us == 0U)
+        p.enable_timeout_us == 0U || p.command_timeout_us == 0U || !inertia_valid(p.inertia))
     {
         return false;
     }
@@ -65,7 +114,10 @@ bool FoldGimbal::init(const Config &config) noexcept
         {
             return false;
         }
-        if (!loops_[joint].init(loop_parameters(p.tunable, joint)))
+        // 用 PID 的关节不要求 LQR + ESO 的参数有效（切过去时整块重新检查）
+        const bool lqr = p.tunable.law[joint] == static_cast<std::uint32_t>(Law::LQR_ESO);
+        if (p.tunable.law[joint] > static_cast<std::uint32_t>(Law::LQR_ESO) ||
+            !loops_[joint].init(loop_parameters(p.tunable, joint)) || !tune_lqr(lqr_[joint], p.tunable.lqr[joint], lqr))
         {
             return false;
         }
@@ -97,6 +149,8 @@ bool FoldGimbal::init(const Config &config) noexcept
     pitch_rate_feedforward_ = 0.0F;
     torque_.fill(0.0F);
     gravity_.fill(0.0F);
+    compensation_.fill(0.0F);
+    inertia_.fill(0.0F);
     spin_permitted_ = false;
     enable_failure_count_ = 0U;
     // 参数组先填成 params.hpp 的值，调试器一打开就看到当前值
@@ -466,19 +520,30 @@ void FoldGimbal::run(hal::os::Microseconds now, const Derived &derived) noexcept
         gravity_[FoldPosture::FOLD_MOTOR] = holding[FoldPosture::FOLD_MOTOR] * posture_output_.fold_ratio;
     }
 
+    inertia_ = inertia(derived.posture.angle_rad[FoldPosture::FOLD_MOTOR]);
     for (std::size_t joint = 0U; joint < JOINT_COUNT; ++joint)
     {
         const FoldPosture::Target &target = posture_output_.joints[joint];
         const float angle = derived.posture.angle_rad[joint];
         const float rate = derived.posture.rate[joint];
-        const AxisLoop::Output output = loops_[joint].update(AxisLoop::Measurement{angle, rate, rate},
-                                                             AxisLoop::Reference{target.angle_rad, target.rate, 0.0F},
-                                                             dt_seconds_);
+        const AxisLoop::Measurement measurement{angle, rate, rate};
+        const AxisLoop::Reference reference{target.angle_rad, target.rate, 0.0F};
+        const bool lqr = config_.parameters.tunable.law[joint] == static_cast<std::uint32_t>(Law::LQR_ESO);
+        const AxisLoop::Output output = lqr ? lqr_[joint].update(measurement, reference, inertia_[joint], dt_seconds_)
+                                            : loops_[joint].update(measurement, reference, dt_seconds_);
         const float limit = config_.parameters.torque_limit_newton_meter[joint];
         const float total = math::limit(output.torque + gravity_[joint], -limit, limit);
         // apply() 收到的是总限幅之后、去掉重力前馈的那一份
-        loops_[joint].apply(total - gravity_[joint]);
+        if (lqr)
+        {
+            lqr_[joint].apply(total - gravity_[joint]);
+        }
+        else
+        {
+            loops_[joint].apply(total - gravity_[joint]);
+        }
         torque_[joint] = total;
+        compensation_[joint] = output.diagnostics.compensation_newton_meter;
     }
     (void)command_torque();
 }
@@ -508,6 +573,11 @@ void FoldGimbal::disable(DisableReason reason) noexcept
     {
         loop.reset();
     }
+    for (JointLqrEso &loop : lqr_)
+    {
+        loop.reset();
+    }
+    compensation_.fill(0.0F);
     reason_ = reason;
     mode_ = Mode::DISABLED;
     torque_.fill(0.0F);
@@ -575,6 +645,11 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
         report_.joint_target_rad[joint] = posture_output_.joints[joint].angle_rad;
         report_.torque_newton_meter[joint] = torque_[joint];
         report_.gravity_newton_meter[joint] = gravity_[joint];
+        report_.compensation_newton_meter[joint] = compensation_[joint];
+        report_.law[joint] = config_.parameters.tunable.law[joint];
+        report_.disturbance[joint] =
+            report_.law[joint] == static_cast<std::uint32_t>(Law::LQR_ESO) ? lqr_[joint].disturbance() : 0.0F;
+        report_.inertia[joint] = inertia_[joint];
         report_.available[joint] = motor.available();
         report_.online[joint] = joint_state.online;
         report_.fault[joint] = joint_state.fault;
@@ -590,17 +665,28 @@ void FoldGimbal::apply_parameters() noexcept
     {
         return;
     }
-    // 在四个控制律的副本上各调一次：全部通过才换上去，有一项不行就整块都不生效
+    // 在控制律的副本上各调一次：全部通过才换上去，有一项不行就整块都不生效
     std::array<AxisLoop, JOINT_COUNT> candidates = loops_;
+    std::array<JointLqrEso, JOINT_COUNT> lqr_candidates = lqr_;
     for (std::size_t joint = 0U; joint < JOINT_COUNT; ++joint)
     {
-        if (!candidates[joint].retune(loop_parameters(candidate, joint)))
+        const std::uint32_t law = candidate.law[joint];
+        if (law > static_cast<std::uint32_t>(Law::LQR_ESO) ||
+            !candidates[joint].retune(loop_parameters(candidate, joint)) ||
+            !tune_lqr(lqr_candidates[joint], candidate.lqr[joint], law == static_cast<std::uint32_t>(Law::LQR_ESO)))
         {
             parameters_.reject(config_.parameters.tunable);
             return;
         }
+        if (law != config_.parameters.tunable.law[joint])
+        {
+            // 换控制律的关节：两种控制律的状态都清掉，新的那个从测量开始
+            candidates[joint].reset();
+            lqr_candidates[joint].reset();
+        }
     }
     loops_ = candidates;
+    lqr_ = lqr_candidates;
     config_.parameters.tunable = candidate;
     parameters_.accept();
 }

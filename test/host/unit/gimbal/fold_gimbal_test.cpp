@@ -41,7 +41,7 @@ FoldGimbal::Parameters parameters()
     FoldGimbal::Parameters p{};
     const gimbal::AxisLoop::Parameters loop{gimbal::AxisLoop::Gains{30.0F, 0.0F, 0.0F, 6.0F},
                                             gimbal::AxisLoop::Gains{1.0F, 5.0F, 0.5F, 5.0F}};
-    p.tunable = FoldGimbal::Tunable{loop, loop, loop, loop};
+    p.tunable = FoldGimbal::Tunable{loop, loop, loop, loop, {}, {}}; // 默认 PID；LQR + ESO 的场景另给
     FoldPosture::Parameters &posture = p.posture;
     posture.four_bar = infantry_gimbal::fold();
     posture.stowed_motor_rad = 0.0F;
@@ -61,6 +61,7 @@ FoldGimbal::Parameters parameters()
     posture.pitch_deployed = {-1.75F, 0.05F};
     posture.transition_barrel_pitch_rad = 0.0F;
     p.chain = infantry_gimbal::chain();
+    p.inertia = FoldGimbal::InertiaTable{infantry_gimbal::INERTIA_MOTOR_RAD, infantry_gimbal::INERTIA};
     p.torque_limit_newton_meter = {7.0F, 7.0F, 7.0F, 7.0F};
     p.maximum_target_rate = 6.0F;
     p.maximum_yaw_lead_rad = YAW_LEAD;
@@ -397,6 +398,109 @@ int scenario_tuning(Publishers &publishers)
     return 0;
 }
 
+// LQR + ESO：一使能只出重力前馈；b₀ 的惯量按折叠电机角插值；在线切换控制律时清新控制律的状态；参数检查
+int scenario_lqr(Publishers &publishers)
+{
+    FoldGimbal::Parameters p = parameters();
+    const gimbal::JointLqrEso::Parameters lqr{900.0F, 60.0F, 10.0F, 120.0F, 1.0F, 1.0F, 5.0F, 0.0F, 0.5F};
+    p.tunable.lqr = {lqr, lqr, lqr, lqr};
+    p.tunable.law.fill(static_cast<std::uint32_t>(FoldGimbal::Law::LQR_ESO));
+    Rig rig{publishers};
+    assert(rig.init(p));
+    rig.run(5);
+    const FoldGimbal::Report &report = rig.gimbal_.report();
+    assert(report.mode == FoldGimbal::Mode::RUNNING);
+    for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+    {
+        assert(report.law[joint] == static_cast<std::uint32_t>(FoldGimbal::Law::LQR_ESO));
+        assert(near(report.inertia[joint], infantry_gimbal::INERTIA[0][joint], 1.0e-7F));
+        assert(near(report.torque_newton_meter[joint], report.gravity_newton_meter[joint], 0.02F));
+    }
+
+    // 插值：两个表点正中间取平均；表外钳到端点
+    const auto &motor = infantry_gimbal::INERTIA_MOTOR_RAD;
+    rig.angle_[FoldPosture::FOLD_MOTOR] = 0.5F * (motor[1] + motor[2]);
+    rig.run(1);
+    for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+    {
+        const float expected = 0.5F * (infantry_gimbal::INERTIA[1][joint] + infantry_gimbal::INERTIA[2][joint]);
+        assert(near(report.inertia[joint], expected, 1.0e-6F * expected));
+    }
+    rig.angle_[FoldPosture::FOLD_MOTOR] = motor.back() + 0.1F;
+    rig.run(1);
+    for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+    {
+        assert(near(report.inertia[joint], infantry_gimbal::INERTIA.back()[joint], 1.0e-7F));
+    }
+    rig.angle_[FoldPosture::FOLD_MOTOR] = -0.1F;
+    rig.run(1);
+    assert(near(report.inertia[0], infantry_gimbal::INERTIA[0][0], 1.0e-7F));
+    rig.angle_[FoldPosture::FOLD_MOTOR] = 0.0F;
+
+    // 关节被卡住（假电机不动）而 pitch 目标变了：ESO 把出不去的那部分估成扰动
+    rig.aim(GimbalMode::ABSOLUTE, report.yaw_target_rad, report.pitch_target_rad + 0.1F, false);
+    rig.run(200);
+    assert(std::fabs(report.disturbance[FoldPosture::PITCH]) > 1.0F);
+    assert(std::fabs(report.compensation_newton_meter[FoldPosture::PITCH]) > 0.0F);
+
+    // 切到 PID：报告的扰动为 0；切回 LQR + ESO：那一拍 ESO 用测量重新初始化，扰动从 0 开始
+    FoldGimbal::Tunable tunable = p.tunable;
+    tunable.law[FoldPosture::PITCH] = static_cast<std::uint32_t>(FoldGimbal::Law::PID);
+    rig.gimbal_.parameters().request(tunable);
+    rig.run(1);
+    assert(report.law[FoldPosture::PITCH] == static_cast<std::uint32_t>(FoldGimbal::Law::PID));
+    assert(report.disturbance[FoldPosture::PITCH] == 0.0F);
+    rig.run(50);
+    tunable.law[FoldPosture::PITCH] = static_cast<std::uint32_t>(FoldGimbal::Law::LQR_ESO);
+    rig.gimbal_.parameters().request(tunable);
+    rig.run(1);
+    assert(report.law[FoldPosture::PITCH] == static_cast<std::uint32_t>(FoldGimbal::Law::LQR_ESO));
+    assert(report.disturbance[FoldPosture::PITCH] == 0.0F);
+    rig.run(50);
+    assert(std::fabs(report.disturbance[FoldPosture::PITCH]) > 1.0F);
+
+    // 在线参数检查：law 超范围、用 LQR 的关节参数无效时整块拒绝；用 PID 的关节不看 LQR 参数
+    const std::uint32_t rejected = rig.gimbal_.parameters().rejected_count();
+    FoldGimbal::Tunable bad = tunable;
+    bad.law[0] = 2U;
+    rig.gimbal_.parameters().request(bad);
+    rig.run(1);
+    bad = tunable;
+    bad.lqr[1].observer_bandwidth = 2000.0F;
+    rig.gimbal_.parameters().request(bad);
+    rig.run(1);
+    assert(rig.gimbal_.parameters().rejected_count() == rejected + 2U);
+    FoldGimbal::Tunable pid = tunable;
+    pid.law[2] = static_cast<std::uint32_t>(FoldGimbal::Law::PID);
+    pid.lqr[2].angle_gain = 0.0F;
+    rig.gimbal_.parameters().request(pid);
+    rig.run(1);
+    assert(rig.gimbal_.parameters().rejected_count() == rejected + 2U);
+    assert(report.law[2] == static_cast<std::uint32_t>(FoldGimbal::Law::PID));
+
+    // init：惯量表不递增、惯量非正、law 超范围、用 LQR 的关节参数无效都拒绝；全用 PID 时 LQR 参数可以是 0
+    FoldGimbal other{};
+    std::array<device::Joint *, JOINTS> pointers{};
+    for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+    {
+        pointers[joint] = &rig.joints_[joint];
+    }
+    FoldGimbal::Parameters q = p;
+    q.inertia.motor_rad[3] = q.inertia.motor_rad[2];
+    assert(!other.init(FoldGimbal::Config{pointers, q}));
+    q = p;
+    q.inertia.inertia[4][1] = 0.0F;
+    assert(!other.init(FoldGimbal::Config{pointers, q}));
+    q = p;
+    q.tunable.law[3] = 7U;
+    assert(!other.init(FoldGimbal::Config{pointers, q}));
+    q = p;
+    q.tunable.lqr[0].rate_gain = 0.0F;
+    assert(!other.init(FoldGimbal::Config{pointers, q}));
+    static_cast<void>(publishers);
+    return 0;
+}
+
 // 参数无效、关节没接驱动：init 拒绝
 int scenario_reject(Publishers &)
 {
@@ -436,7 +540,7 @@ int main(int argc, char **argv)
     assert(publishers.attitude && publishers.command && publishers.chassis);
     if (argc != 2)
     {
-        std::fprintf(stderr, "用法：%s enable|gravity|tilt|spin_permitted|rate_limits|tuning|reject\n", argv[0]);
+        std::fprintf(stderr, "用法：%s enable|gravity|tilt|spin_permitted|rate_limits|tuning|reject|lqr\n", argv[0]);
         return 2;
     }
     const char *scenario = argv[1];
@@ -467,6 +571,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "reject") == 0)
     {
         return scenario_reject(publishers);
+    }
+    if (std::strcmp(scenario, "lqr") == 0)
+    {
+        return scenario_lqr(publishers);
     }
     std::fprintf(stderr, "未知场景：%s\n", scenario);
     return 2;

@@ -54,6 +54,31 @@ inline constexpr kinematics::FourBar::Config GIMBAL_FOLD = []
     return config;
 }();
 
+// 四个关节的等效惯量（kg·m²，含转子）随折叠电机角的变化：LQR + ESO 的 b₀ = 1/J 按它插值
+inline constexpr gimbal::FoldGimbal::InertiaTable GIMBAL_INERTIA = []
+{
+    gimbal::FoldGimbal::InertiaTable table{};
+    table.motor_rad[0] = 0.0F;
+    table.inertia[0] = {0.0890464449F, 0.0219804864F, 0.00365951067F, 0.022061865F};
+    table.motor_rad[1] = 0.335F;
+    table.inertia[1] = {0.0900163837F, 0.0209395521F, 0.00443052472F, 0.022061865F};
+    table.motor_rad[2] = 0.67F;
+    table.inertia[2] = {0.091597097F, 0.0196141543F, 0.00562423934F, 0.022061865F};
+    table.motor_rad[3] = 1.005F;
+    table.inertia[3] = {0.0941417466F, 0.0181254589F, 0.00709579549F, 0.022061865F};
+    table.motor_rad[4] = 1.34F;
+    table.inertia[4] = {0.0980104837F, 0.0168129957F, 0.00842684228F, 0.022061865F};
+    table.motor_rad[5] = 1.675F;
+    table.inertia[5] = {0.103351729F, 0.0161358008F, 0.00902097773F, 0.022061865F};
+    table.motor_rad[6] = 2.01F;
+    table.inertia[6] = {0.109791756F, 0.0163877215F, 0.00819219076F, 0.022061865F};
+    table.motor_rad[7] = 2.345F;
+    table.inertia[7] = {0.116067147F, 0.0173636688F, 0.00536188163F, 0.022061865F};
+    table.motor_rad[8] = 2.68F;
+    table.inertia[8] = {0.11943756F, 0.0180981398F, 0.00203835094F, 0.022061865F};
+    return table;
+}();
+
 } // namespace params
 
 #endif

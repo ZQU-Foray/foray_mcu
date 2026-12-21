@@ -376,11 +376,18 @@ host_test(arbiter_pc_direct
 host_test(fold_posture
     SOURCES unit/gimbal/fold_posture_test.cpp
     LINK app_gimbal)
+# 云台单关节 LQR + ESO：接关节被控对象（摩擦、负载、一拍延迟、量化），按 FoldGimbal 的顺序 update → 限幅 → apply。
+host_test(joint_lqr_eso NO_TEST
+    SOURCES unit/gimbal/joint_lqr_eso_test.cpp
+    LINK app_gimbal)
+foreach(scenario step mismatch disturbance saturation retune friction invalid reset)
+    add_test(NAME joint_lqr_eso_${scenario} COMMAND test_joint_lqr_eso ${scenario})
+endforeach()
 # 折叠云台能力：四个关节用 JointLink 直接接到假电机上，场景按参数分进程运行
 host_test(fold_gimbal NO_TEST
     SOURCES unit/gimbal/fold_gimbal_test.cpp
     LINK app_gimbal platform_mock)
-foreach(scenario enable gravity tilt spin_permitted rate_limits tuning reject)
+foreach(scenario enable gravity tilt spin_permitted rate_limits tuning reject lqr)
     add_test(NAME fold_gimbal_${scenario} COMMAND test_fold_gimbal ${scenario})
 endforeach()
 # 步兵整车的软件在环：协议回归只需 Python 标准库，完整物理仿真由 demo_infantry.py 驱动。

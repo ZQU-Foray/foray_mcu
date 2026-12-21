@@ -69,6 +69,7 @@ constexpr gimbal::FoldGimbal::Parameters GIMBAL_PARAMETERS = []
     gimbal::FoldGimbal::Parameters p = params::GIMBAL;
     p.chain = params::GIMBAL_CHAIN;
     p.posture.four_bar = params::GIMBAL_FOLD;
+    p.inertia = params::GIMBAL_INERTIA;
     return p;
 }();
 pc_link::PcLink g_pc_link{board::USB_CDC};

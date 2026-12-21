@@ -213,7 +213,9 @@ app_library(app_gimbal
     gimbal/fold_posture.cpp
     gimbal/fold_posture.hpp
     gimbal/gimbal.cpp
-    gimbal/gimbal.hpp)
+    gimbal/gimbal.hpp
+    gimbal/joint_lqr_eso.cpp
+    gimbal/joint_lqr_eso.hpp)
 target_link_libraries(app_gimbal PUBLIC
     app_topics
     middleware_param
@@ -223,6 +225,7 @@ target_link_libraries(app_gimbal PUBLIC
     hal_os
     utils_math
     lib_control
+    lib_estimate
     lib_kinematics)
 
 # ---- 新能力加在这一行之前（tool/scaffold/new_capability.py 按它定位） ----

@@ -4,6 +4,7 @@
 #include "driver/motor/joint.hpp"
 #include "gimbal/axis_loop.hpp"
 #include "gimbal/fold_posture.hpp"
+#include "gimbal/joint_lqr_eso.hpp"
 #include "hal/os/clock.hpp"
 #include "lib/kinematics/four_bar.hpp"
 #include "lib/kinematics/serial_chain.hpp"
@@ -38,8 +39,10 @@ namespace gimbal
  * - 目标：世界系 yaw、pitch。HOLD 不变；RATE 每份新姿态积分，yaw 目标离枪管当前指向不超过 `maximum_yaw_lead_rad`
  *  （大 yaw 等底盘时不越积越多）；ABSOLUTE 朝指令目标平滑，每拍最多走 `maximum_target_rate × dt`。
  *   pitch 被形态范围钳住时把钳完的值写回（摇杆一直推也不积分饱和），这一拍不加 pitch 前馈。
- * - 出力：`FoldPosture` 给四个关节的目标，每个关节一个 `AxisLoop`（关节空间，按编码器），加 `SerialChain` 算的
- *   重力前馈（折叠电机乘四连杆传动比），钳到 `torque_limit_newton_meter`（不超过关节能力）。
+ * - 出力：`FoldPosture` 给四个关节的目标，每个关节一个控制律（关节空间，按编码器与电机的角速度反馈），加
+ *   `SerialChain` 算的重力前馈（折叠电机乘四连杆传动比），钳到 `torque_limit_newton_meter`（不超过关节能力）。
+ *   控制律按 `law[i]` 选：0 是 `AxisLoop`（串级 PID，冻结，验收后删），1 是 `JointLqrEso`（LQR + ESO，
+ *   b₀ 按当前折叠电机角在 `inertia` 表里插值）。在线切换的那一拍清掉新控制律的状态。
  *   这一轮没有新姿态时不重复积分，重发上一拍的力矩。
  * - 观测：每轮发布 `gimbal.state`：yaw 关节是大 yaw（底盘跟随把它拉向 0）；`spin_permitted` 只在正在出力、
  *   展开锁止且姿态管理空闲（没有在收起、没有在等底盘停转）时为真，仲裁据此批准小陀螺。
@@ -76,17 +79,39 @@ class FoldGimbal final
         POSTURE_FAILED = 9U     // 测量非有限，姿态管理拒绝了这一拍
     };
 
-    /** 可在线调的部分（全部 32 位）：四个关节的控制律参数，顺序是 大 yaw、小 yaw、折叠电机、pitch。 */
+    /** 每个关节用哪种控制律（Tunable::law 的取值）。 */
+    enum class Law : std::uint32_t
+    {
+        PID = 0U,    // AxisLoop：角度 P → 角速度 PI（冻结）
+        LQR_ESO = 1U // JointLqrEso
+    };
+
+    /** 等效惯量表的点数（与 tool/robot_model/export_gimbal.py 的 INERTIA_SAMPLES 一致）。 */
+    static constexpr std::size_t INERTIA_SAMPLES{9U};
+
+    /** 四个关节的等效惯量（kg·m²，含转子）随折叠电机角的变化，由整车模型生成（gimbal_model.hpp）。 */
+    struct InertiaTable
+    {
+        std::array<float, INERTIA_SAMPLES> motor_rad;                        // 严格递增
+        std::array<std::array<float, JOINT_COUNT>, INERTIA_SAMPLES> inertia; // 顺序同关节
+    };
+
+    /**
+     * 可在线调的部分（全部 32 位）：四个关节两种控制律的参数与选择，关节顺序是 大 yaw、小 yaw、折叠电机、pitch。
+     * PID 的参数按关节名分开（沿用原来的字段名），LQR + ESO 的参数与选择按下标。
+     */
     struct Tunable
     {
         AxisLoop::Parameters big_yaw;
         AxisLoop::Parameters small_yaw;
         AxisLoop::Parameters fold; // 折叠电机（电机角）
         AxisLoop::Parameters pitch;
+        std::array<std::uint32_t, JOINT_COUNT> law; // Law 的数值
+        std::array<JointLqrEso::Parameters, JOINT_COUNT> lqr;
     };
 
     /** 可调字段表：偏移用 offsetof，数组下标与嵌套成员可以直接写进 offsetof。 */
-    static constexpr std::array<param::Field, JOINT_COUNT * 8U> TUNABLE_FIELDS{{
+    static constexpr std::array<param::Field, JOINT_COUNT * 18U> TUNABLE_FIELDS{{
         {"big_yaw.angle.kp", param::FieldType::FLOAT, offsetof(Tunable, big_yaw.angle.kp)},
         {"big_yaw.angle.ki", param::FieldType::FLOAT, offsetof(Tunable, big_yaw.angle.ki)},
         {"big_yaw.angle.integral_limit", param::FieldType::FLOAT, offsetof(Tunable, big_yaw.angle.integral_limit)},
@@ -119,12 +144,153 @@ class FoldGimbal final
         {"pitch.rate.ki", param::FieldType::FLOAT, offsetof(Tunable, pitch.rate.ki)},
         {"pitch.rate.integral_limit", param::FieldType::FLOAT, offsetof(Tunable, pitch.rate.integral_limit)},
         {"pitch.rate.output_limit", param::FieldType::FLOAT, offsetof(Tunable, pitch.rate.output_limit)},
+        {"big_yaw.law", param::FieldType::UINT32, offsetof(Tunable, law) + 0U * sizeof(std::uint32_t)},
+        {"small_yaw.law", param::FieldType::UINT32, offsetof(Tunable, law) + 1U * sizeof(std::uint32_t)},
+        {"fold.law", param::FieldType::UINT32, offsetof(Tunable, law) + 2U * sizeof(std::uint32_t)},
+        {"pitch.law", param::FieldType::UINT32, offsetof(Tunable, law) + 3U * sizeof(std::uint32_t)},
+        {"big_yaw.lqr.angle_gain",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 0U * sizeof(JointLqrEso::Parameters) + offsetof(JointLqrEso::Parameters, angle_gain)},
+        {"big_yaw.lqr.rate_gain",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 0U * sizeof(JointLqrEso::Parameters) + offsetof(JointLqrEso::Parameters, rate_gain)},
+        {"big_yaw.lqr.maximum_rate",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 0U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, maximum_rate)},
+        {"big_yaw.lqr.observer_bandwidth",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 0U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, observer_bandwidth)},
+        {"big_yaw.lqr.inertia_scale",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 0U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, inertia_scale)},
+        {"big_yaw.lqr.compensation_gain",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 0U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, compensation_gain)},
+        {"big_yaw.lqr.compensation_limit",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 0U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, compensation_limit)},
+        {"big_yaw.lqr.friction_newton_meter",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 0U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, friction_newton_meter)},
+        {"big_yaw.lqr.friction_speed",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 0U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, friction_speed)},
+        {"small_yaw.lqr.angle_gain",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 1U * sizeof(JointLqrEso::Parameters) + offsetof(JointLqrEso::Parameters, angle_gain)},
+        {"small_yaw.lqr.rate_gain",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 1U * sizeof(JointLqrEso::Parameters) + offsetof(JointLqrEso::Parameters, rate_gain)},
+        {"small_yaw.lqr.maximum_rate",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 1U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, maximum_rate)},
+        {"small_yaw.lqr.observer_bandwidth",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 1U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, observer_bandwidth)},
+        {"small_yaw.lqr.inertia_scale",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 1U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, inertia_scale)},
+        {"small_yaw.lqr.compensation_gain",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 1U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, compensation_gain)},
+        {"small_yaw.lqr.compensation_limit",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 1U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, compensation_limit)},
+        {"small_yaw.lqr.friction_newton_meter",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 1U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, friction_newton_meter)},
+        {"small_yaw.lqr.friction_speed",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 1U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, friction_speed)},
+        {"fold.lqr.angle_gain",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 2U * sizeof(JointLqrEso::Parameters) + offsetof(JointLqrEso::Parameters, angle_gain)},
+        {"fold.lqr.rate_gain",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 2U * sizeof(JointLqrEso::Parameters) + offsetof(JointLqrEso::Parameters, rate_gain)},
+        {"fold.lqr.maximum_rate",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 2U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, maximum_rate)},
+        {"fold.lqr.observer_bandwidth",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 2U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, observer_bandwidth)},
+        {"fold.lqr.inertia_scale",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 2U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, inertia_scale)},
+        {"fold.lqr.compensation_gain",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 2U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, compensation_gain)},
+        {"fold.lqr.compensation_limit",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 2U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, compensation_limit)},
+        {"fold.lqr.friction_newton_meter",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 2U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, friction_newton_meter)},
+        {"fold.lqr.friction_speed",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 2U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, friction_speed)},
+        {"pitch.lqr.angle_gain",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 3U * sizeof(JointLqrEso::Parameters) + offsetof(JointLqrEso::Parameters, angle_gain)},
+        {"pitch.lqr.rate_gain",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 3U * sizeof(JointLqrEso::Parameters) + offsetof(JointLqrEso::Parameters, rate_gain)},
+        {"pitch.lqr.maximum_rate",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 3U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, maximum_rate)},
+        {"pitch.lqr.observer_bandwidth",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 3U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, observer_bandwidth)},
+        {"pitch.lqr.inertia_scale",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 3U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, inertia_scale)},
+        {"pitch.lqr.compensation_gain",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 3U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, compensation_gain)},
+        {"pitch.lqr.compensation_limit",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 3U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, compensation_limit)},
+        {"pitch.lqr.friction_newton_meter",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 3U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, friction_newton_meter)},
+        {"pitch.lqr.friction_speed",
+         param::FieldType::FLOAT,
+         offsetof(Tunable, lqr) + 3U * sizeof(JointLqrEso::Parameters) +
+             offsetof(JointLqrEso::Parameters, friction_speed)},
     }};
 
     /** 来自 profile 的参数（params.hpp）。 */
     struct Parameters
     {
         Tunable tunable;
+        InertiaTable inertia; // LQR + ESO 的 b₀ = 1/(修正系数 × 插值的 J)
         FoldPosture::Parameters posture;
         Chain::Config chain; // 关节顺序同上，折叠一级是折叠角（不是电机角）；基座是底盘系
         std::array<float, JOINT_COUNT> torque_limit_newton_meter; // 关节侧，不超过关节的 maximum_torque_newton_meter()
@@ -174,6 +340,10 @@ class FoldGimbal final
         std::array<float, JOINT_COUNT> joint_target_rad;
         std::array<float, JOINT_COUNT> torque_newton_meter;  // 实际下发的力矩
         std::array<float, JOINT_COUNT> gravity_newton_meter; // 其中的重力前馈
+        std::array<float, JOINT_COUNT> compensation_newton_meter; // 控制律抵消扰动多给的力矩（PID 是积分项）
+        std::array<float, JOINT_COUNT> disturbance; // LQR + ESO 的总扰动估计 f̂（rad/s²），PID 时为 0
+        std::array<float, JOINT_COUNT> inertia;     // 这一拍查表的等效惯量（kg·m²，未乘修正系数）
+        std::array<std::uint32_t, JOINT_COUNT> law; // 生效的控制律
         std::array<bool, JOINT_COUNT> available;
         std::array<bool, JOINT_COUNT> online;
         std::array<bool, JOINT_COUNT> fault;
@@ -199,6 +369,12 @@ class FoldGimbal final
     /** 按关节下标取 Tunable 里那一份控制律参数。 */
     [[nodiscard]] static const AxisLoop::Parameters &loop_parameters(const Tunable &tunable,
                                                                      std::size_t joint) noexcept;
+    /** 按折叠电机角在惯量表里线性插值，表外钳到端点。 */
+    [[nodiscard]] std::array<float, JOINT_COUNT> inertia(float motor_rad) const noexcept;
+    [[nodiscard]] static bool inertia_valid(const InertiaTable &table) noexcept;
+    /** 配一个关节的 LQR + ESO：没配过就 init()，配过就 retune()。required 为假时无效参数不算错。 */
+    [[nodiscard]] static bool
+    tune_lqr(JointLqrEso &loop, const JointLqrEso::Parameters &parameters, bool required) noexcept;
 
     /** 从姿态与关节换算出来的一份测量。 */
     struct Derived
@@ -230,6 +406,9 @@ class FoldGimbal final
     Config config_{};
     Report report_{};
     std::array<AxisLoop, JOINT_COUNT> loops_{};
+    std::array<JointLqrEso, JOINT_COUNT> lqr_{};
+    std::array<float, JOINT_COUNT> compensation_{};
+    std::array<float, JOINT_COUNT> inertia_{};
     FoldPosture posture_{};
     FoldPosture::Output posture_output_{};
     kinematics::FourBar four_bar_{};

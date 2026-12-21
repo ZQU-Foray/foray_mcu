@@ -76,7 +76,7 @@ FoldPosture::Parameters posture_parameters()
     return p;
 }
 
-// ---- 关节控制律（关节空间）：角度环 rad → rad/s，角速度环 rad/s → N·m ----
+// ---- 关节控制律（关节空间）：仿真默认用 LQR + ESO（law = 1），PID 参数留着给对照 ----
 constexpr std::array<float, JOINTS> TORQUE_LIMIT{
     J4310_PEAK_NEWTON_METER, J4310_PEAK_NEWTON_METER, J4310_PEAK_NEWTON_METER, J4310_PEAK_NEWTON_METER *PITCH_RATIO};
 
@@ -91,8 +91,30 @@ FoldGimbal::Parameters gimbal_parameters()
     p.tunable.fold = {{40.0F, 0.0F, 0.0F, 8.0F}, {0.25F, 3.0F, 0.3F, TORQUE_LIMIT[2]}};
     // pitch（关节侧，电机经 22T:48T）
     p.tunable.pitch = {{40.0F, 0.0F, 0.0F, 10.0F}, {1.2F, 15.0F, 0.8F, TORQUE_LIMIT[3]}};
+    // LQR + ESO：与 profile 相同的规则（k_θ = ω_c²、k_ω = 2ω_c、ω₀ = 4ω_c），补偿限幅按仿真的力矩上限
+    const auto lqr = [](float bandwidth, float maximum_rate, float compensation_limit)
+    {
+        return gimbal::JointLqrEso::Parameters{bandwidth * bandwidth,
+                                               2.0F * bandwidth,
+                                               maximum_rate,
+                                               4.0F * bandwidth,
+                                               1.0F,
+                                               1.0F,
+                                               compensation_limit,
+                                               0.0F,
+                                               0.5F};
+    };
+    p.tunable.lqr = {lqr(45.0F, 12.0F, TORQUE_LIMIT[0]),
+                     lqr(60.0F, 15.0F, TORQUE_LIMIT[1]),
+                     lqr(30.0F, 8.0F, TORQUE_LIMIT[2]),
+                     lqr(60.0F, 10.0F, TORQUE_LIMIT[3])};
+    const char *law = std::getenv("FORAY_SIL_GIMBAL_LAW"); // "pid" 时用 PID，给对照
+    const bool pid = law != nullptr && std::strcmp(law, "pid") == 0;
+    p.tunable.law.fill(static_cast<std::uint32_t>(pid ? FoldGimbal::Law::PID : FoldGimbal::Law::LQR_ESO));
     p.posture = posture_parameters();
     p.chain = infantry_gimbal::chain();
+    static_assert(infantry_gimbal::INERTIA_MOTOR_RAD.size() == FoldGimbal::INERTIA_SAMPLES, "惯量表的点数对不上");
+    p.inertia = FoldGimbal::InertiaTable{infantry_gimbal::INERTIA_MOTOR_RAD, infantry_gimbal::INERTIA};
     p.torque_limit_newton_meter = TORQUE_LIMIT;
     p.maximum_target_rate = 6.0F;
     p.maximum_yaw_lead_rad = 1.57F;
