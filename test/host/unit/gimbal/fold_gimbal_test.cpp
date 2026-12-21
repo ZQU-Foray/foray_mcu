@@ -100,7 +100,7 @@ class Rig final
     {
         mock::reset();
         mock::set_now_us(1000U);
-        for (device::Joint &joint : joints_)
+        for (device::Joint &joint : joints)
         {
             device::JointLink::Binding binding{};
             binding.modes = device::JointLink::TORQUE_ONLY;
@@ -115,9 +115,9 @@ class Rig final
         std::array<device::Joint *, JOINTS> pointers{};
         for (std::size_t joint = 0U; joint < JOINTS; ++joint)
         {
-            pointers[joint] = &joints_[joint];
+            pointers[joint] = &joints[joint];
         }
-        return gimbal_.init(FoldGimbal::Config{pointers, p});
+        return gimbal.init(FoldGimbal::Config{pointers, p});
     }
 
     /** 跑一轮：假电机写反馈 → 发姿态 → step() → 读指令。follow 时关节理想地走到目标。 */
@@ -126,32 +126,32 @@ class Rig final
         const hal::os::Microseconds now = hal::os::now_us();
         for (std::size_t joint = 0U; joint < JOINTS; ++joint)
         {
-            device::Joint &j = joints_[joint];
-            device::JointLink::set_status(j, online_, device::JointLink::enable_requested(j), fault_[joint], 0U);
-            device::JointLink::publish(j, device::MotorFeedback{angle_[joint], rate_[joint], 0.0F, 0.0F, now});
+            device::Joint &j = joints[joint];
+            device::JointLink::set_status(j, online, device::JointLink::enable_requested(j), fault[joint], 0U);
+            device::JointLink::publish(j, device::MotorFeedback{angle[joint], rate[joint], 0.0F, 0.0F, now});
         }
-        if (publish_attitude_)
+        if (publish_attitude)
         {
             topics::imu::Attitude attitude{};
-            const math::Quaternion q = math::from_euler_zyx_radians(math::Vector3{pose_.yaw, pose_.pitch, pose_.roll});
+            const math::Quaternion q = math::from_euler_zyx_radians(math::Vector3{pose.yaw, pose.pitch, pose.roll});
             attitude.quaternion = {q.w, q.x, q.y, q.z};
-            attitude.gyro_rad_per_sec = gyro_;
+            attitude.gyro_rad_per_sec = gyro;
             attitude.timestamp_us = now;
             attitude.state = topics::imu::State::READY;
             attitude.valid = true;
             publishers_.attitude.publish(attitude);
         }
-        publishers_.command.publish(command_);
-        publishers_.chassis.publish(chassis_);
-        gimbal_.step(now);
+        publishers_.command.publish(command);
+        publishers_.chassis.publish(chassis);
+        gimbal.step(now);
         for (std::size_t joint = 0U; joint < JOINTS; ++joint)
         {
-            torque_[joint] = device::JointLink::command(joints_[joint], now).torque_newton_meter;
-            if (follow_ && gimbal_.report().mode == FoldGimbal::Mode::RUNNING)
+            torque[joint] = device::JointLink::command(joints[joint], now).torque_newton_meter;
+            if (follow && gimbal.report().mode == FoldGimbal::Mode::RUNNING)
             {
-                const float target = gimbal_.report().joint_target_rad[joint];
-                rate_[joint] = (target - angle_[joint]) / DT;
-                angle_[joint] = target;
+                const float target = gimbal.report().joint_target_rad[joint];
+                rate[joint] = (target - angle[joint]) / DT;
+                angle[joint] = target;
             }
         }
         mock::advance_us(1000U);
@@ -167,27 +167,27 @@ class Rig final
 
     void aim(GimbalMode mode, float yaw, float pitch, bool deploy, float yaw_rate = 0.0F, float pitch_rate = 0.0F)
     {
-        command_.mode = mode;
-        command_.yaw_rad = yaw;
-        command_.pitch_rad = pitch;
-        command_.yaw_rate = yaw_rate;
-        command_.pitch_rate = pitch_rate;
-        command_.deploy = deploy;
+        command.mode = mode;
+        command.yaw_rad = yaw;
+        command.pitch_rad = pitch;
+        command.yaw_rate = yaw_rate;
+        command.pitch_rate = pitch_rate;
+        command.deploy = deploy;
     }
 
-    FoldGimbal gimbal_{};
-    std::array<device::Joint, JOINTS> joints_{};
-    std::array<float, JOINTS> angle_{};
-    std::array<float, JOINTS> rate_{};
-    std::array<float, JOINTS> torque_{};
-    std::array<bool, JOINTS> fault_{};
-    std::array<float, 3> gyro_{};
-    Pose pose_{};
-    topics::command::Gimbal command_{GimbalMode::HOLD, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, false, 0U};
-    topics::command::Chassis chassis_{ChassisMode::FOLLOW, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0U};
-    bool online_{true};
-    bool follow_{false};
-    bool publish_attitude_{true};
+    FoldGimbal gimbal{};
+    std::array<device::Joint, JOINTS> joints{};
+    std::array<float, JOINTS> angle{};
+    std::array<float, JOINTS> rate{};
+    std::array<float, JOINTS> torque{};
+    std::array<bool, JOINTS> fault{};
+    std::array<float, 3> gyro{};
+    Pose pose{};
+    topics::command::Gimbal command{GimbalMode::HOLD, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, false, 0U};
+    topics::command::Chassis chassis{ChassisMode::FOLLOW, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0U};
+    bool online{true};
+    bool follow{false};
+    bool publish_attitude{true};
 
   private:
     Publishers &publishers_;
@@ -209,12 +209,12 @@ int scenario_enable(Publishers &publishers)
 {
     Rig rig{publishers};
     assert(rig.init());
-    rig.pose_.yaw = 1.0F;
-    rig.angle_ = {0.3F, 0.2F, 0.0F, 0.1F};
+    rig.pose.yaw = 1.0F;
+    rig.angle = {0.3F, 0.2F, 0.0F, 0.1F};
     rig.run(3);
-    const FoldGimbal::Report &report = rig.gimbal_.report();
+    const FoldGimbal::Report &report = rig.gimbal.report();
     assert(report.mode == FoldGimbal::Mode::RUNNING);
-    for (const device::Joint &joint : rig.joints_)
+    for (const device::Joint &joint : rig.joints)
     {
         assert(joint.state().enabled);
     }
@@ -227,22 +227,22 @@ int scenario_enable(Publishers &publishers)
     // 一使能不甩：目标就是当前角
     for (std::size_t joint = 0U; joint < JOINTS; ++joint)
     {
-        assert(near(report.joint_target_rad[joint], rig.angle_[joint], 1e-4F));
+        assert(near(report.joint_target_rad[joint], rig.angle[joint], 1e-4F));
     }
     // 姿态过期：四个一起撤销
-    rig.publish_attitude_ = false;
+    rig.publish_attitude = false;
     rig.run(static_cast<int>(ATTITUDE_TIMEOUT / 1000U) + 2);
     assert(report.mode == FoldGimbal::Mode::DISABLED &&
            report.last_disable_reason == FoldGimbal::DisableReason::IMU_STALE);
-    for (const device::Joint &joint : rig.joints_)
+    for (const device::Joint &joint : rig.joints)
     {
         assert(!joint.state().enabled);
     }
     // 一个关节故障：全撤，报故障
-    rig.publish_attitude_ = true;
+    rig.publish_attitude = true;
     rig.run(3);
     assert(report.mode == FoldGimbal::Mode::RUNNING);
-    rig.fault_[2] = true;
+    rig.fault[2] = true;
     rig.run(1);
     assert(report.mode == FoldGimbal::Mode::DISABLED &&
            report.last_disable_reason == FoldGimbal::DisableReason::JOINT_FAULT);
@@ -255,10 +255,10 @@ int scenario_gravity(Publishers &publishers)
     Rig rig{publishers};
     assert(rig.init());
     // 大 yaw 关节 0.8、IMU yaw 0.8（底盘朝 0），底盘水平：等于链在底盘系竖直重力下的保持力矩
-    rig.angle_ = {0.8F, 0.1F, 0.0F, 0.2F};
-    rig.pose_.yaw = 0.8F;
+    rig.angle = {0.8F, 0.1F, 0.0F, 0.2F};
+    rig.pose.yaw = 0.8F;
     rig.run(3);
-    const FoldGimbal::Report &report = rig.gimbal_.report();
+    const FoldGimbal::Report &report = rig.gimbal.report();
     assert(report.mode == FoldGimbal::Mode::RUNNING);
     const std::array<float, JOINTS> level = holding({0.8F, 0.1F, report.fold_rad, 0.2F}, {0.0F, 0.0F, -GRAVITY});
     assert(near(report.gravity_newton_meter[FoldPosture::PITCH], level[3], 1e-4F));
@@ -269,7 +269,7 @@ int scenario_gravity(Publishers &publishers)
     const math::Quaternion chassis_tilt = math::from_euler_zyx_radians(math::Vector3{0.0F, 0.2F, 0.0F});
     const math::Quaternion joint = math::from_euler_zyx_radians(math::Vector3{0.8F, 0.0F, 0.0F});
     const math::Vector3 euler = math::to_euler_zyx_radians(math::multiply(chassis_tilt, joint));
-    rig.pose_ = Pose{euler.x, euler.y, euler.z};
+    rig.pose = Pose{euler.x, euler.y, euler.z};
     rig.run(2);
     const math::Vector3 gravity_chassis = math::rotate_inverse(chassis_tilt, math::Vector3{0.0F, 0.0F, -GRAVITY});
     const std::array<float, JOINTS> tilted = holding({0.8F, 0.1F, report.fold_rad, 0.2F}, gravity_chassis);
@@ -279,8 +279,8 @@ int scenario_gravity(Publishers &publishers)
     }
     assert(!near(tilted[3], level[3], 0.01F)); // 倾斜确实改变了 pitch 的重力矩
     // 折叠电机：折叠关节的保持力矩 × 传动比
-    rig.angle_ = {0.0F, 0.0F, 1.2F, -0.5F};
-    rig.pose_ = Pose{};
+    rig.angle = {0.0F, 0.0F, 1.2F, -0.5F};
+    rig.pose = Pose{};
     rig.run(2);
     float fold = 0.0F;
     float ratio = 0.0F;
@@ -296,9 +296,9 @@ int scenario_tilt(Publishers &publishers)
 {
     Rig rig{publishers};
     assert(rig.init());
-    rig.pose_.pitch = 0.1F; // 大 yaw 系车头朝下 0.1 rad，小 yaw 0：沿枪管的倾角就是 0.1
+    rig.pose.pitch = 0.1F; // 大 yaw 系车头朝下 0.1 rad，小 yaw 0：沿枪管的倾角就是 0.1
     rig.run(3);
-    const FoldGimbal::Report &report = rig.gimbal_.report();
+    const FoldGimbal::Report &report = rig.gimbal.report();
     assert(near(report.tilt_rad, 0.1F, 1e-5F) && near(report.barrel_pitch_rad, 0.1F, 1e-5F));
     // 瞄世界系水平：pitch 关节要抬 0.1（收起，折叠 0）
     rig.aim(GimbalMode::ABSOLUTE, 0.0F, 0.0F, false);
@@ -306,7 +306,7 @@ int scenario_tilt(Publishers &publishers)
     assert(near(report.pitch_target_rad, 0.0F, 1e-5F));
     assert(near(report.joint_target_rad[FoldPosture::PITCH], -0.1F, 1e-4F));
     // 小 yaw 转 90°：枪管水平方向是大 yaw 系的 y，车头朝下的倾斜不再影响俯仰
-    rig.angle_[FoldPosture::SMALL_YAW] = 0.5F * math::PI;
+    rig.angle[FoldPosture::SMALL_YAW] = 0.5F * math::PI;
     rig.run(1);
     assert(near(report.tilt_rad, 0.0F, 1e-4F));
     return 0;
@@ -317,11 +317,11 @@ int scenario_spin_permitted(Publishers &publishers)
 {
     Rig rig{publishers};
     assert(rig.init());
-    rig.follow_ = true;
+    rig.follow = true;
     topic::Subscriber<topics::gimbal::State> state{topics::gimbal::state};
     rig.run(3);
     rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, true);
-    const FoldGimbal::Report &report = rig.gimbal_.report();
+    const FoldGimbal::Report &report = rig.gimbal.report();
     bool permitted_early = false;
     for (int tick = 0; tick < 3000 && report.fold != FoldPosture::Fold::DEPLOYED; ++tick)
     {
@@ -343,7 +343,7 @@ int scenario_spin_permitted(Publishers &publishers)
     rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, true);
     rig.run(5);
     assert(report.spin_permitted);
-    for (device::Joint &joint : rig.joints_)
+    for (device::Joint &joint : rig.joints)
     {
         joint.set_inhibited(true);
     }
@@ -358,13 +358,13 @@ int scenario_rate_limits(Publishers &publishers)
     Rig rig{publishers};
     assert(rig.init());
     rig.run(3);
-    const FoldGimbal::Report &report = rig.gimbal_.report();
-    // 关节不动（follow_ 关）：一直往左推 2 s，目标停在领先 YAW_LEAD 处
+    const FoldGimbal::Report &report = rig.gimbal.report();
+    // 关节不动（follow 关）：一直往左推 2 s，目标停在领先 YAW_LEAD 处
     rig.aim(GimbalMode::RATE, 0.0F, 0.0F, false, 3.0F, 0.0F);
     rig.run(2000);
     assert(near(math::wrap_pi(report.yaw_target_rad - report.barrel_yaw_rad), YAW_LEAD, 1e-4F));
     // 关节跟着走：一直往下推，收起时 pitch 最多低头 0.45；目标钳在那里，不越积越多
-    rig.follow_ = true;
+    rig.follow = true;
     rig.aim(GimbalMode::RATE, 0.0F, 0.0F, false, 0.0F, 2.0F);
     rig.run(2000);
     assert(near(report.joint_target_rad[FoldPosture::PITCH], 0.45F, 1e-4F));
@@ -384,14 +384,14 @@ int scenario_tuning(Publishers &publishers)
     rig.run(2);
     FoldGimbal::Tunable tunable = parameters().tunable;
     tunable.pitch.rate.kp = -1.0F;
-    rig.gimbal_.parameters().request(tunable);
+    rig.gimbal.parameters().request(tunable);
     rig.run(1);
-    const param::GroupView view = rig.gimbal_.parameters().view();
+    const param::GroupView view = rig.gimbal.parameters().view();
     FoldGimbal::Tunable pending{};
     std::memcpy(&pending, view.pending, sizeof(pending));
     assert(pending.pitch.rate.kp == parameters().tunable.pitch.rate.kp);
     tunable.pitch.rate.kp = 2.5F;
-    rig.gimbal_.parameters().request(tunable);
+    rig.gimbal.parameters().request(tunable);
     rig.run(1);
     std::memcpy(&pending, view.pending, sizeof(pending));
     assert(pending.pitch.rate.kp == 2.5F);
@@ -408,7 +408,7 @@ int scenario_lqr(Publishers &publishers)
     Rig rig{publishers};
     assert(rig.init(p));
     rig.run(5);
-    const FoldGimbal::Report &report = rig.gimbal_.report();
+    const FoldGimbal::Report &report = rig.gimbal.report();
     assert(report.mode == FoldGimbal::Mode::RUNNING);
     for (std::size_t joint = 0U; joint < JOINTS; ++joint)
     {
@@ -419,23 +419,23 @@ int scenario_lqr(Publishers &publishers)
 
     // 插值：两个表点正中间取平均；表外钳到端点
     const auto &motor = infantry_gimbal::INERTIA_MOTOR_RAD;
-    rig.angle_[FoldPosture::FOLD_MOTOR] = 0.5F * (motor[1] + motor[2]);
+    rig.angle[FoldPosture::FOLD_MOTOR] = 0.5F * (motor[1] + motor[2]);
     rig.run(1);
     for (std::size_t joint = 0U; joint < JOINTS; ++joint)
     {
         const float expected = 0.5F * (infantry_gimbal::INERTIA[1][joint] + infantry_gimbal::INERTIA[2][joint]);
         assert(near(report.inertia[joint], expected, 1.0e-6F * expected));
     }
-    rig.angle_[FoldPosture::FOLD_MOTOR] = motor.back() + 0.1F;
+    rig.angle[FoldPosture::FOLD_MOTOR] = motor.back() + 0.1F;
     rig.run(1);
     for (std::size_t joint = 0U; joint < JOINTS; ++joint)
     {
         assert(near(report.inertia[joint], infantry_gimbal::INERTIA.back()[joint], 1.0e-7F));
     }
-    rig.angle_[FoldPosture::FOLD_MOTOR] = -0.1F;
+    rig.angle[FoldPosture::FOLD_MOTOR] = -0.1F;
     rig.run(1);
     assert(near(report.inertia[0], infantry_gimbal::INERTIA[0][0], 1.0e-7F));
-    rig.angle_[FoldPosture::FOLD_MOTOR] = 0.0F;
+    rig.angle[FoldPosture::FOLD_MOTOR] = 0.0F;
 
     // 关节被卡住（假电机不动）而 pitch 目标变了：ESO 把出不去的那部分估成扰动
     rig.aim(GimbalMode::ABSOLUTE, report.yaw_target_rad, report.pitch_target_rad + 0.1F, false);
@@ -446,13 +446,13 @@ int scenario_lqr(Publishers &publishers)
     // 切到 PID：报告的扰动为 0；切回 LQR + ESO：那一拍 ESO 用测量重新初始化，扰动从 0 开始
     FoldGimbal::Tunable tunable = p.tunable;
     tunable.law[FoldPosture::PITCH] = static_cast<std::uint32_t>(FoldGimbal::Law::PID);
-    rig.gimbal_.parameters().request(tunable);
+    rig.gimbal.parameters().request(tunable);
     rig.run(1);
     assert(report.law[FoldPosture::PITCH] == static_cast<std::uint32_t>(FoldGimbal::Law::PID));
     assert(report.disturbance[FoldPosture::PITCH] == 0.0F);
     rig.run(50);
     tunable.law[FoldPosture::PITCH] = static_cast<std::uint32_t>(FoldGimbal::Law::LQR_ESO);
-    rig.gimbal_.parameters().request(tunable);
+    rig.gimbal.parameters().request(tunable);
     rig.run(1);
     assert(report.law[FoldPosture::PITCH] == static_cast<std::uint32_t>(FoldGimbal::Law::LQR_ESO));
     assert(report.disturbance[FoldPosture::PITCH] == 0.0F);
@@ -460,22 +460,22 @@ int scenario_lqr(Publishers &publishers)
     assert(std::fabs(report.disturbance[FoldPosture::PITCH]) > 1.0F);
 
     // 在线参数检查：law 超范围、用 LQR 的关节参数无效时整块拒绝；用 PID 的关节不看 LQR 参数
-    const std::uint32_t rejected = rig.gimbal_.parameters().rejected_count();
+    const std::uint32_t rejected = rig.gimbal.parameters().rejected_count();
     FoldGimbal::Tunable bad = tunable;
     bad.law[0] = 2U;
-    rig.gimbal_.parameters().request(bad);
+    rig.gimbal.parameters().request(bad);
     rig.run(1);
     bad = tunable;
     bad.lqr[1].observer_bandwidth = 2000.0F;
-    rig.gimbal_.parameters().request(bad);
+    rig.gimbal.parameters().request(bad);
     rig.run(1);
-    assert(rig.gimbal_.parameters().rejected_count() == rejected + 2U);
+    assert(rig.gimbal.parameters().rejected_count() == rejected + 2U);
     FoldGimbal::Tunable pid = tunable;
     pid.law[2] = static_cast<std::uint32_t>(FoldGimbal::Law::PID);
     pid.lqr[2].angle_gain = 0.0F;
-    rig.gimbal_.parameters().request(pid);
+    rig.gimbal.parameters().request(pid);
     rig.run(1);
-    assert(rig.gimbal_.parameters().rejected_count() == rejected + 2U);
+    assert(rig.gimbal.parameters().rejected_count() == rejected + 2U);
     assert(report.law[2] == static_cast<std::uint32_t>(FoldGimbal::Law::PID));
 
     // init：惯量表不递增、惯量非正、law 超范围、用 LQR 的关节参数无效都拒绝；全用 PID 时 LQR 参数可以是 0
@@ -483,7 +483,7 @@ int scenario_lqr(Publishers &publishers)
     std::array<device::Joint *, JOINTS> pointers{};
     for (std::size_t joint = 0U; joint < JOINTS; ++joint)
     {
-        pointers[joint] = &rig.joints_[joint];
+        pointers[joint] = &rig.joints[joint];
     }
     FoldGimbal::Parameters q = p;
     q.inertia.motor_rad[3] = q.inertia.motor_rad[2];

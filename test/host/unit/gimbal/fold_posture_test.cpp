@@ -350,14 +350,14 @@ void window_while_turning(float exit_theta, float lead_rad)
     FoldPosture::Measurement m = at(0, 0, DEPLOYED_MOTOR, -1.0F);
     posture.reset(m);
     FoldPosture::Output out{};
-    const float AIM = 6.0F + exit_theta;
+    const float aim = 6.0F + exit_theta;
     float chassis = 0.0F;
     for (int tick = 0; tick < 3000; ++tick)
     {
         chassis += 2.0F * DT;
         m.chassis_yaw_rad = chassis;
         m.chassis_yaw_rate = 2.0F;
-        assert(posture.step(request(true, ChassisMode::SPIN, AIM), m, DT, out));
+        assert(posture.step(request(true, ChassisMode::SPIN, aim), m, DT, out));
         follow(m, out);
     }
     assert(std::fabs(out.joints[FoldPosture::BIG_YAW].rate + 2.0F) < 0.05F);
@@ -372,7 +372,7 @@ void window_while_turning(float exit_theta, float lead_rad)
         chassis += rate * DT;
         m.chassis_yaw_rad = chassis;
         m.chassis_yaw_rate = rate;
-        assert(posture.step(request(true, ChassisMode::FOLLOW, AIM), m, DT, out));
+        assert(posture.step(request(true, ChassisMode::FOLLOW, aim), m, DT, out));
         assert(std::fabs(math::wrap_pi(out.joints[FoldPosture::BIG_YAW].angle_rad)) <= out.follow_bound_rad + 1e-4F);
         const float big_rate = out.joints[FoldPosture::BIG_YAW].rate;
         assert(std::fabs(big_rate - previous_rate) <= 2.0F * p.big_yaw_acceleration_rad_per_second2 * DT * 1.001F);

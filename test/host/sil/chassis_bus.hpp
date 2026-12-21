@@ -52,8 +52,8 @@ class ChassisBus
             const float turns = motor.model.gear_ratio / (2.0F * math::PI);
             const float position = (m.zero_offset_rad + ratio * angle[i]) * turns;
             const float rpm = rate[i] * ratio * turns * 60.0F;
-            constexpr auto counts = protocol::DjiEsc::ANGLE_COUNTS_PER_REVOLUTION;
-            const auto raw = (std::lround(std::remainder(position, 1.0F) * counts) + counts) % counts;
+            constexpr auto COUNTS = protocol::DjiEsc::ANGLE_COUNTS_PER_REVOLUTION;
+            const auto raw = (std::lround(std::remainder(position, 1.0F) * COUNTS) + COUNTS) % COUNTS;
             const auto speed = static_cast<std::uint16_t>(std::lround(std::clamp(rpm, -32768.0F, 32767.0F)));
             // 理想电流环：反馈上一拍发出的电流，复位清零。温度固定为 30 ℃。
             const std::uint16_t current = reset ? 0U : current_[i];
