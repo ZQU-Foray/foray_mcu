@@ -338,6 +338,16 @@ host_test(imu_link_messages
 target_compile_definitions(test_imu_link_messages PRIVATE
     IMU_LINK_GOLDEN_PATH="${PROJECT_SOURCE_DIR}/test/data/imu_link/golden_v1.txt")
 
+host_test(imu_link_capability NO_TEST
+    SOURCES unit/imu_link/imu_link_test.cpp
+    LINK app_imu_link platform_mock)
+target_compile_definitions(test_imu_link_capability PRIVATE
+    IMU_LINK_GOLDEN_PATH="${PROJECT_SOURCE_DIR}/test/data/imu_link/golden_v1.txt")
+foreach(scenario IN ITEMS stream split batch noise checks lost duplicate wrap timeout state
+                          mounting half_turn timestamp status wrong_type silent init)
+    add_test(NAME imu_link_capability_${scenario} COMMAND test_imu_link_capability ${scenario})
+endforeach()
+
 # 板间链路 L2：帧层对照 tool/board_link/make_golden.py 独立生成的标准帧。
 host_test(board_link_frame
     SOURCES unit/board_link/frame_test.cpp

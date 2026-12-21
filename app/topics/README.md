@@ -8,6 +8,7 @@
 |---|---|---|
 | `bringup.heartbeat`、`bringup.imu_event`、`bringup.imu`、`bringup.sbus` | `bringup.hpp` | bringup 的各外设检查（框架验证用，Decision-20261031-12、Decision-20261101-03） |
 | `imu.event`（中断里发布）、`imu.attitude` | `imu.hpp` | `imu::Imu` → 云台、链路、任务运行器 |
+| `imu.head_attitude` | `imu.hpp` | `imu_link::ImuLink` 发布外挂陀螺仪的云台头系姿态，尚无订阅者 |
 | `safety.stop` | `safety.hpp` | 云台节点：仲裁 `command::Arbiter` → `actuator::SafetyGate`、板间链路（Decision-20261105-03）；底盘节点：板间链路 `board_link::ChassisNode` → `actuator::SafetyGate`（每帧有效指令一次，Decision-20261203-04） |
 | `pc_link.control` | `pc_link.hpp` | `pc_link::PcLink` → 仲裁（自瞄目标） |
 | `remote.input` | `remote.hpp` | `remote::Remote` → 仲裁（Decision-20261105-03）；消息类型在 `operator_input.hpp` |

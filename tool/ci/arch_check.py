@@ -359,6 +359,7 @@ WHITELIST = {
         "pc_link",  # 上位机链路；不叫 link：与 POSIX 的 link() 重名
         "referee",  # 裁判系统常规链路
         "power_meter",  # 电流计分电板（USART1，功率/电压/电流）
+        "imu_link",  # 外挂陀螺仪链路
         "board_link",  # 板间链路（RS485）：消息、附加组与两端的收发
         "command",  # 仲裁：功能映射与安全
         "launch",
@@ -421,6 +422,7 @@ CLAIM_PUBLISHER = re.compile(r"([A-Za-z_][\w:]*)\s*(?:\.|->)\s*claim_publisher\s
 # （两轴云台与折叠云台）由组合根选一个，这里列出允许的位置。同一个固件里只会装其中一个；
 # 装了两个时第二个 claim_publisher() 失败，boot_init() 随之失败。
 NODE_PUBLISHERS: dict[str, tuple[str, ...]] = {
+    "topics::imu::head_attitude": ("app/imu_link/imu_link.cpp",),
     "topics::safety::stop": (
         "app/command/arbiter.cpp",
         "app/board_link/chassis_node.cpp",

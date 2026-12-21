@@ -117,6 +117,12 @@ target_link_libraries(app_power_meter PUBLIC
     hal_os
     driver_protocol_power_meter)
 
+# 外挂陀螺仪经 RS485 单向推流，主控换算安装方向后发布姿态。
+app_library(app_imu_link
+    imu_link/imu_link.cpp
+    imu_link/imu_link.hpp)
+target_link_libraries(app_imu_link PUBLIC app_topics hal hal_os driver_protocol_imu_link lib_estimate utils_math)
+
 # app_board_link：板间链路（RS485）：消息编解码、附加组与两端的收发（*_end），两个节点上接 topic 的能力（*_node）。
 app_library(app_board_link
     board_link/chassis_end.cpp

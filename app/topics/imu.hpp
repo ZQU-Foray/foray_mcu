@@ -7,7 +7,7 @@
 #include <array>
 #include <cstdint>
 
-// IMU 能力 imu::Imu 发布的 topic。
+// 板载 IMU 与外挂陀螺仪的 topic。
 
 namespace topics::imu
 {
@@ -54,6 +54,11 @@ struct Attitude
 };
 
 inline topic::Topic<Attitude> attitude{"imu.attitude"};
+
+// imu_link::ImuLink 发布外挂陀螺仪姿态。模块与小 yaw、pitch 固连，已换算到云台头系
+// （x 沿枪管、y 向左、z 向上）→ 世界系。timestamp_us 是推算的采样时刻。
+// State 沿用板载姿态的含义，DEGRADED 表示单 IMU 或恒温未到位。
+inline topic::Topic<Attitude> head_attitude{"imu.head_attitude"};
 
 } // namespace topics::imu
 
