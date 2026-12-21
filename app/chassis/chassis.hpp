@@ -36,12 +36,13 @@ namespace chassis
 namespace detail
 {
 
-/** 可在线调的部分（全部 32 位）：两组增益、每舵一组 LADRC、默认 dt、整车换算参数、整车模式参数。 */
+/** 可在线调的部分（全部 32 位）：两组增益、每轮与每舵一组 LADRC、默认 dt、整车换算参数、整车模式参数。 */
 template <std::size_t JointCount, std::size_t SteerCount, typename DriveParameters, typename VehicleParameters>
 struct Tunable
 {
     std::array<Gains, JointCount> speed;    // rad/s → N·m
     std::array<Gains, JointCount> position; // rad → rad/s
+    std::array<WheelLadrc, JointCount - SteerCount> wheel;
     std::array<SteerLadrc, SteerCount> steer;
     float default_dt_seconds;
     DriveParameters drive;
@@ -54,6 +55,7 @@ struct Tunable<JointCount, 0U, DriveParameters, VehicleParameters>
 {
     std::array<Gains, JointCount> speed;
     std::array<Gains, JointCount> position;
+    std::array<WheelLadrc, JointCount> wheel;
     float default_dt_seconds;
     DriveParameters drive;
     VehicleParameters vehicle;
@@ -71,7 +73,8 @@ struct CaptureSample
     std::array<float, JointCount> target;   // 同 report_.axes[i].target
     std::array<float, JointCount> position; // 关节位置原值（舵是连续角，工具自己回绕）
     std::array<float, JointCount> velocity;
-    std::array<float, JointCount> output;            // 这一拍下发的力矩
+    std::array<float, JointCount> output;                         // 这一拍下发的力矩
+    std::array<float, JointCount - SteerCount> wheel_disturbance; // 轮 ESO 的总扰动估计 f̂（rad/s²），PID 时为 0
     std::array<float, SteerCount> steer_disturbance; // 舵 ESO 的总扰动估计 f̂（rad/s²），PID 时为 0
 };
 
@@ -88,6 +91,7 @@ struct CaptureSample<JointCount, 0U>
     std::array<float, JointCount> position;
     std::array<float, JointCount> velocity;
     std::array<float, JointCount> output;
+    std::array<float, JointCount> wheel_disturbance;
 };
 
 } // namespace detail
@@ -131,11 +135,12 @@ class BasicChassis final
     using VehicleParameters = typename Drive::VehicleParameters;
 
     using CaptureSample = detail::CaptureSample<JOINT_COUNT, STEER_COUNT>;
-    static_assert(sizeof(CaptureSample) == 4U * (5U + 4U * JOINT_COUNT + STEER_COUNT), "录制的一条只能是 32 位量");
+    static_assert(sizeof(CaptureSample) == 4U * (5U + 4U * JOINT_COUNT + WHEEL_COUNT + STEER_COUNT),
+                  "录制的一条只能是 32 位量");
 
     using Tunable = detail::Tunable<JOINT_COUNT, STEER_COUNT, typename Drive::Parameters, VehicleParameters>;
 
-    /** 可调字段表：每关节两组共 10 个增益、每舵 8 项 LADRC、默认 dt、策略的整车换算与整车模式参数。 */
+    /** 可调字段表：每关节两组共 10 个增益、每轮 10 项与每舵 8 项 LADRC、默认 dt、策略的整车换算与整车模式参数。 */
     static constexpr auto TUNABLE_FIELDS =
         fields::compose<Tunable, JOINT_COUNT, STEER_COUNT>(Drive::PARAMETER_FIELDS, Drive::VEHICLE_FIELDS);
 
@@ -273,9 +278,11 @@ class BasicChassis final
     [[nodiscard]] bool init_pids(const Parameters &parameters) noexcept;
     [[nodiscard]] bool retune_pids(const Parameters &parameters) noexcept;
     [[nodiscard]] bool steer_parameters_valid(const Parameters &parameters) const noexcept;
+    [[nodiscard]] bool wheel_parameters_valid(const Parameters &parameters) const noexcept;
     [[nodiscard]] bool tune_observers(const Parameters &parameters) noexcept;
     void reset_loops(std::size_t index) noexcept;
     [[nodiscard]] bool uses_ladrc(std::size_t index) const noexcept;
+    [[nodiscard]] bool uses_wheel_ladrc(std::size_t index) const noexcept;
     [[nodiscard]] bool apply_parameters() noexcept;
     [[nodiscard]] bool apply_limit() noexcept;
     void disable_joints() noexcept;
@@ -290,6 +297,8 @@ class BasicChassis final
     steer_output(std::size_t index, float target_rad, float error_rad, float feedforward, float dt) noexcept;
     [[nodiscard]] float
     ladrc_output(std::size_t index, float target_rad, float rate_reference, float maximum_torque, float dt) noexcept;
+    [[nodiscard]] float
+    wheel_ladrc_output(std::size_t index, float rate_reference, float maximum_torque, float dt) noexcept;
 
     std::array<device::Joint *, WHEEL_COUNT> wheels_{};
     std::array<device::Joint *, STEER_COUNT> steers_{};
@@ -307,6 +316,8 @@ class BasicChassis final
     std::array<estimate::Eso<2>, STEER_COUNT> steer_eso_{};
     std::array<float, STEER_COUNT> steer_input_{}; // 上一拍送进 ESO 的力矩（钳位后，去掉摩擦前馈）
     std::array<float, STEER_COUNT> steer_disturbance_{};
+    std::array<estimate::Eso<1>, WHEEL_COUNT> wheel_eso_{};
+    std::array<float, WHEEL_COUNT> wheel_input_{}; // 上一拍送进 ESO 的力矩（钳位后，去掉摩擦前馈）
     std::array<AxisState, JOINT_COUNT> axes_{};
     std::array<std::uint32_t, JOINT_COUNT> applied_mode_{};
     std::uint32_t applied_sequence_{0U};

@@ -514,8 +514,9 @@ void reject()
         }
     }
     assert(ladrc == 32U);
-    static_assert(sizeof(Chassis::CaptureSample) == 4U * (5U + 4U * 8U + 4U), "录制里每舵一个扰动估计");
-    static_assert(sizeof(chassis::OmniChassis::CaptureSample) == 4U * (5U + 4U * 4U), "全向轮底盘的录制不变");
+    static_assert(sizeof(Chassis::CaptureSample) == 4U * (5U + 4U * 8U + 4U + 4U), "录制里每轮、每舵一个扰动估计");
+    static_assert(sizeof(chassis::OmniChassis::CaptureSample) == 4U * (5U + 4U * 4U + 4U),
+                  "全向轮底盘每轮一个扰动估计");
 }
 
 /**

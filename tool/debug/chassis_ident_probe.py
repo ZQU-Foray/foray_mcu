@@ -38,7 +38,7 @@ CAPTURE = "'(anonymous namespace)::g_chassis_capture'"
 SAFETY = "'(anonymous namespace)::g_safety_gate'"
 WHEEL_COUNT = 4
 JOINT_COUNT = 8
-CHUNK = 24  # 每次读多少条录制（舵向底盘一条 164 B，24 条 3936 B，在一次读不超过 4096 B 的习惯上限之内）
+CHUNK = 22  # 每次读多少条录制（舵向底盘一条 180 B，22 条 3960 B，在一次读不超过 4096 B 的习惯上限之内）
 # Tcl 里只用 ASCII（Windows 上 OpenOCD 的输出编码不定），这里翻译
 MESSAGES = {
     "OVERSPEED": "转速超过 --abort，力矩已清零",

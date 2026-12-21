@@ -96,6 +96,13 @@ host_test(chassis_steer_ladrc NO_TEST
 foreach(scenario step wrap saturation disturbance retune switch reenable reject track)
     add_test(NAME chassis_steer_ladrc_${scenario} COMMAND test_chassis_steer_ladrc ${scenario})
 endforeach()
+# 轮的"力矩前馈 + 一阶 LADRC"：轮接按架空辨识搭的被控对象（黏性、库仑、两拍延迟、转速量化），手动与整车模式。
+host_test(chassis_wheel_ladrc NO_TEST
+    SOURCES unit/chassis/wheel_ladrc_test.cpp
+    LINK app_chassis platform_mock)
+foreach(scenario step landed load feedforward correction saturation switch position reject vehicle)
+    add_test(NAME chassis_wheel_ladrc_${scenario} COMMAND test_chassis_wheel_ladrc ${scenario})
+endforeach()
 # 全向轮底盘：换算（纯计算）与整车模式的闭环仿真（含没有舵时的 chassis.state）。
 host_test(chassis_omni_drive
     SOURCES unit/chassis/omni_drive_test.cpp

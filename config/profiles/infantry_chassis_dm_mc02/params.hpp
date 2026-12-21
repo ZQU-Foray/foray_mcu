@@ -123,6 +123,26 @@ inline constexpr chassis::SwerveChassis::Parameters CHASSIS = []
     }
     p.tunable.default_dt_seconds = 0.001F;
 
+    // 轮"力矩前馈 + 一阶 LADRC"：b₀ 先取架空辨识的 310（J 0.0031–0.0033 kg·m²），落地后偏软、不失稳；
+    // 整车模型估的落地等效惯量约 0.0197 kg·m²（b₀ ≈ 51，m 21.76 kg、r 0.055 m），落地实测 m 后改，
+    // 架空台架上不要用落地值（增益大几倍会振荡）。架空辨识里 Fc 与 B 分不开，前馈先取 0、交给 ESO。
+    // S2 时修正量的下限 c₀ 取速度环输出上限，LADRC 就是主控制器。默认仍用 PID，调试器把 wheel[i].law 写 1 即切过去。
+    chassis::WheelLadrc wheel_ladrc{};
+    wheel_ladrc.law = static_cast<std::uint32_t>(chassis::WheelLaw::PID);
+    wheel_ladrc.input_gain = 310.0F;
+    wheel_ladrc.observer_bandwidth = 200.0F; // 100 时架空的黏性（B·b₀ ≈ 62 rad/s）收敛慢
+    wheel_ladrc.control_bandwidth = 20.0F;
+    wheel_ladrc.compensation_gain = 1.0F;
+    wheel_ladrc.correction_floor = 2.46F;
+    wheel_ladrc.correction_ratio = 0.3F;
+    wheel_ladrc.viscous_newton_meter_second = 0.0F;
+    wheel_ladrc.friction_newton_meter = 0.0F;
+    wheel_ladrc.friction_speed = 0.5F;
+    for (chassis::WheelLadrc &wheel : p.tunable.wheel)
+    {
+        wheel = wheel_ladrc;
+    }
+
     // 舵向二阶 LADRC：b₀ = 1/J 取 2026-12-18 架空辨识（J 0.00092–0.00101 kg·m²），ω₀、ω_c 是初值；
     // F̂c 取架空辨识库仑摩擦的下限，落地要重测。架空阶跃与 PID 对照通过之前默认仍用 PID，
     // 调试器把 steer[i].law 写 1 即切过去。

@@ -92,6 +92,35 @@ struct SteerLadrc
     float friction_speed;        // ω_s，rad/s：摩擦前馈从 0 过渡到 F̂c 的宽度
 };
 
+/** 轮速环的控制律（每个轮一个字段，在线可切；切换那一拍清两边的状态）。 */
+enum class WheelLaw : std::uint32_t
+{
+    PID = 0U,  // 速度 PI（冻结：不再加功能，S4 验收后删）
+    LADRC = 1U // 力矩前馈 + 一阶 LADRC：轮速当测量，ESO 估轮速与总扰动
+};
+
+/**
+ * @brief 一个轮的"力矩前馈 + 一阶 LADRC"参数，全是 32 位（在线可调）。
+ *
+ * 被控对象看成 ω̇ = b₀·τ + f。前馈 τ_ff = B̂·ω_r + F̂c·tanh(ω_r/ω_s)；修正量
+ * (ω_c·(ω_r − ẑ₁) − k_c·f̂)/b₀ 钳在 ±max(c₀, k·|τ_ff|) 以内；τ = τ_ff + 修正量。
+ * 前馈抵消的是摩擦，不送进 ESO（送进去时 f̂ 已含全部摩擦，补偿会补两遍、留下稳态转速误差）。
+ * 总输出钳在关节上限与速度环输出上限（`speed[i].output_limit`）的较小者，与 PID 相同，再受功率钳位。
+ */
+struct WheelLadrc
+{
+    std::uint32_t law;                 // WheelLaw 的数值
+    float input_gain;                  // b₀ = 1/J（轮侧；按落地的等效惯量取），(rad/s²)/(N·m)
+    float observer_bandwidth;          // ω₀，rad/s；ω₀ × 默认 dt 不超过 1
+    float control_bandwidth;           // ω_c，rad/s
+    float compensation_gain;           // k_c，0–1
+    float correction_floor;            // c₀，修正量上限的下限，N·m
+    float correction_ratio;            // k，修正量上限随 |τ_ff| 的比例
+    float viscous_newton_meter_second; // B̂，黏性摩擦前馈，N·m·s/rad
+    float friction_newton_meter;       // F̂c，库仑摩擦前馈，N·m
+    float friction_speed;              // ω_s，rad/s：库仑前馈从 0 过渡到 F̂c 的宽度
+};
+
 /** 报告里与构型无关的部分：发布 chassis.state 只要这些。 */
 struct Summary
 {

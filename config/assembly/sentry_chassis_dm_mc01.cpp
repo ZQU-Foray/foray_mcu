@@ -73,7 +73,7 @@ device::Bmi088 g_bmi088{board::SPI_IMU_ACCEL, board::SPI_IMU_GYRO};
 imu::Imu g_imu;
 
 Chassis g_chassis;
-constexpr std::size_t CHASSIS_CAPTURE_CAPACITY{1024U}; // 84 B 一条，共 84 KB
+constexpr std::size_t CHASSIS_CAPTURE_CAPACITY{1024U}; // 100 B 一条（含四个轮的 f̂），共 100 KB
 std::array<Chassis::CaptureSample, CHASSIS_CAPTURE_CAPACITY> g_chassis_capture;
 chassis::Status g_chassis_status;
 

@@ -28,8 +28,8 @@ constexpr hal::os::Microseconds STEP_US{1000U};
 constexpr double PI{3.14159265358979323846};
 
 static_assert(Chassis::JOINT_COUNT == 4U && !Chassis::HAS_STEER);
-static_assert(Chassis::TUNABLE_FIELDS.size() == 64U); // 4 轮 × 10 个增益 + dt + 21 + 2
-static_assert(sizeof(Chassis::CaptureSample) == 84U);
+static_assert(Chassis::TUNABLE_FIELDS.size() == 104U); // 4 轮 × (10 个增益 + 10 项 LADRC) + dt + 21 + 2
+static_assert(sizeof(Chassis::CaptureSample) == 100U);
 
 void require(bool condition, const char *message)
 {

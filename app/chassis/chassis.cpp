@@ -67,6 +67,11 @@ bool BasicChassis<DriveType>::init(const Config &config) noexcept
     }
     steer_input_ = {};
     steer_disturbance_ = {};
+    for (estimate::Eso<1> &observer : wheel_eso_)
+    {
+        observer.reset();
+    }
+    wheel_input_ = {};
     capture_vx_ = 0.0F;
     capture_vy_ = 0.0F;
     capture_wz_ = 0.0F;
@@ -376,8 +381,8 @@ void BasicChassis<DriveType>::vehicle_step(const hal::os::Microseconds now, cons
         float target = 0.0F;
         if (phase_ == Phase::ALIGN)
         {
-            // 对位时轮不出力
-            speed_pid_[index].reset();
+            // 对位时轮不出力；进 RUN 那一拍轮速环从测量开始
+            reset_loops(index);
         }
         else
         {
@@ -551,7 +556,8 @@ bool BasicChassis<DriveType>::parameters_valid(const Parameters &parameters) con
             return false;
         }
     }
-    if (!steer_parameters_valid(parameters) || !Drive::parameters_valid(parameters.tunable.drive))
+    if (!wheel_parameters_valid(parameters) || !steer_parameters_valid(parameters) ||
+        !Drive::parameters_valid(parameters.tunable.drive))
     {
         return false;
     }
@@ -680,9 +686,16 @@ bool BasicChassis<DriveType>::apply_parameters() noexcept
         parameters_.reject(active_.tunable);
         return false;
     }
+    // 换控制律的那个关节：两种控制律的状态都清掉，新的那个从测量开始
+    for (std::size_t wheel = 0U; wheel < WHEEL_COUNT; ++wheel)
+    {
+        if (next.tunable.wheel[wheel].law != active_.tunable.wheel[wheel].law)
+        {
+            reset_loops(wheel);
+        }
+    }
     if constexpr (HAS_STEER)
     {
-        // 换控制律的那个舵：两种控制律的状态都清掉，新的那个从测量开始
         for (std::size_t steer = 0U; steer < STEER_COUNT; ++steer)
         {
             if (next.tunable.steer[steer].law != active_.tunable.steer[steer].law)
@@ -743,6 +756,10 @@ void BasicChassis<DriveType>::record(const hal::os::Microseconds now) noexcept
         sample.velocity[index] = report_.axes[index].velocity_rad_per_second;
         sample.output[index] = report_.axes[index].output_newton_meter;
     }
+    for (std::size_t wheel = 0U; wheel < WHEEL_COUNT; ++wheel)
+    {
+        sample.wheel_disturbance[wheel] = report_.axes[wheel].disturbance;
+    }
     if constexpr (HAS_STEER)
     {
         for (std::size_t steer = 0U; steer < STEER_COUNT; ++steer)
@@ -771,6 +788,10 @@ float BasicChassis<DriveType>::axis_output(const std::size_t index,
         break;
     case Mode::SPEED:
     {
+        if (uses_wheel_ladrc(index))
+        {
+            return wheel_ladrc_output(index, math::limit(target, -maximum_speed, maximum_speed), maximum_torque, dt);
+        }
         const float integral_before = speed_pid_[index].get_integral_error();
         if (!speed_pid_[index].calculate_loop(
                 state.velocity_rad_per_second, math::limit(target, -maximum_speed, maximum_speed), dt))
@@ -799,6 +820,11 @@ float BasicChassis<DriveType>::axis_output(const std::size_t index,
             return 0.0F;
         }
         const float speed_target = math::limit(position_pid_[index].get_out(), -maximum_speed, maximum_speed);
+        if (uses_wheel_ladrc(index))
+        {
+            // 轮的位置模式（调试用）：外环仍是位置 PID，内环换成 LADRC
+            return wheel_ladrc_output(index, speed_target, maximum_torque, dt);
+        }
         const float integral_before = speed_pid_[index].get_integral_error();
         if (!speed_pid_[index].calculate_loop(state.velocity_rad_per_second, speed_target, dt))
         {
@@ -907,6 +933,67 @@ float BasicChassis<DriveType>::ladrc_output(const std::size_t index,
 }
 
 template <typename DriveType>
+float BasicChassis<DriveType>::wheel_ladrc_output(const std::size_t index,
+                                                  const float rate_reference,
+                                                  const float maximum_torque,
+                                                  const float dt) noexcept
+{
+    const WheelLadrc &p = active_.tunable.wheel[index];
+    estimate::Eso<1> &observer = wheel_eso_[index];
+    if (!std::isfinite(rate_reference) ||
+        !observer.update(joints_[index]->state().velocity_rad_per_second, wheel_input_[index], dt))
+    {
+        report_.axes[index].status = AxisStatus::LOOP_FAILED;
+        reset_loops(index);
+        return 0.0F;
+    }
+    const float feedforward = p.viscous_newton_meter_second * rate_reference +
+                              p.friction_newton_meter * std::tanh(rate_reference / p.friction_speed);
+    const float correction_limit = std::fmax(p.correction_floor, p.correction_ratio * std::fabs(feedforward));
+    const float correction = math::limit(
+        (p.control_bandwidth * (rate_reference - observer.state(0U)) - p.compensation_gain * observer.disturbance()) /
+            p.input_gain,
+        -correction_limit,
+        correction_limit);
+    // 输出上限与 PID 相同（速度环的输出上限）：切换控制律不改轮能出的力矩
+    const float limit = std::fmin(maximum_torque, active_.tunable.speed[index].output_limit);
+    const float output = math::limit(feedforward + correction, -limit, limit);
+    // 前馈抵消的是摩擦，不送进 ESO：ESO 只看前馈以外的部分，f̂ 是前馈没抵消掉的残余
+    wheel_input_[index] = output - feedforward;
+    report_.axes[index].disturbance = observer.disturbance();
+    return output;
+}
+
+template <typename DriveType>
+bool BasicChassis<DriveType>::wheel_parameters_valid(const Parameters &parameters) const noexcept
+{
+    for (std::size_t wheel = 0U; wheel < WHEEL_COUNT; ++wheel)
+    {
+        const WheelLadrc &p = parameters.tunable.wheel[wheel];
+        const float maximum = parameters.maximum_torque_newton_meter[wheel];
+        if (p.law > static_cast<std::uint32_t>(WheelLaw::LADRC))
+        {
+            return false;
+        }
+        // 用 PID 的轮不看 LADRC 参数（可以全是 0）；切到 LADRC 时整块重新检查
+        estimate::Eso<1> trial{};
+        if (p.law == static_cast<std::uint32_t>(WheelLaw::LADRC) &&
+            (!trial.init({p.observer_bandwidth, p.input_gain, parameters.tunable.default_dt_seconds}) ||
+             !std::isfinite(p.control_bandwidth) || p.control_bandwidth <= 0.0F ||
+             !std::isfinite(p.compensation_gain) || p.compensation_gain < 0.0F || p.compensation_gain > 1.0F ||
+             !std::isfinite(p.correction_floor) || p.correction_floor < 0.0F || p.correction_floor > maximum ||
+             !std::isfinite(p.correction_ratio) || p.correction_ratio < 0.0F || p.correction_ratio > 1.0F ||
+             !std::isfinite(p.viscous_newton_meter_second) || p.viscous_newton_meter_second < 0.0F ||
+             !std::isfinite(p.friction_newton_meter) || p.friction_newton_meter < 0.0F ||
+             p.friction_newton_meter > maximum || !std::isfinite(p.friction_speed) || p.friction_speed <= 0.0F))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+template <typename DriveType>
 bool BasicChassis<DriveType>::steer_parameters_valid(const Parameters &parameters) const noexcept
 {
     if constexpr (HAS_STEER)
@@ -945,6 +1032,15 @@ bool BasicChassis<DriveType>::steer_parameters_valid(const Parameters &parameter
 template <typename DriveType>
 bool BasicChassis<DriveType>::tune_observers(const Parameters &parameters) noexcept
 {
+    for (std::size_t wheel = 0U; wheel < WHEEL_COUNT; ++wheel)
+    {
+        const WheelLadrc &p = parameters.tunable.wheel[wheel];
+        if (p.law == static_cast<std::uint32_t>(WheelLaw::LADRC) &&
+            !wheel_eso_[wheel].init({p.observer_bandwidth, p.input_gain, parameters.tunable.default_dt_seconds}))
+        {
+            return false;
+        }
+    }
     if constexpr (HAS_STEER)
     {
         // 只换增益、不动状态（Eso::init 的约定）：在线调参时舵不会一抖。用 PID 的舵不配置 ESO
@@ -970,6 +1066,11 @@ void BasicChassis<DriveType>::reset_loops(const std::size_t index) noexcept
 {
     speed_pid_[index].reset();
     position_pid_[index].reset();
+    if (index < WHEEL_COUNT)
+    {
+        wheel_eso_[index].reset();
+        wheel_input_[index] = 0.0F;
+    }
     if constexpr (HAS_STEER)
     {
         if (index >= WHEEL_COUNT)
@@ -995,6 +1096,12 @@ bool BasicChassis<DriveType>::uses_ladrc(const std::size_t index) const noexcept
         static_cast<void>(index);
         return false;
     }
+}
+
+template <typename DriveType>
+bool BasicChassis<DriveType>::uses_wheel_ladrc(const std::size_t index) const noexcept
+{
+    return index < WHEEL_COUNT && active_.tunable.wheel[index].law == static_cast<std::uint32_t>(WheelLaw::LADRC);
 }
 
 template class BasicChassis<SwerveDrive>;
