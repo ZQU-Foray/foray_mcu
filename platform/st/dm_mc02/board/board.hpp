@@ -66,7 +66,10 @@ inline port::uart::Port UART_METER{2U};
 // USART2（PD5 TX、PD6 RX、PD4 DE）：板上的 RS485，1 Mbps 8N1，收发器的方向由 USART 的 DE 硬件切换
 // （发送时高）。半双工：同一对线上两端不能同时发。板间链路用。
 inline port::uart::Port UART_LINK{3U};
-inline constexpr std::uint8_t UART_COUNT{4U};
+// USART3（PD8 TX、PD9 RX、PB14 DE）：第二路 RS485，1 Mbps 8N1，收发器方向由 USART 的 DE 硬件切换。
+// 外挂陀螺仪链路 v1 只接收。
+inline port::uart::Port UART_IMU_LINK{4U};
+inline constexpr std::uint8_t UART_COUNT{5U};
 
 // ---- 非易失存储（port/external_flash.cpp）：OCTOSPI2 上的 8 MB 芯片，区表在实现文件里 ----
 // 内部 Flash 只放程序，不再存数据。烧录不碰外部 Flash，重刷固件不清记录；整区擦除只在启动期做。
