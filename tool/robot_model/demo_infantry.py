@@ -433,6 +433,7 @@ def check(sil_path: Path, group="P", feedback="truth") -> int:
     peak = np.zeros(8)
     spin_rates = []
     forward_speeds = []
+    spin_aim = []  # 小陀螺稳态时枪管指向误差（yaw、俯仰）
     started = time.perf_counter()
     try:
         while demo.t < 2 * CYCLE_S:
@@ -529,6 +530,11 @@ def check(sil_path: Path, group="P", feedback="truth") -> int:
                 entry = worst_aim[name]
                 entry[0] = max(entry[0], abs(wrap(yaw - demo.request.aim_yaw)))
                 entry[1] = max(entry[1], abs(pitch - demo.request.aim_pitch))
+            if steady and reply.mode == SPIN:
+                yaw, pitch = demo.pointing()
+                spin_aim.append(
+                    (wrap(yaw - demo.request.aim_yaw), pitch - demo.request.aim_pitch)
+                )
             if steady:
                 goal = 0.0 if reply.fold == 0 else 1.0678
                 fold_rest[name] = max(fold_rest[name], abs(demo.q("fold") - goal))
@@ -555,6 +561,14 @@ def check(sil_path: Path, group="P", feedback="truth") -> int:
     for name, (yaw, pitch) in worst_aim.items():
         print(
             f"{name}稳态：枪管 yaw 误差 {math.degrees(yaw):.2f}°，俯仰误差 {math.degrees(pitch):.2f}°"
+        )
+    if spin_aim:
+        errors = np.degrees(np.array(spin_aim))
+        rms = np.sqrt(np.mean(errors**2, axis=0))
+        worst = np.max(np.abs(errors), axis=0)
+        print(
+            f"小陀螺稳态：枪管 yaw 误差 RMS {rms[0]:.2f}°、最大 {worst[0]:.2f}°，"
+            f"俯仰误差 RMS {rms[1]:.2f}°、最大 {worst[1]:.2f}°"
         )
     for name, value in fold_rest.items():
         print(f"{name}稳态：折叠角偏离形态 {math.degrees(value):.2f}°")

@@ -205,6 +205,14 @@ class Sil
         chassis::SwerveChassis::Config config{};
         config.parameters = infantry_chassis::CHASSIS;
         config.parameters.tunable.vehicle.enabled = 1U; // 只在仿真里打开整车模式
+        if (group_ != chassis::ForceGroup::P)
+        {
+            // 除 P 以外的组：舵向用固件的二阶 LADRC（profile 默认还是 PID，参数取 profile 的初值）
+            for (chassis::SteerLadrc &steer : config.parameters.tunable.steer)
+            {
+                steer.law = static_cast<std::uint32_t>(chassis::SteerLaw::LADRC);
+            }
+        }
         if (!wheels_.init(config.wheels) || !steers_.init(config.steers) || !chassis_.init(config) ||
             !force_.init(group_, config.parameters.tunable.drive))
         {
@@ -319,9 +327,9 @@ class Sil
             gyro_yaw_ = math::wrap_pi(gyro_yaw_ + measured.wz * 0.001F);
             yaw = gyro_yaw_;
         }
-        if (group_ != chassis::ForceGroup::P)
+        if (group_ != chassis::ForceGroup::P && group_ != chassis::ForceGroup::PL)
         {
-            // 复用固件的就绪检查、对位、指令整形和目标生成。在总线发送前替换暂存的 PID 命令，
+            // 复用固件的就绪检查、对位、指令整形、目标生成与舵向 LADRC。在总线发送前替换暂存的轮速 PID 命令，
             // 每个关节每拍只有一条命令上总线，PID 的输出不与前馈相加。
             const auto start = std::chrono::steady_clock::now();
             if (!force_.step(report, measured, yaw))
@@ -332,11 +340,9 @@ class Sil
                 std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count();
             if (report.phase == chassis::Phase::RUN || report.phase == chassis::Phase::ALIGN)
             {
-                const bool wheels = group_ != chassis::ForceGroup::PL; // PL 的轮子保留 PID 的输出
                 for (std::size_t i = 0; i < 4; ++i)
                 {
-                    if ((wheels && !axes_[i]->set_torque(force_.output().wheel[i])) ||
-                        !axes_[i + 4]->set_torque(force_.output().steer[i]))
+                    if (!axes_[i]->set_torque(force_.output().wheel[i]))
                     {
                         return false;
                     }
@@ -403,7 +409,10 @@ class Sil
         write_values(f.forward);
         write_values(f.correction);
         write_values(f.wheel_disturbance);
-        write_values(f.steer_disturbance);
+        for (std::size_t i = 0; i < 4; ++i)
+        {
+            std::printf(" %.7g", static_cast<double>(report.axes[i + 4].disturbance)); // 固件舵向 ESO 的 f̂
+        }
         for (std::size_t i = 0; i < 4; ++i)
         {
             std::printf(" %.7g", static_cast<double>(report.axes[i + 4].target));

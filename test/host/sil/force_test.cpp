@@ -84,7 +84,7 @@ int main()
         }
         r.phase = Phase::DISABLED;
         assert(controller.step(r, {}, 0));
-        assert(out.wheel[0] == 0 && out.steer[0] == 0);
+        assert(out.wheel[0] == 0);
         r.phase = Phase::RUN;
         r.vehicle.command = {0, 0.4F, 0};
         assert(controller.step(r, {}, 0));

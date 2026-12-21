@@ -90,7 +90,7 @@ python tool/robot_model/demo_infantry.py            # 默认在 %TEMP%\foray_hos
 
 ### 底盘控制对照（P、PL 与四个力控组）
 
-见[验证方案](../../docs/ai/decisions/2026-12-20-步兵底盘力控MuJoCo验证方案.md)和[五组实测报告](../../docs/ai/decisions/2026-12-20-步兵底盘力控五组对照.md)。默认 `--group P --feedback truth`。PL 只把 P 的舵向换成力控组的二阶 LADRC，轮子仍走固件速度环，用来隔离舵向控制器的影响。A 采用解析投影，B 采用带驱动力矩上下界的最小二乘。两者均用整车动力学前馈、车速外环和舵向二阶 LADRC。后缀 0 关闭轮侧修正，1 开启轮速误差一阶 LADRC。两档反馈均走模拟 CAN。truth 给底盘外环车体真值，sensors 使用轮速里程计与量化的模拟陀螺 z 轴，航向由积分得到。P 不使用新增外环。
+见[验证方案](../../docs/ai/decisions/2026-12-20-步兵底盘力控MuJoCo验证方案.md)和[五组实测报告](../../docs/ai/decisions/2026-12-20-步兵底盘力控五组对照.md)。默认 `--group P --feedback truth`。PL 只把 P 的舵向换成二阶 LADRC，轮子仍走固件速度环，用来隔离舵向控制器的影响。舵向 LADRC 已进固件（`steer[i].law = 1`，Decision-20261219-01），P 以外的组都打开它，力控组只替换轮力矩。A 采用解析投影，B 采用带驱动力矩上下界的最小二乘。两者均用整车动力学前馈、车速外环和舵向二阶 LADRC。后缀 0 关闭轮侧修正，1 开启轮速误差一阶 LADRC。两档反馈均走模拟 CAN。truth 给底盘外环车体真值，sensors 使用轮速里程计与量化的模拟陀螺 z 轴，航向由积分得到。P 不使用新增外环。
 
 在仓库根目录执行，下面的 `SIL` 路径对应 Linux 宿主构建。Windows 本机编译时用自己的 exe 路径替换。结果目录需独立；每条记录约 33 MB，六组完整一轮 156 条约 5 GB（Windows 本机 8 进程约 20 分钟）。
 
@@ -108,7 +108,8 @@ python tool/robot_model/plot_chassis.py build/force-run/sensors-A1-G0.npz --star
 
 改了 C++ 只需重编 `test_infantry_sil`。云台仿真参数（机构范围、过渡俯仰、增益）在 `infantry_sil.cpp` 开头，
 与固件的 `config/profiles/infantry_gimbal_dm_mc02/params.hpp` 手工保持一致（测试不能依赖 config；力矩上限仿真用 7 N·m、
-台架先用 3 N·m）。机构范围是占位值，待设计者核对。
+台架先用 3 N·m）。机构范围是占位值，待设计者核对。云台四个关节在仿真里默认用 LQR + ESO（Decision-20261220-05），
+设环境变量 `FORAY_SIL_GIMBAL_LAW=pid` 换回 PID 对照；`demo_infantry.py --check` 另打印小陀螺稳态下的枪管指向误差。
 
 改了质量：在 `mass_table.csv` 的"给定质量_g"一列填单件质量（同名零件共用一行），再跑 2–4。
 重新导出 CAD 后，零件归属规则按零件名匹配，一般不用改；`build_infantry.py` 遇到没有规则命中的零件会报错。

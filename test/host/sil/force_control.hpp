@@ -18,18 +18,18 @@ enum class ForceGroup
     A1,
     B0,
     B1,
-    PL // 轮速用固件 PID，舵向用与力控组相同的二阶 LADRC：隔离舵向控制器的影响
+    PL // 轮速用固件 PID，舵向用固件的二阶 LADRC（与力控组相同）：隔离舵向控制器的影响
 };
 
-// 每 1 ms 调用。只接受底盘关节报告与车体运动估计，不依赖 MuJoCo 或平台。
+// 每 1 ms 调用。只接受底盘关节报告与车体运动估计，不依赖 MuJoCo 或平台。只算轮力矩：
+// 除 P 以外各组的舵向都走固件 SwerveChassis 里的二阶 LADRC（steer[i].law = 1），这里不再另算。
 class ForceControl
 {
   public:
     struct Output
     {
         Wrench request{}, allocated{};
-        WheelValues force{}, reference{}, inertia{}, forward{}, correction{}, wheel{}, steer{}, wheel_disturbance{},
-            steer_disturbance{};
+        WheelValues force{}, reference{}, inertia{}, forward{}, correction{}, wheel{}, wheel_disturbance{};
         bool fallback{};
     };
 
@@ -45,13 +45,6 @@ class ForceControl
         for (auto &o : wheel_eso_)
         {
             if (!o.init({100.0F, WHEEL_GAIN, DT}))
-            {
-                return false;
-            }
-        }
-        for (auto &o : steer_eso_)
-        {
-            if (!o.init({200.0F, STEER_GAIN, DT}))
             {
                 return false;
             }
@@ -81,15 +74,6 @@ class ForceControl
             const auto &p = drive_.modules[i];
             const float c = std::cos(axis.position_rad), s = std::sin(axis.position_rad);
             columns[i] = {c, s, p.x * s - p.y * c};
-            if (!steer_step(i, axis))
-            {
-                return false;
-            }
-        }
-        steering_ = true;
-        if (group_ == ForceGroup::PL)
-        {
-            return true; // 只换舵向，轮子仍走固件的速度环
         }
         // 对位通过当拍的 command 尚未走斜坡，与固件一致，从下一拍起推轮。
         if (!running_)
@@ -171,7 +155,7 @@ class ForceControl
     }
 
   private:
-    static constexpr float DT = 0.001F, WHEEL_GAIN = 51.0F, STEER_GAIN = 1000.0F, WHEEL_LIMIT = 2.46F;
+    static constexpr float DT = 0.001F, WHEEL_GAIN = 51.0F, WHEEL_LIMIT = 2.46F;
     static constexpr WheelValues WHEEL_INERTIA{0.00329F, 0.00306F, 0.00320F, 0.00323F};
     static float limit(float x, float bound)
     {
@@ -181,15 +165,11 @@ class ForceControl
     void reset()
     {
         out_ = {};
-        steering_ = running_ = false;
+        running_ = false;
         history_ = false;
         acceleration_ = {};
         yaw_integral_ = 0;
         for (auto &o : wheel_eso_)
-        {
-            o.reset();
-        }
-        for (auto &o : steer_eso_)
         {
             o.reset();
         }
@@ -217,34 +197,13 @@ class ForceControl
                 IZ * (acceleration_[2] + YAW_KP * (v.wz - measured.wz) + yaw_integral_)};
     }
 
-    bool steer_step(std::size_t i, const SwerveChassis::AxisReport &axis)
-    {
-        auto &observer = steer_eso_[i];
-        const float angle = observer.state(0) + math::wrap_pi(axis.position_rad - observer.state(0));
-        if (!observer.update(angle, axis.torque_newton_meter, DT))
-        {
-            return false;
-        }
-        const float rate = math::wrap_pi(axis.target - last_target_[i]) / DT;
-        last_target_[i] = axis.target;
-        const float feed = steering_ && std::fabs(rate) <= 30.0F ? rate : 0.0F;
-        const float error = math::wrap_pi(axis.target - observer.state(0));
-        constexpr float WC = 40.0F;
-        const float u = WC * WC * error + 2.0F * WC * (feed - observer.state(1));
-        out_.steer_disturbance[i] = observer.disturbance();
-        out_.steer[i] = limit(u / STEER_GAIN - limit(0.9F * observer.disturbance() / STEER_GAIN, 0.8F), 1.0F);
-        return true;
-    }
-
     ForceGroup group_{};
     SwerveDrive::Parameters drive_{};
     float radius_{}, yaw_integral_{};
     Output out_{};
     std::array<estimate::Eso<1>, 4> wheel_eso_{};
-    std::array<estimate::Eso<2>, 4> steer_eso_{};
     Wrench acceleration_{}, last_world_{};
-    WheelValues last_target_{};
-    bool history_{}, running_{}, steering_{};
+    bool history_{}, running_{};
 };
 } // namespace chassis
 #endif
