@@ -56,3 +56,9 @@ d6cacf83672c0d5b95e4fea616cf619b188ce90f
 
 # 底盘参数表与参数/录制服务的 clang-format（style: 9a605b8）
 9a605b8e6bce477f7340ec01d0f18f506df8aeed
+
+# 折叠云台三个文件补 clang-format（style: f934777）
+f9347778e16978db8478628746e5607ba413c4f6
+
+# 力控软件在环代码补大括号、整理 include 顺序（style: 0e5bec6）
+0e5bec6c754adfaa18ff3b8bb172a0d73b989559
