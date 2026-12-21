@@ -19,6 +19,7 @@
 #include "hal/init.hpp"
 #include "hal/os/clock.hpp"
 #include "imu/imu.hpp"
+#include "imu_link/imu_link.hpp"
 #include "params.hpp"
 #include "pc_link/pc_link.hpp"
 #include "remote/remote.hpp"
@@ -62,6 +63,7 @@ static_assert(device::can_load_percent(device::DjiMotor::frames_per_second(gimba
 constexpr std::array<hal::gpio::Pin *, 3> POWER_RAILS{&board::POWER_24V_0, &board::POWER_24V_1, &board::POWER_5V};
 actuator::PowerOutputs g_power_outputs;
 imu::Imu g_imu;
+imu_link::ImuLink g_imu_link;
 gimbal::FoldGimbal g_gimbal;
 // 云台参数：params.hpp 的取值加上整车模型生成的几何（gimbal_model.hpp）
 constexpr gimbal::FoldGimbal::Parameters GIMBAL_PARAMETERS = []
@@ -91,6 +93,11 @@ param::Registry g_param;
 void imu_step(hal::os::Microseconds now)
 {
     g_imu.step(now);
+}
+
+void imu_link_step(hal::os::Microseconds now)
+{
+    g_imu_link.step(now);
 }
 
 void gimbal_receive(hal::os::Microseconds)
@@ -152,7 +159,7 @@ constexpr std::array<scheduler::TaskSpec, 6> TASKS{{
      1024U,
      27U,
      scheduler::on_topic(topics::imu::attitude, 2U),
-     {gimbal_receive, command_step, gimbal_step, safety_step, gimbal_transmit}},
+     {imu_link_step, gimbal_receive, command_step, gimbal_step, safety_step, gimbal_transmit}},
     {"pc_link", 1024U, 26U, scheduler::on_topic(topics::imu::attitude, 1U), {pc_link_step}},
     {"remote", 512U, 25U, scheduler::every_ms(5U), {remote_step}},
     {"board_link", 768U, 23U, scheduler::every_ms(1U), {board_link_step}},
@@ -177,7 +184,7 @@ bool boot_init(void)
                                        &board::IMU_GYRO_INTERRUPT,
                                        &board::NVS_BIAS,
                                        params::IMU}) &&
-           g_can_1.init() && g_dji_can_1.init() &&
+           g_imu_link.init({&board::UART_IMU_LINK, params::IMU_LINK}) && g_can_1.init() && g_dji_can_1.init() &&
            g_safety_gate.init(
                actuator::SafetyGate::Config{GIMBAL_JOINTS.data(), GIMBAL_JOINTS.size(), params::SAFETY}) &&
            g_gimbal.init(gimbal::FoldGimbal::Config{GIMBAL_JOINTS, GIMBAL_PARAMETERS}) &&

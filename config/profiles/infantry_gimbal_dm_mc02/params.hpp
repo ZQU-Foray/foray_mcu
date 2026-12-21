@@ -10,6 +10,7 @@
 #include "command/arbiter.hpp"
 #include "gimbal/fold_gimbal.hpp"
 #include "imu/imu.hpp"
+#include "imu_link/imu_link.hpp"
 #include "pc_link/pc_link.hpp"
 #include "remote/remote.hpp"
 
@@ -47,6 +48,16 @@ inline constexpr imu::Imu::Parameters IMU = []
     p.calibrated_bias_uncertainty_rad_per_sec = 0.0F; // 保留 VQF 现有协方差
     p.rest_threshold_gyr_rad_per_sec = 0.35F;
     p.bias_clip_rad_per_sec = 0.05F;
+    return p;
+}();
+
+// 外挂陀螺仪经 USART3 单向推流。
+inline constexpr imu_link::ImuLink::Parameters IMU_LINK = []
+{
+    imu_link::ImuLink::Parameters p{};
+    p.mounting = estimate::IDENTITY_AXIS_MAPPING; // 待陀螺仪到货后按模块坐标轴图实测
+    p.link_timeout_us = 20000U;
+    p.baud_rate = 1000000U;
     return p;
 }();
 
