@@ -71,15 +71,35 @@ inline constexpr chassis::OmniChassis::Parameters CHASSIS = []
     }
     p.tunable.default_dt_seconds = 0.001F;
 
-    // 几何是占位，实测后改：轮子接地点 x、y（m，车体系）与轮半径。
+    // 轮"力矩前馈 + 一阶 LADRC"：b₀ 按整车模型估的架空惯量取 255（转子折到轮轴约 0.0029 kg·m²，沿用步兵同型号的
+    // 架空辨识，加上全向轮约 0.0010），架空辨识后改；落地后的等效惯量更大，落地实测后再换。前馈先取 0、交给 ESO。
+    // 修正量的下限 c₀ 取速度环输出上限。默认仍用 PID，调试器把 wheel[i].law 写 1 即切过去。
+    chassis::WheelLadrc wheel_ladrc{};
+    wheel_ladrc.law = static_cast<std::uint32_t>(chassis::WheelLaw::PID);
+    wheel_ladrc.input_gain = 255.0F;
+    wheel_ladrc.observer_bandwidth = 200.0F;
+    wheel_ladrc.control_bandwidth = 20.0F;
+    wheel_ladrc.compensation_gain = 1.0F;
+    wheel_ladrc.correction_floor = 2.46F;
+    wheel_ladrc.correction_ratio = 0.3F;
+    wheel_ladrc.viscous_newton_meter_second = 0.0F;
+    wheel_ladrc.friction_newton_meter = 0.0F;
+    wheel_ladrc.friction_speed = 0.5F;
+    for (chassis::WheelLadrc &wheel : p.tunable.wheel)
+    {
+        wheel = wheel_ladrc;
+    }
+
+    // 几何取自整车模型（tool/robot_model/sentry，2026-12-21 从 CAD 量）：轮心在 (±0.2022, ±0.2022) m（车体系，
+    // 原点在大 yaw 轴上），轮半径 0.0652 m（滚子外缘）。实车量过后再核对。
     // 滚动正方向都取逆时针的切向：四台电机朝外同向安装时，四个轮子都正转 = 车体逆时针转
-    p.tunable.drive.wheels[0] = {0.20F, 0.20F, 0.75F * PI};    // 左上
-    p.tunable.drive.wheels[1] = {-0.20F, 0.20F, -0.75F * PI};  // 左下
-    p.tunable.drive.wheels[2] = {-0.20F, -0.20F, -0.25F * PI}; // 右下
-    p.tunable.drive.wheels[3] = {0.20F, -0.20F, 0.25F * PI};   // 右上
-    p.tunable.drive.wheel_radius_m = 0.076F;
+    p.tunable.drive.wheels[0] = {0.2022F, 0.2022F, 0.75F * PI};    // 左上
+    p.tunable.drive.wheels[1] = {-0.2022F, 0.2022F, -0.75F * PI};  // 左下
+    p.tunable.drive.wheels[2] = {-0.2022F, -0.2022F, -0.25F * PI}; // 右下
+    p.tunable.drive.wheels[3] = {0.2022F, -0.2022F, 0.25F * PI};   // 右上
+    p.tunable.drive.wheel_radius_m = 0.0652F;
     // 速度与加速度先按落地低速给，上车后逐步放开
-    p.tunable.drive.maximum_wheel_speed_mps = 1.50F; // ≤ 0.076 × 30 = 2.28
+    p.tunable.drive.maximum_wheel_speed_mps = 1.50F; // ≤ 0.0652 × 30 = 1.96
     p.tunable.drive.maximum_speed_mps = 0.50F;
     p.tunable.drive.maximum_rate_rad_per_second = 2.0F;
     p.tunable.drive.acceleration_mps2 = 1.0F;

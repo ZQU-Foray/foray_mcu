@@ -1,0 +1,390 @@
+// 哨兵整车的软件在环：MuJoCo（tool/robot_model/demo_sentry.py）每 1 ms 经标准输入给一行测量与操作请求，
+// 本程序跑上车要用的 C++ 逻辑，经标准输出回一行状态与七个关节的力矩。
+//
+// 跑的代码：
+// - 云台：固件里的能力 gimbal::DualYawGimbal（跟随窗口、世界系瞄准、关节空间闭环与重力前馈）。
+//   三个关节经 device::JointLink 接到仿真的电机上；imu.attitude 由 MuJoCo 大 yaw 刚体的姿态与角速度给出
+//  （板载 IMU 与大 yaw 固连），command.gimbal、command.chassis 由本程序按仲裁的规则发布；
+// - 仲裁：只模拟小陀螺联锁（请求 SPIN 而 gimbal.state.spin_permitted 为假时按 FOLLOW）；
+// - 底盘：一路模拟 CAN → DjiMotor → OmniChassis → 控制帧 → 轮力矩，指令 500 Hz，控制 1 kHz。
+//
+// 协议（空格分隔的文本，一问一答）：
+//   init P|L       → ok 输入字段数     P：轮速 PID（profile 默认）；L：轮用固件的 LADRC（profile 的初值）
+//   step <STEP_FIELDS 个数> → 云台报告、底盘指令与状态、三个云台关节与四个轮的力矩（N·m）
+//   reset          → ok                仿真复位：相当于实车重新使能（关节撤销一拍再放开）
+//   quit           → 退出
+// 字段顺序见下面的 StepInput、写出处。云台参数是仿真的初值，增益在仿真里整定；测试不能依赖 config，
+// 与 config/profiles/sentry_gimbal_dm_mc02/params.hpp 手工保持一致（力矩上限除外：台架先用 3 N·m，仿真用 7）。
+#include "actuator/safety_gate.hpp"
+#include "chassis/chassis.hpp"
+#include "driver/motor/joint.hpp"
+#include "gimbal/dual_yaw_gimbal.hpp"
+#include "mock_os.hpp"
+#include "sil/chassis_bus.hpp"
+#include "sil/sentry_chassis_params.hpp"
+#include "topics/command.hpp"
+#include "topics/gimbal.hpp"
+#include "topics/imu.hpp"
+#include "unit/kinematics/sentry_gimbal_model.hpp"
+#include "utils/math/basic_math.hpp"
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace
+{
+
+using gimbal::DualYawGimbal;
+using infantry_chassis::ChassisBus; // 一路 CAN 的四台大疆电调，与步兵共用
+using topics::command::ChassisMode;
+
+constexpr hal::os::Microseconds DT_US{1000U};
+constexpr std::size_t JOINTS{DualYawGimbal::JOINT_COUNT};
+
+// 三个云台关节都是 DM-J4310 经同步带 48T:48T（1:1），峰值 7 N·m
+constexpr float J4310_PEAK_NEWTON_METER{7.0F};
+constexpr std::array<float, JOINTS> TORQUE_LIMIT{
+    J4310_PEAK_NEWTON_METER, J4310_PEAK_NEWTON_METER, J4310_PEAK_NEWTON_METER};
+
+DualYawGimbal::Parameters gimbal_parameters()
+{
+    DualYawGimbal::Parameters p{};
+    // PID（对照用）：大 yaw 带着整个上装，惯量约是小 yaw 的 10 倍
+    p.tunable.big_yaw = {{20.0F, 0.0F, 0.0F, 10.0F}, {4.0F, 40.0F, 2.0F, TORQUE_LIMIT[0]}};
+    p.tunable.small_yaw = {{40.0F, 0.0F, 0.0F, 15.0F}, {0.6F, 8.0F, 0.5F, TORQUE_LIMIT[1]}};
+    p.tunable.pitch = {{40.0F, 0.0F, 0.0F, 10.0F}, {0.5F, 6.0F, 0.5F, TORQUE_LIMIT[2]}};
+    // LQR + ESO：与步兵相同的规则（k_θ = ω_c²、k_ω = 2ω_c、ω₀ = 4ω_c），补偿限幅按仿真的力矩上限
+    const auto lqr = [](float bandwidth, float maximum_rate, float compensation_limit)
+    {
+        return gimbal::JointLqrEso::Parameters{bandwidth * bandwidth,
+                                               2.0F * bandwidth,
+                                               maximum_rate,
+                                               4.0F * bandwidth,
+                                               1.0F,
+                                               1.0F,
+                                               compensation_limit,
+                                               0.0F,
+                                               0.5F};
+    };
+    p.tunable.lqr = {lqr(30.0F, 10.0F, TORQUE_LIMIT[0]),   // 大 yaw：179 g·m²，7 N·m 下最大约 39 rad/s²
+                     lqr(60.0F, 15.0F, TORQUE_LIMIT[1]),   // 小 yaw
+                     lqr(60.0F, 10.0F, TORQUE_LIMIT[2])};  // pitch
+    const char *law = std::getenv("FORAY_SIL_GIMBAL_LAW"); // "pid" 时用 PID，给对照
+    const bool pid = law != nullptr && std::strcmp(law, "pid") == 0;
+    p.tunable.law.fill(static_cast<std::uint32_t>(pid ? DualYawGimbal::Law::PID : DualYawGimbal::Law::LQR_ESO));
+    p.inertia = sentry_gimbal::INERTIA;
+    // 大小 yaw 分配：跟随窗口约 34°，大 yaw 目标的角加速度按 7 N·m 能给的一半
+    p.yaw_split = gimbal::YawSplit::Parameters{0.6F, 6.0F, 15.0F, 1.57F};
+    // 机构范围：网格干涉量出（tool/robot_model/clearance_sentry.py）每边往里收，同 profile
+    p.small_yaw_range = {-1.2F, 1.2F};
+    p.pitch_range = {-0.76F, 0.16F}; // 枪管抬头 43.5°、低头 9.2°
+    p.chain = sentry_gimbal::chain();
+    p.torque_limit_newton_meter = TORQUE_LIMIT;
+    p.maximum_target_rate = 6.0F;
+    p.maximum_yaw_lead_rad = 1.57F;
+    p.attitude_timeout_us = 10000U;
+    p.enable_timeout_us = 200000U;
+    p.command_timeout_us = 20000U;
+    return p;
+}
+
+/** 一拍的输入：顺序就是 step 行里的字段顺序。 */
+struct StepInput
+{
+    float chassis_mode; // topics::command::ChassisMode 的数值
+    float aim_yaw;      // 世界系，rad
+    float aim_pitch;    // 世界系，低头为正
+    float aim_yaw_rate;
+    float aim_pitch_rate;
+    float vx; // 云台系，m/s
+    float vy;
+    float wz;                      // rad/s，SPIN、FREE 用
+    std::array<float, 4> attitude; // 大 yaw 刚体：大 yaw 系 → 世界系的四元数 w x y z
+    std::array<float, 3> gyro;     // 大 yaw 刚体的角速度，大 yaw 系，rad/s
+    std::array<float, JOINTS> angle;
+    std::array<float, JOINTS> rate;
+    ChassisBus::Values wheel_angle;
+    ChassisBus::Values wheel_rate;
+};
+constexpr std::size_t STEP_FIELDS{sizeof(StepInput) / sizeof(float)};
+static_assert(sizeof(StepInput) == STEP_FIELDS * sizeof(float), "StepInput 只放 float");
+
+class Sil
+{
+  public:
+    bool init(const char *options)
+    {
+        char law[4]{};
+        if (std::sscanf(options, "%3s", law) != 1 || (std::strcmp(law, "P") != 0 && std::strcmp(law, "L") != 0))
+        {
+            return false;
+        }
+        mock::reset();
+        mock::set_now_us(DT_US);
+        attitude_ = topics::imu::attitude.claim_publisher();
+        command_ = topics::command::gimbal.claim_publisher();
+        chassis_command_ = topics::command::chassis.claim_publisher();
+        if (!attitude_ || !command_ || !chassis_command_)
+        {
+            return false;
+        }
+        std::array<device::Joint *, JOINTS> pointers{};
+        for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+        {
+            device::JointLink::Binding binding{};
+            binding.modes = device::JointLink::TORQUE_ONLY;
+            binding.motor_maximum_torque_newton_meter = TORQUE_LIMIT[joint];
+            binding.position_absolute = true;
+            if (!device::JointLink::bind(joints_[joint], binding))
+            {
+                return false;
+            }
+            device::JointLink::set_available(joints_[joint], true);
+            pointers[joint] = &joints_[joint];
+        }
+        if (!gimbal_.init(DualYawGimbal::Config{pointers, gimbal_parameters()}))
+        {
+            return false;
+        }
+        chassis::OmniChassis::Config config{};
+        config.parameters = sentry_chassis::CHASSIS;
+        config.parameters.tunable.vehicle.enabled = 1U; // 只在仿真里打开整车模式
+        if (std::strcmp(law, "L") == 0)
+        {
+            for (chassis::WheelLadrc &wheel : config.parameters.tunable.wheel)
+            {
+                wheel.law = static_cast<std::uint32_t>(chassis::WheelLaw::LADRC);
+            }
+        }
+        if (!wheels_.init(config.wheels) || !chassis_.init(config))
+        {
+            return false;
+        }
+        axes_ = config.wheels; // 安全门存的是指针数组的地址，要放在成员里
+        safety_ = topics::safety::stop.claim_publisher();
+        if (!safety_ || !gate_.init({axes_.data(), axes_.size(), {50000U}}))
+        {
+            return false;
+        }
+        safety_.publish({true, 0U, DT_US});
+        gate_.step(DT_US);
+        return true;
+    }
+
+    /** 仿真复位（MuJoCo 窗口的 Reset）：相当于实车重新使能。 */
+    void request_reset()
+    {
+        reset_ = true;
+    }
+
+    bool step(const StepInput &in)
+    {
+        const hal::os::Microseconds now = hal::os::now_us();
+        // 复位：关节撤销一拍（像安全门锁一下），云台回 DISABLED，下一拍按当时的测量重新使能
+        const bool available = !reset_;
+        reset_ = false;
+        for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+        {
+            device::Joint &j = joints_[joint];
+            device::JointLink::set_available(j, available);
+            device::JointLink::set_status(j, true, device::JointLink::enable_requested(j), false, 0U);
+            device::JointLink::publish(j, device::MotorFeedback{in.angle[joint], in.rate[joint], 0.0F, 0.0F, now});
+        }
+
+        topics::imu::Attitude attitude{};
+        attitude.quaternion = in.attitude;
+        attitude.gyro_rad_per_sec = in.gyro;
+        attitude.timestamp_us = now;
+        attitude.state = topics::imu::State::READY;
+        attitude.valid = true;
+        attitude_.publish(attitude);
+
+        // 仲裁：小陀螺要云台许可（用上一拍的 gimbal.state，与固件里仲裁排在云台之前一致）
+        topics::gimbal::State state{};
+        const bool spin_permitted = state_.update(state) && available && state.spin_permitted;
+        ChassisMode mode = static_cast<ChassisMode>(static_cast<int>(in.chassis_mode));
+        if (mode == ChassisMode::SPIN && !spin_permitted)
+        {
+            mode = ChassisMode::FOLLOW;
+        }
+        mode_ = mode;
+        topics::command::Gimbal command{};
+        command.mode = topics::command::GimbalMode::ABSOLUTE;
+        command.yaw_rad = in.aim_yaw;
+        command.pitch_rad = in.aim_pitch;
+        command.yaw_rate = in.aim_yaw_rate;
+        command.pitch_rate = in.aim_pitch_rate;
+        command.timestamp_us = now;
+        command_.publish(command);
+        topics::command::Chassis chassis{};
+        chassis.mode = mode;
+        chassis.vx = in.vx;
+        chassis.vy = in.vy;
+        chassis.wz = in.wz;
+        chassis.yaw_joint_rad = math::wrap_pi(in.angle[DualYawGimbal::BIG_YAW]);
+        chassis.yaw_joint_rate = in.rate[DualYawGimbal::BIG_YAW];
+        chassis.timestamp_us = now;
+        // 与板间链路同频。复位时关节禁止出力，下一拍重新采样。
+        if (publish_chassis_ || !available)
+        {
+            chassis_command_.publish(chassis);
+        }
+        publish_chassis_ = !available || !publish_chassis_;
+
+        gimbal_.step(now);
+        valid_ = gimbal_.report().mode == DualYawGimbal::Mode::RUNNING;
+        for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+        {
+            torque_[joint] = device::JointLink::command(joints_[joint], now).torque_newton_meter;
+        }
+
+        if (!wheels_.receive(in.wheel_angle, in.wheel_rate, !available))
+        {
+            return false;
+        }
+        // 剧本模拟操作者：复位锁一拍，下一拍重新确认。安全门独占关节禁止位。
+        if (!available)
+        {
+            ++arm_;
+        }
+        safety_.publish({!available, available ? arm_ : arm_ - 1U, now});
+        gate_.step(now);
+        chassis_.step(now);
+        if (!wheels_.transmit(now, wheel_torque_))
+        {
+            return false;
+        }
+        mock::advance_us(DT_US);
+        return true;
+    }
+
+    void write() const
+    {
+        const DualYawGimbal::Report &o = gimbal_.report();
+        std::printf("%d %d %.7g %.7g",
+                    valid_ ? 1 : 0,
+                    static_cast<int>(mode_),
+                    static_cast<double>(math::wrap_pi(o.joint_rad[DualYawGimbal::BIG_YAW])),
+                    static_cast<double>(o.follow_bound_rad));
+        for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+        {
+            std::printf(" %.7g", static_cast<double>(torque_[joint]));
+        }
+        for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+        {
+            std::printf(" %.7g", static_cast<double>(o.joint_target_rad[joint]));
+        }
+        const auto &report = chassis_.report();
+        const auto &command = report.vehicle.command;
+        std::printf(" %.7g %.7g %.7g %u %u",
+                    static_cast<double>(command.vx),
+                    static_cast<double>(command.vy),
+                    static_cast<double>(command.wz),
+                    static_cast<unsigned>(report.phase),
+                    static_cast<unsigned>(report.vehicle.reason));
+        for (float value : wheel_torque_)
+        {
+            std::printf(" %.7g", static_cast<double>(value));
+        }
+        for (std::size_t i = 0; i < 4; ++i)
+        {
+            std::printf(" %.7g", static_cast<double>(report.axes[i].disturbance)); // 轮 ESO 的 f̂（PID 时为 0）
+        }
+        std::printf("\n");
+        std::fflush(stdout);
+    }
+
+  private:
+    std::array<device::Joint *, chassis::OmniChassis::WHEEL_COUNT> axes_{};
+    topic::Publisher<topics::safety::Stop> safety_{};
+    actuator::SafetyGate gate_{};
+    std::uint32_t arm_{1U};
+    DualYawGimbal gimbal_{};
+    std::array<device::Joint, JOINTS> joints_{};
+    topic::Publisher<topics::imu::Attitude> attitude_{};
+    topic::Publisher<topics::command::Gimbal> command_{};
+    topic::Publisher<topics::command::Chassis> chassis_command_{};
+    topic::Subscriber<topics::gimbal::State> state_{topics::gimbal::state};
+    std::array<float, JOINTS> torque_{};
+    ChassisBus wheels_{device::dji::M3508_268_17, sentry_chassis::WHEEL_ESC_ID, sentry_chassis::WHEEL_MECHANICS};
+    chassis::OmniChassis chassis_{};
+    ChassisBus::Values wheel_torque_{};
+    bool publish_chassis_{true};
+    ChassisMode mode_{ChassisMode::DISABLED};
+    bool valid_{false};
+    bool reset_{false};
+};
+
+/** 把一行里 command 之后的数读进 values，返回读到几个。 */
+std::size_t parse(const char *text, float *values, std::size_t capacity)
+{
+    std::size_t count = 0U;
+    const char *cursor = text;
+    while (count < capacity)
+    {
+        char *end = nullptr;
+        const float value = std::strtof(cursor, &end);
+        if (end == cursor || !std::isfinite(value))
+        {
+            break;
+        }
+        values[count++] = value;
+        cursor = end;
+    }
+    return count;
+}
+
+} // namespace
+
+int main()
+{
+    static Sil sil;
+    static char line[4096];
+    while (std::fgets(line, sizeof(line), stdin) != nullptr)
+    {
+        if (std::strncmp(line, "quit", 4U) == 0)
+        {
+            break;
+        }
+        if (std::strncmp(line, "init", 4U) == 0)
+        {
+            std::printf(sil.init(line + 4) ? "ok %zu\n" : "error 参数无效 %zu\n", STEP_FIELDS);
+            std::fflush(stdout);
+            continue;
+        }
+        if (std::strncmp(line, "reset", 5U) == 0)
+        {
+            sil.request_reset();
+            std::printf("ok\n");
+            std::fflush(stdout);
+            continue;
+        }
+        if (std::strncmp(line, "step", 4U) == 0)
+        {
+            std::array<float, STEP_FIELDS> values{};
+            if (parse(line + 4, values.data(), values.size()) != values.size())
+            {
+                std::printf("error step 需要 %zu 个数\n", STEP_FIELDS);
+                std::fflush(stdout);
+                return 1;
+            }
+            StepInput input{};
+            std::memcpy(&input, values.data(), sizeof(input));
+            if (!sil.step(input))
+            {
+                std::puts("error 底盘 CAN 收发失败");
+                return 1;
+            }
+            sil.write();
+            continue;
+        }
+        std::printf("error 不认识的命令\n");
+        std::fflush(stdout);
+        return 1;
+    }
+    return 0;
+}
