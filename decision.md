@@ -4894,6 +4894,18 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - 在 `Gimbal` 里加可选的关节指针扩成四轴：两种机构的状态机与目标换算差别太大，哨兵会背上用不到的折叠逻辑。
 - 先用 MIT 驱动：四台 MIT 一条总线 1 kHz 约 108% 负载，要拆总线或降频；负责人已在刷一拖四固件。
 
+## Decision-20261220-04（规则 17：同一能力的互斥实现可以各自发布同一个 topic，Accepted）
+
+- **Date**：2026-12-20
+- **Status**：**Accepted**（负责人 2026-12-20 同意修正）
+- **影响范围**：`tool/ci/arch_check.py` 的 `NODE_PUBLISHERS`、`docs/ai/architecture.md` §4 的发布者约定与规则 17
+
+**Context**：Decision-20261220-02 加了折叠云台 `gimbal::FoldGimbal`，它和两轴云台 `gimbal::Gimbal` 都发布 `gimbal.state`（仲裁的小陀螺联锁读它）。两者在同一个 `app_gimbal` 里，由组合根选一个：步兵装折叠云台，哨兵装两轴云台。规则 17 的文本扫描按源码数发布句柄，报两处，`arch_check.py scan` 从 `8932940` 起失败（当时误报为通过）。
+
+**Decision**：`NODE_PUBLISHERS` 的含义从"每个节点一个发布者"扩为"每个固件一个发布者"，登记 `gimbal.state` 的两个位置 `app/gimbal/gimbal.cpp`、`app/gimbal/fold_gimbal.cpp`。运行期约束不变：同一个固件装了两个时，第二个 `claim_publisher()` 失败，`boot_init()` 随之失败。
+
+**Reason**：两种云台给仲裁的是同一份状态，消息不该按实现拆成两个 topic；新增一个"云台状态转发"能力只为过检查，比登记一行更绕。
+
 ## 待登记
 
 - 分支保护的具体设置（组织规范 §6.1、§10，负责人在 GitHub 上操作后补记）。

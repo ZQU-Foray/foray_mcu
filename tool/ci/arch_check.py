@@ -417,8 +417,9 @@ OS_OBJECT_ALLOWED = ("src/hal/os/", "src/middleware/scheduler/")
 TOPIC_TYPE = re.compile(r"\bTopic\s*<")
 TOPIC_HOMES = ("app/topics/", "src/middleware/topic/")
 CLAIM_PUBLISHER = re.compile(r"([A-Za-z_][\w:]*)\s*(?:\.|->)\s*claim_publisher\s*\(")
-# 每个节点一个发布者：板间链路两端转发的 topic 在两个节点上由不同的能力发布，这里列出允许的位置。
-# 同一个固件里只会装其中一个；装了两个时第二个 claim_publisher() 失败，boot_init() 随之失败。
+# 每个固件一个发布者：板间链路两端转发的 topic 在两个节点上由不同的能力发布，同一能力的两种实现
+# （两轴云台与折叠云台）由组合根选一个，这里列出允许的位置。同一个固件里只会装其中一个；
+# 装了两个时第二个 claim_publisher() 失败，boot_init() 随之失败。
 NODE_PUBLISHERS: dict[str, tuple[str, ...]] = {
     "topics::safety::stop": (
         "app/command/arbiter.cpp",
@@ -431,6 +432,10 @@ NODE_PUBLISHERS: dict[str, tuple[str, ...]] = {
     "topics::chassis::state": (
         "app/chassis/status.cpp",
         "app/board_link/gimbal_node.cpp",
+    ),
+    "topics::gimbal::state": (
+        "app/gimbal/gimbal.cpp",
+        "app/gimbal/fold_gimbal.cpp",
     ),
 }
 # 清单头只能 include 标准库（不带 .h 的名字）、topic 机制、时基与清单里的其他头：消息不能用 lib 等层的类型。
@@ -842,7 +847,7 @@ def check_topics() -> list[str]:
             and len(files) == len(set(files))
             and set(files) <= set(allowed)
         ):
-            continue  # 每个节点一个发布者，见 NODE_PUBLISHERS
+            continue  # 每个固件一个发布者，见 NODE_PUBLISHERS
         if len(places) > 1:
             errors.append(
                 f"规则 17：{topic} 在 {len(places)} 处取得发布句柄（{'、'.join(places)}），每个 topic 只有一个发布者"
