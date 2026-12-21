@@ -71,6 +71,10 @@ host_test(serial_chain
 host_test(infantry_gimbal_model
     SOURCES unit/kinematics/infantry_gimbal_model_test.cpp
     LINK lib_kinematics)
+# 哨兵云台：整车模型导出的链参数，对照 MuJoCo 生成的数据
+host_test(sentry_gimbal_model
+    SOURCES unit/kinematics/sentry_gimbal_model_test.cpp
+    LINK lib_kinematics)
 # 底盘电机组：4 轮 + 4 舵经 DjiMotor 与 mock CAN，闭环只经关节 Joint。
 host_test(chassis
     SOURCES unit/chassis/chassis_test.cpp

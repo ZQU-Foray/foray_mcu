@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 由 tool/robot_model/build_sentry.py 生成，不要手改 -->
+<robot name="sentry">
+  <link name="chassis">
+    <inertial>
+      <origin xyz="-0.00579936 -0.00289154 0.015116" rpy="0 0 0" />
+      <mass value="6.37984" />
+      <inertia ixx="0.18587" iyy="0.163774" izz="0.337466" ixy="0.0030395" ixz="-0.000232468" iyz="0.000810226" />
+    </inertial>
+    <visual>
+      <origin xyz="0.114993 -2.19031e-06 0" rpy="0 -1.5708 0" />
+      <geometry>
+        <mesh filename="meshes/底盘_云台基座_默认_aafc9e4309cbd567.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="wheel_1">
+    <inertial>
+      <origin xyz="-0.00678212 -0.00692647 1.48284e-05" rpy="0 0 0" />
+      <mass value="0.731622" />
+      <inertia ixx="0.000867466" iyy="0.000869447" izz="0.000701947" ixy="0.000166357" ixz="3.60577e-07" iyz="1.73691e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.00739928 -0.00743935 0.00012685" rpy="-1.5708 -0.712433 -0.785398" />
+      <geometry>
+        <mesh filename="meshes/全向轮_默认_13e35b076cccce4a.stl" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.56926 -0.787286 -0.786197" />
+      <geometry>
+        <cylinder radius="0.065184" length="0.0396" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="wheel_2">
+    <inertial>
+      <origin xyz="0.00688065 -0.00682794 9.61732e-05" rpy="0 0 0" />
+      <mass value="0.731622" />
+      <inertia ixx="0.000870594" iyy="0.000867037" izz="0.000701229" ixy="-0.000165998" ixz="4.9597e-07" iyz="3.07258e-07" />
+    </inertial>
+    <visual>
+      <origin xyz="0.00735106 -0.00748757 8.70458e-05" rpy="1.5708 -1.37239 -2.35619" />
+      <geometry>
+        <mesh filename="meshes/全向轮_默认_13e35b076cccce4a.stl" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.57236 0.783524 0.784631" />
+      <geometry>
+        <cylinder radius="0.065184" length="0.0396" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="wheel_3">
+    <inertial>
+      <origin xyz="0.00681445 0.00689414 8.63898e-05" rpy="0 0 0" />
+      <mass value="0.731622" />
+      <inertia ixx="0.000867129" iyy="0.000870664" izz="0.000701067" ixy="0.000165917" ixz="-3.07857e-07" iyz="-2.74894e-08" />
+    </inertial>
+    <visual>
+      <origin xyz="0.00747337 0.00736526 0.000105119" rpy="-1.5708 -1.56097 2.35619" />
+      <geometry>
+        <mesh filename="meshes/全向轮_默认_13e35b076cccce4a.stl" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="-1.57179 0.787461 -0.788163" />
+      <geometry>
+        <cylinder radius="0.065184" length="0.0396" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="wheel_4">
+    <inertial>
+      <origin xyz="-0.00683851 0.00687008 0.000100699" rpy="0 0 0" />
+      <mass value="0.731622" />
+      <inertia ixx="0.000869715" iyy="0.000866903" izz="0.000702242" ixy="-0.000166505" ixz="-1.4488e-06" iyz="1.03369e-07" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.00732838 0.00751024 1.88914e-05" rpy="1.5708 -0.784445 0.785398" />
+      <geometry>
+        <mesh filename="meshes/全向轮_默认_13e35b076cccce4a.stl" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="-1.57357 -0.784453 0.786415" />
+      <geometry>
+        <cylinder radius="0.065184" length="0.0396" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="big_yaw">
+    <inertial>
+      <origin xyz="-0.0610692 -0.0168928 0.0975696" rpy="0 0 0" />
+      <mass value="5.63938" />
+      <inertia ixx="0.0653512" iyy="0.0758835" izz="0.116322" ixy="-0.00250693" ixz="-0.0139981" iyz="-0.00435614" />
+    </inertial>
+    <visual>
+      <origin xyz="0.426225 -0.362439 1.58588" rpy="3.14159 0 -2.34268" />
+      <geometry>
+        <mesh filename="meshes/大yaw转动部分_默认_0d0f7df855c6943d.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="small_yaw">
+    <inertial>
+      <origin xyz="-0.00031224 -0.0317087 0.130458" rpy="0 0 0" />
+      <mass value="0.592925" />
+      <inertia ixx="0.00214111" iyy="0.000863535" izz="0.00173199" ixy="2.28921e-06" ixz="1.02533e-07" iyz="-0.00049064" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.00548321 -0.0127359 -0.927" rpy="0 0 -1.5708" />
+      <geometry>
+        <mesh filename="meshes/小yaw转动_默认_a9f6df759711dc7d.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="pitch">
+    <inertial>
+      <origin xyz="0.085517 0.0027195 0.00660244" rpy="0 0 0" />
+      <mass value="0.931779" />
+      <inertia ixx="0.00213368" iyy="0.00512881" izz="0.0068239" ixy="0.0002763" ixz="0.00010877" iyz="-1.14487e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0.0465714 -0.00355632 1.0268" rpy="-3.14158 6.33662e-10 -3.14159" />
+      <geometry>
+        <mesh filename="meshes/发射部分_默认_82664f576bd4c8c9.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <joint name="wheel_1" type="continuous">
+    <parent link="chassis" />
+    <child link="wheel_1" />
+    <origin xyz="0.202236 0.20228 0.00389668" rpy="0 0 0" />
+    <axis xyz="-0.70844 -0.70577 0.00108534" />
+  </joint>
+  <joint name="wheel_2" type="continuous">
+    <parent link="chassis" />
+    <child link="wheel_2" />
+    <origin xyz="-0.202201 0.202329 0.00393649" rpy="0 0 0" />
+    <axis xyz="0.70578 -0.70843 -0.00111057" />
+  </joint>
+  <joint name="wheel_3" type="continuous">
+    <parent link="chassis" />
+    <child link="wheel_3" />
+    <origin xyz="-0.202323 -0.202211 0.00391841" rpy="0 0 0" />
+    <axis xyz="0.708564 0.705647 -0.000699279" />
+  </joint>
+  <joint name="wheel_4" type="continuous">
+    <parent link="chassis" />
+    <child link="wheel_4" />
+    <origin xyz="0.202165 -0.202356 0.00400464" rpy="0 0 0" />
+    <axis xyz="-0.706438 0.707772 -0.00196324" />
+  </joint>
+  <joint name="big_yaw" type="continuous">
+    <parent link="chassis" />
+    <child link="big_yaw" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <joint name="small_yaw" type="continuous">
+    <parent link="big_yaw" />
+    <child link="small_yaw" />
+    <origin xyz="0.0802772 0.0148867 0" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <joint name="pitch" type="continuous">
+    <parent link="small_yaw" />
+    <child link="pitch" />
+    <origin xyz="-0.000513275 -7.63834e-08 0.153997" rpy="0 0 0" />
+    <axis xyz="-0.000148816 1 0" />
+  </joint>
+</robot>
