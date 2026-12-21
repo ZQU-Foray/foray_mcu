@@ -283,6 +283,21 @@ int main(int argc, char **argv)
         rig.step(START + 26000U, true);
         assert(report.connected && rig.message.valid);
     }
+    else if (scenario == "restart")
+    {
+        rig.send(100000);
+        rig.step(1000, true);
+        rig.step(21000, true);
+        assert(!report.connected && !rig.message.valid);
+        // 模块单独重启后序号从头开始，断开后的第一帧合格姿态直接作为新的起点。
+        rig.send(1);
+        rig.step(400000, true);
+        assert(report.connected && rig.message.valid && report.last_sample_index == 1);
+        assert(report.duplicates == 0 && report.lost == 0);
+        rig.send(2);
+        rig.step(401000, true);
+        assert(report.lost == 0);
+    }
     else if (scenario == "state")
     {
         check_states(rig);

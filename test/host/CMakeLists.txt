@@ -343,7 +343,7 @@ host_test(imu_link_capability NO_TEST
     LINK app_imu_link platform_mock)
 target_compile_definitions(test_imu_link_capability PRIVATE
     IMU_LINK_GOLDEN_PATH="${PROJECT_SOURCE_DIR}/test/data/imu_link/golden_v1.txt")
-foreach(scenario IN ITEMS stream split batch noise checks lost duplicate wrap timeout state
+foreach(scenario IN ITEMS stream split batch noise checks lost duplicate wrap timeout restart state
                           mounting half_turn timestamp status wrong_type silent init)
     add_test(NAME imu_link_capability_${scenario} COMMAND test_imu_link_capability ${scenario})
 endforeach()

@@ -89,6 +89,8 @@ void ImuLink::step(hal::os::Microseconds now) noexcept
              hal::os::has_elapsed(report_.last_attitude_us, config_.parameters.link_timeout_us, now))
     {
         report_.connected = false;
+        // 模块可能重启过，序号从头开始：下一帧合格姿态作为新的起点。
+        has_sample_ = false;
         publisher_.publish(topics::imu::Attitude{});
     }
 }

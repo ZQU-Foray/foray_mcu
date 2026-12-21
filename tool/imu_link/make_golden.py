@@ -75,6 +75,12 @@ def vectors():
         ("ready_none_used", "inconsistent", attitude(flags=2)),
         ("used_but_fault", "inconsistent", attitude(flags=0x1E)),
         ("icm_fault", "inconsistent", attitude(flags=0x29)),
+        # 同时超范围又不一致：范围检查在一致性之前
+        (
+            "range_before_consistency",
+            "out_of_range",
+            attitude(q=(0.98, 0, 0, 0), flags=2),
+        ),
         ("short", "wrong_length", attitude()[:-1]),
     ]:
         yield f"attitude_{name}", expected, frame(payload)
@@ -91,6 +97,7 @@ def vectors():
         ("hot", "out_of_range", status((45, 125.5, 45))),
         ("setpoint_low", "out_of_range", status(setpoint=-41)),
         ("none_used", "inconsistent", status(flags=1)),
+        ("range_before_consistency", "out_of_range", status(duty=1.01, flags=1)),
         ("long", "wrong_length", status() + b"\x00"),
     ]:
         yield f"status_{name}", expected, frame(payload, 0x11)
