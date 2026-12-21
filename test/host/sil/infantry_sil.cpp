@@ -1,34 +1,36 @@
 // 步兵整车的软件在环：MuJoCo（tool/robot_model/demo_infantry.py）每 1 ms 经标准输入给一行测量与操作请求，
-// 本程序跑上车要用的 C++ 逻辑，经标准输出回一行关节力矩与舵轮目标。
+// 本程序跑上车要用的 C++ 逻辑，经标准输出回一行状态与十二个关节的力矩。
 //
 // 跑的代码：
 // - 云台：固件里的能力 gimbal::FoldGimbal（折叠两态、小陀螺联锁、跟随窗口、世界系瞄准、关节空间闭环与重力前馈）。
 //   四个关节经 device::JointLink 接到仿真的电机上；imu.attitude 由 MuJoCo 大 yaw 刚体的姿态与角速度给出
 //  （板载 IMU 与大 yaw 固连），command.gimbal、command.chassis 由本程序按仲裁的规则发布；
 // - 仲裁：只模拟小陀螺联锁（请求 SPIN 而 gimbal.state.spin_permitted 为假时按 FOLLOW）；
-// - 底盘：chassis::CommandShaper（跟随、小陀螺、斜坡，按大 yaw 关节角 θ 转到车体系）→ kinematics::Swerve 逆解。
-//   舵向与轮速的底层闭环在 Python 里用简单 PD 代替。
+// - 底盘：两路模拟 CAN → DjiMotor → SwerveChassis → 控制帧 → 关节力矩，指令 500 Hz，控制 1 kHz。
 //
 // 协议（空格分隔的文本，一问一答）：
-//   init x1 y1 x2 y2 x3 y3 x4 y4       → ok            舵轴坐标（车体系，m），顺序与 Python 的模块顺序一致
-//   step <STEP_FIELDS 个数>              → <OUTPUT_FIELDS 个数>
+//   init P|A0|A1|B0|B1 truth|sensors → ok 输入字段数
+//   step <STEP_FIELDS 个数> → 云台报告、底盘指令与状态、四轮与四舵力矩（N·m）
 //   reset                               → ok            仿真复位：相当于实车重新使能（关节撤销一拍再放开），斜坡清零
 //   quit                                → 退出
-// 字段顺序见下面的 StepInput、写出处。参数是仿真的初值：机构范围待设计者核对，增益在仿真里整定；
+// 字段顺序见下面的 StepInput、写出处。云台参数是仿真的初值：机构范围待设计者核对，增益在仿真里整定；
 // 测试不能依赖 config，参数与 config/profiles/infantry_gimbal_dm_mc02/params.hpp 手工保持一致（力矩上限除外：
 // 仿真按 4310 的 7 N·m，台架先用 3 N·m）。
-#include "chassis/command_shaper.hpp"
+#include "actuator/safety_gate.hpp"
+#include "chassis/chassis.hpp"
+#include "sil/force_control.hpp"
+#include <chrono>
 #include "driver/motor/joint.hpp"
 #include "gimbal/fold_gimbal.hpp"
-#include "lib/kinematics/swerve.hpp"
 #include "mock_os.hpp"
+#include "sil/chassis_bus.hpp"
+#include "sil/infantry_chassis_params.hpp"
 #include "topics/command.hpp"
 #include "topics/gimbal.hpp"
 #include "topics/imu.hpp"
 #include "unit/kinematics/infantry_gimbal_model.hpp"
 #include "utils/math/basic_math.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -41,12 +43,12 @@ namespace
 
 using gimbal::FoldGimbal;
 using gimbal::FoldPosture;
+using infantry_chassis::ChassisBus;
 using topics::command::ChassisMode;
 
-constexpr float DT{0.001F};
 constexpr hal::os::Microseconds DT_US{1000U};
 constexpr std::size_t JOINTS{FoldPosture::JOINT_COUNT};
-constexpr std::size_t MODULES{4U};
+
 constexpr float J4310_PEAK_NEWTON_METER{7.0F};
 constexpr float PITCH_RATIO{48.0F / 22.0F};
 
@@ -100,10 +102,6 @@ FoldGimbal::Parameters gimbal_parameters()
     return p;
 }
 
-// ---- 底盘：取自 config/profiles/infantry_chassis_dm_mc02/params.hpp（落地低速的值） ----
-constexpr chassis::CommandShaper::Parameters SHAPER{0.50F, 2.0F, 1.0F, 4.0F, 4.0F, 0.2F, 10000U};
-constexpr float MAXIMUM_WHEEL_SPEED_MPS{1.50F};
-
 /** 一拍的输入：顺序就是 step 行里的字段顺序。 */
 struct StepInput
 {
@@ -120,7 +118,11 @@ struct StepInput
     std::array<float, 3> gyro;     // 大 yaw 刚体的角速度，大 yaw 系，rad/s
     std::array<float, JOINTS> angle;
     std::array<float, JOINTS> rate;
-    std::array<float, MODULES> steer;
+    ChassisBus::Values wheel_angle;
+    ChassisBus::Values steer_angle;
+    ChassisBus::Values wheel_rate;
+    ChassisBus::Values steer_rate;
+    float vx_body, vy_body, wz_body, yaw_body;
 };
 constexpr std::size_t STEP_FIELDS{sizeof(StepInput) / sizeof(float)};
 static_assert(sizeof(StepInput) == STEP_FIELDS * sizeof(float), "StepInput 只放 float");
@@ -128,8 +130,21 @@ static_assert(sizeof(StepInput) == STEP_FIELDS * sizeof(float), "StepInput 只�
 class Sil
 {
   public:
-    bool init(const std::array<kinematics::ModulePosition, MODULES> &modules)
+    bool init(const char *options)
     {
+        char group[4]{}, feedback[12]{};
+        if (std::sscanf(options, "%3s %11s", group, feedback) != 2)
+            return false;
+        const char *groups[] = {"P", "A0", "A1", "B0", "B1"};
+        unsigned id = 0;
+        while (id < 5 && std::strcmp(groups[id], group) != 0)
+            ++id;
+        if (id == 5)
+            return false;
+        group_ = static_cast<chassis::ForceGroup>(id);
+        sensors_ = std::strcmp(feedback, "sensors") == 0;
+        if (!sensors_ && std::strcmp(feedback, "truth") != 0)
+            return false;
         mock::reset();
         mock::set_now_us(DT_US);
         attitude_ = topics::imu::attitude.claim_publisher();
@@ -157,14 +172,22 @@ class Sil
         {
             return false;
         }
-        kinematics::Swerve::Config config{};
-        config.modules = modules;
-        config.maximum_wheel_speed_mps = MAXIMUM_WHEEL_SPEED_MPS;
-        if (!swerve_.init(config) || !chassis::CommandShaper::parameters_valid(SHAPER))
-        {
+        chassis::SwerveChassis::Config config{};
+        config.parameters = infantry_chassis::CHASSIS;
+        config.parameters.tunable.vehicle.enabled = 1U; // 只在仿真里打开整车模式
+        if (!wheels_.init(config.wheels) || !steers_.init(config.steers) || !chassis_.init(config) ||
+            !force_.init(group_, config.parameters.tunable.drive))
             return false;
+        for (std::size_t i = 0; i < 4; ++i)
+        {
+            axes_[i] = config.wheels[i];
+            axes_[i + 4] = config.steers[i];
         }
-        shaper_.configure(SHAPER);
+        safety_ = topics::safety::stop.claim_publisher();
+        if (!safety_ || !gate_.init({axes_.data(), axes_.size(), {50000U}}))
+            return false;
+        safety_.publish({true, 0U, DT_US});
+        gate_.step(DT_US);
         return true;
     }
 
@@ -174,16 +197,12 @@ class Sil
         reset_ = true;
     }
 
-    void step(const StepInput &in)
+    bool step(const StepInput &in)
     {
         const hal::os::Microseconds now = hal::os::now_us();
         // 复位：关节撤销一拍（像安全门锁一下），云台回 DISABLED，下一拍按当时的测量重新使能
         const bool available = !reset_;
-        if (reset_)
-        {
-            shaper_.reset();
-            reset_ = false;
-        }
+        reset_ = false;
         for (std::size_t joint = 0U; joint < JOINTS; ++joint)
         {
             device::Joint &j = joints_[joint];
@@ -202,12 +221,9 @@ class Sil
 
         // 仲裁：小陀螺要云台许可（用上一拍的 gimbal.state，与固件里仲裁排在云台之前一致）
         topics::gimbal::State state{};
-        if (state_.update(state))
-        {
-            spin_permitted_ = state.spin_permitted;
-        }
+        const bool spin_permitted = state_.update(state) && available && state.spin_permitted;
         ChassisMode mode = static_cast<ChassisMode>(static_cast<int>(in.chassis_mode));
-        if (mode == ChassisMode::SPIN && !spin_permitted_)
+        if (mode == ChassisMode::SPIN && !spin_permitted)
         {
             mode = ChassisMode::FOLLOW;
         }
@@ -229,38 +245,71 @@ class Sil
         chassis.yaw_joint_rad = math::wrap_pi(in.angle[FoldPosture::BIG_YAW]);
         chassis.yaw_joint_rate = in.rate[FoldPosture::BIG_YAW];
         chassis.timestamp_us = now;
-        chassis_command_.publish(chassis);
+        // 与板间链路同频。复位时关节禁止出力，下一拍重新采样。
+        if (publish_chassis_ || !available)
+        {
+            chassis_command_.publish(chassis);
+        }
+        publish_chassis_ = !available || !publish_chassis_;
 
         gimbal_.step(now);
-        const FoldGimbal::Report &report = gimbal_.report();
-        valid_ = report.mode == FoldGimbal::Mode::RUNNING;
+        const FoldGimbal::Report &gimbal_report = gimbal_.report();
+        valid_ = gimbal_report.mode == FoldGimbal::Mode::RUNNING;
         for (std::size_t joint = 0U; joint < JOINTS; ++joint)
         {
             torque_[joint] = device::JointLink::command(joints_[joint], now).torque_newton_meter;
         }
 
-        // 底盘：批准的模式 → 整形 → 逆解（θ 是大 yaw 关节角，与固件经板间链路给底盘的一样）
-        chassis_ = kinematics::ChassisVelocity{};
-        modules_.fill(kinematics::ModuleState{0.0F, 0.0F});
-        chassis::DriveInput drive{
-            mode, in.vx, in.vy, in.wz, in.angle[FoldPosture::BIG_YAW], in.rate[FoldPosture::BIG_YAW], 0U};
-        chassis::CommandShaper::Result shaped{};
-        std::array<kinematics::ModuleState, MODULES> modules{};
-        if (valid_ && shaper_.shape(drive, false, DT, shaped) && swerve_.inverse(shaped.command, in.steer, modules))
+        if (!wheels_.receive(in.wheel_angle, in.wheel_rate, !available) ||
+            !steers_.receive(in.steer_angle, in.steer_rate, !available))
         {
-            shaper_.commit(shaped);
-            chassis_ = shaped.command;
-            modules_ = modules;
+            return false;
         }
-        else
+        // 剧本模拟操作者：复位锁一拍，下一拍重新确认。安全门独占关节禁止位。
+        if (!available)
         {
-            shaper_.reset();
-            for (std::size_t i = 0U; i < MODULES; ++i)
+            ++arm_;
+            gyro_yaw_ = 0.0F;
+        }
+        safety_.publish({!available, available ? arm_ : arm_ - 1U, now});
+        gate_.step(now);
+        chassis_.step(now);
+        const auto &report = chassis_.report();
+        // 传感器档仅使用量化轮速里程计和模拟底盘陀螺；不读取车体平移、航向真值。
+        kinematics::ChassisVelocity measured{in.vx_body, in.vy_body, in.wz_body};
+        float yaw = in.yaw_body;
+        if (sensors_)
+        {
+            measured = report.odometry;
+            measured.wz = in.wz_body;
+            gyro_yaw_ = math::wrap_pi(gyro_yaw_ + measured.wz * 0.001F);
+            yaw = gyro_yaw_;
+        }
+        if (group_ != chassis::ForceGroup::P)
+        {
+            // 复用固件的就绪检查、对位、指令整形和目标生成。在总线发送前替换暂存的 PID 命令，
+            // 每个关节每拍只有一条命令上总线，PID 的输出不与前馈相加。
+            const auto start = std::chrono::steady_clock::now();
+            if (!force_.step(report, measured, yaw))
+                return false;
+            elapsed_ns_ =
+                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count();
+            if (report.phase == chassis::Phase::RUN || report.phase == chassis::Phase::ALIGN)
             {
-                modules_[i] = kinematics::ModuleState{0.0F, in.steer[i]};
+                for (std::size_t i = 0; i < 4; ++i)
+                {
+                    if (!axes_[i]->set_torque(force_.output().wheel[i]) ||
+                        !axes_[i + 4]->set_torque(force_.output().steer[i]))
+                        return false;
+                }
             }
         }
+        if (!wheels_.transmit(now, wheel_torque_) || !steers_.transmit(now, steer_torque_))
+        {
+            return false;
+        }
         mock::advance_us(DT_US);
+        return true;
     }
 
     void write() const
@@ -283,20 +332,53 @@ class Sil
         {
             std::printf(" %.7g", static_cast<double>(o.joint_target_rad[joint]));
         }
-        std::printf(" %.7g %.7g %.7g",
-                    static_cast<double>(chassis_.vx),
-                    static_cast<double>(chassis_.vy),
-                    static_cast<double>(chassis_.wz));
-        for (const auto &module : modules_)
+        const auto &report = chassis_.report();
+        const auto &command = report.vehicle.command;
+        std::printf(" %.7g %.7g %.7g %u %u",
+                    static_cast<double>(command.vx),
+                    static_cast<double>(command.vy),
+                    static_cast<double>(command.wz),
+                    static_cast<unsigned>(report.phase),
+                    static_cast<unsigned>(report.vehicle.reason));
+        for (float value : wheel_torque_)
         {
-            std::printf(
-                " %.7g %.7g", static_cast<double>(module.steer_rad), static_cast<double>(module.wheel_speed_mps));
+            std::printf(" %.7g", static_cast<double>(value));
         }
-        std::printf("\n");
+        for (float value : steer_torque_)
+        {
+            std::printf(" %.7g", static_cast<double>(value));
+        }
+        const auto &f = force_.output();
+        const auto write_values = [](const auto &values)
+        {
+            for (float x : values)
+                std::printf(" %.7g", static_cast<double>(x));
+        };
+        write_values(f.request);
+        write_values(f.allocated);
+        write_values(f.force);
+        write_values(f.reference);
+        write_values(f.inertia);
+        write_values(f.forward);
+        write_values(f.correction);
+        write_values(f.wheel_disturbance);
+        write_values(f.steer_disturbance);
+        for (std::size_t i = 0; i < 4; ++i)
+            std::printf(" %.7g", static_cast<double>(report.axes[i + 4].target));
+        std::printf(" %d %lld\n", f.fallback ? 1 : 0, elapsed_ns_);
         std::fflush(stdout);
     }
 
   private:
+    chassis::ForceGroup group_{};
+    chassis::ForceControl force_{};
+    bool sensors_{};
+    float gyro_yaw_{};
+    long long elapsed_ns_{};
+    std::array<device::Joint *, 8> axes_{};
+    topic::Publisher<topics::safety::Stop> safety_{};
+    actuator::SafetyGate gate_{};
+    std::uint32_t arm_{1U};
     FoldGimbal gimbal_{};
     std::array<device::Joint, JOINTS> joints_{};
     topic::Publisher<topics::imu::Attitude> attitude_{};
@@ -304,12 +386,13 @@ class Sil
     topic::Publisher<topics::command::Chassis> chassis_command_{};
     topic::Subscriber<topics::gimbal::State> state_{topics::gimbal::state};
     std::array<float, JOINTS> torque_{};
-    chassis::CommandShaper shaper_{};
-    kinematics::Swerve swerve_{};
-    kinematics::ChassisVelocity chassis_{};
-    std::array<kinematics::ModuleState, MODULES> modules_{};
+    ChassisBus wheels_{device::dji::M3508_268_17, infantry_chassis::WHEEL_ESC_ID, infantry_chassis::WHEEL_MECHANICS};
+    ChassisBus steers_{device::dji::GM6020_CURRENT, infantry_chassis::STEER_ESC_ID, infantry_chassis::STEER_MECHANICS};
+    chassis::SwerveChassis chassis_{};
+    ChassisBus::Values wheel_torque_{};
+    ChassisBus::Values steer_torque_{};
+    bool publish_chassis_{true};
     ChassisMode mode_{ChassisMode::DISABLED};
-    bool spin_permitted_{false};
     bool valid_{false};
     bool reset_{false};
 };
@@ -323,7 +406,7 @@ std::size_t parse(const char *text, float *values, std::size_t capacity)
     {
         char *end = nullptr;
         const float value = std::strtof(cursor, &end);
-        if (end == cursor)
+        if (end == cursor || !std::isfinite(value))
         {
             break;
         }
@@ -347,19 +430,7 @@ int main()
         }
         if (std::strncmp(line, "init", 4U) == 0)
         {
-            std::array<float, 2U * MODULES> values{};
-            std::array<kinematics::ModulePosition, MODULES> modules{};
-            if (parse(line + 4, values.data(), values.size()) != values.size())
-            {
-                std::printf("error init 需要 %zu 个数\n", values.size());
-                std::fflush(stdout);
-                return 1;
-            }
-            for (std::size_t i = 0U; i < MODULES; ++i)
-            {
-                modules[i] = kinematics::ModulePosition{values[2U * i], values[2U * i + 1U]};
-            }
-            std::printf(sil.init(modules) ? "ok %zu\n" : "error 参数无效 %zu\n", STEP_FIELDS);
+            std::printf(sil.init(line + 4) ? "ok %zu\n" : "error 参数无效 %zu\n", STEP_FIELDS);
             std::fflush(stdout);
             continue;
         }
@@ -381,7 +452,11 @@ int main()
             }
             StepInput input{};
             std::memcpy(&input, values.data(), sizeof(input));
-            sil.step(input);
+            if (!sil.step(input))
+            {
+                std::puts("error 底盘 CAN 收发失败");
+                return 1;
+            }
             sil.write();
             continue;
         }

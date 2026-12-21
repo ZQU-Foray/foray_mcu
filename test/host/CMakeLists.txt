@@ -376,10 +376,18 @@ host_test(fold_gimbal NO_TEST
 foreach(scenario enable gravity tilt spin_permitted rate_limits tuning reject)
     add_test(NAME fold_gimbal_${scenario} COMMAND test_fold_gimbal ${scenario})
 endforeach()
-# 步兵整车的软件在环：由 tool/robot_model/demo_infantry.py 启动，经标准输入输出与 MuJoCo 一问一答，不登记成测试。
+# 步兵整车的软件在环：协议回归只需 Python 标准库，完整物理仿真由 demo_infantry.py 驱动。
 host_test(infantry_sil NO_TEST
     SOURCES sil/infantry_sil.cpp
-    LINK app_gimbal app_chassis lib_kinematics platform_mock)
+    LINK app_gimbal app_chassis app_actuator lib_estimate driver_motor_dji platform_mock)
+host_test(infantry_force SOURCES sil/force_test.cpp LINK app_chassis lib_estimate platform_mock)
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME infantry_sil_chassis COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/sil/chassis_test.py" "$<TARGET_FILE:test_infantry_sil>")
+    add_test(NAME infantry_sil_params COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tool/robot_model/export_chassis.py" --check)
+endif()
 host_test(gimbal NO_TEST
     SOURCES unit/gimbal/gimbal_test.cpp
     LINK app_gimbal app_actuator driver_motor_dm platform_mock)

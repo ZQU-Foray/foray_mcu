@@ -18,7 +18,10 @@
 | `linkage.py` | 平面连杆：四连杆扫描、霍肯连杆悬挂轨迹、减震器弹簧换到轮心 |
 | `spiral_plate.py` | 舵向蚊香板的扭转刚度（中面截面的平面应力有限元） |
 | `build_infantry.py` | 生成 `infantry/infantry.urdf`、`infantry.xml`（MuJoCo）、`model.json`、`mass_table.csv`，以及减面网格 `infantry/meshes/` |
-| `demo_infantry.py` | 软件在环演示（Decision-20261220-01）：MuJoCo 算物理，C++ 程序 `test_infantry_sil`（`test/host/sil/infantry_sil.cpp`）跑上车用的逻辑——云台是固件里的能力 `gimbal::FoldGimbal`（折叠两态、小陀螺联锁、跟随窗口、世界系瞄准、关节控制律与重力前馈，Decision-20261220-02），C++ 拿到的测量与实车一样（板载 IMU 随大 yaw、四个关节角），另有底盘跟随与舵轮逆解；Python 只按剧本当操作手，舵向、轮速的底层闭环用简单 PD 代替。`--check` 不开窗口跑两个循环，检查行为并打印误差与刚度 |
+| `demo_infantry.py` | 软件在环演示。MuJoCo 算物理，`test_infantry_sil` 跑固件的四关节云台 `FoldGimbal`、底盘 `SwerveChassis` 与两路 `DjiMotor`。Python 给操作请求，传递测量和力矩 |
+| `compare_chassis.py` | 按反馈、场景和控制组批量启动独立的 SIL 进程，记录状态、分配、ESO、轮地接触、滑移和功率 |
+| `plot_chassis.py` | 从单次力控试验记录生成同一时间窗的速度、合力与四轮力矩曲线 |
+| `export_chassis.py` | 从步兵底盘 profile 导出电调 ID、机械标定和控制参数到 `test/host/sil/infantry_chassis_params.hpp`，`--check` 只检查同步 |
 | `export_gimbal.py` | 导出步兵云台的链与折叠四连杆参数，并用 MuJoCo 生成对照数据，写 `test/host/unit/kinematics/infantry_gimbal_model.hpp`（Decision-20261219-02）与固件用的 `config/profiles/infantry_gimbal_dm_mc02/gimbal_model.hpp`（Decision-20261220-02）；改了质量或 CAD 后重跑 |
 | `package_infantry.py` | 打包给其他组做仿真：MJCF、URDF、两份引用到的网格（改成 ASCII 文件名，对照表 `meshes/index.csv`）、质量表、报告与 `使用说明.md`（约定、关节与执行器表、估计值），写到 `build/robot_model/infantry_sim_<日期>_<提交>.zip`；不含控制程序 |
 | `render_infantry.py` | 加载 MuJoCo 模型、静置仿真、出图（`infantry/render/`），或打开交互窗口 |
@@ -31,8 +34,7 @@ URDF 与 MJCF 引用 `infantry/meshes/`，要显示外形得先在本机跑一�
 
 ## 环境
 
-需要 numpy、scipy、trimesh、fast-simplification（减面）、shapely 与 networkx（截面）、matplotlib、pillow；MuJoCo 只有
-`render_infantry.py`、`analyze_infantry.py` 要。2026-12-19 在一台 Linux 虚拟机上 `import mujoco` 直接崩溃（非法指令），在 Windows（Python 3.14、MuJoCo 4.2.0）上正常；建模、渲染、分析、导出、演示脚本都在 Windows 上跑过（建模也在 Linux 上跑过，两边的输出只差浮点噪声与等价的四元数符号）。生成的文本一律写成 LF。蚊香板的有限元在 0.1 mm 网格时约占 1 GB 内存。
+需要 numpy、scipy、trimesh、fast-simplification（减面）、shapely 与 networkx（截面）、matplotlib、pillow；渲染、分析、云台参数导出和软件在环演示需要 MuJoCo。2026-12-19 在一台 Linux 虚拟机上 `import mujoco` 直接崩溃（非法指令），在 Windows（Python 3.14、MuJoCo 4.2.0）上正常；建模、渲染、分析、导出、演示脚本都在 Windows 上跑过（建模也在 Linux 上跑过，两边的输出只差浮点噪声与等价的四元数符号）。生成的文本一律写成 LF。蚊香板的有限元在 0.1 mm 网格时约占 1 GB 内存。
 
 ```sh
 python -m venv .venv-model
@@ -54,8 +56,11 @@ python tool/robot_model/analyze_infantry.py
 软件在环演示要先编出 C++ 程序 `test_infantry_sil`（宿主测试工程里的一个 target）。Linux 上就是 host-tests：
 
 ```sh
-cmake --preset host-tests && cmake --build --preset host-tests --target test_infantry_sil
-python tool/robot_model/demo_infantry.py --sil build/host-tests/test/host/test_infantry_sil
+cmake --preset host-tests -B build/infantry-sil
+cmake --build build/infantry-sil --target test_infantry_sil test_infantry_force
+ctest --test-dir build/infantry-sil -R 'infantry_(sil|force)' --output-on-failure
+python tool/robot_model/demo_infantry.py --sil build/infantry-sil/test/host/test_infantry_sil --check
+# 去掉 --check 打开窗口
 ```
 
 Windows 上没有本机编译器时，可以用 pip 的 `ziglang`（clang）。仓库的宿主构建按 GCC 零告警，clang 会多报几处
@@ -75,7 +80,33 @@ cmake --build %TEMP%\foray_host_tests --target test_infantry_sil
 python tool/robot_model/demo_infantry.py            # 默认在 %TEMP%\foray_host_tests 与 build/host-tests 里找
 ```
 
-改了 C++ 只需重编 `test_infantry_sil`。仿真里的参数（机构范围、过渡俯仰、增益）在 `infantry_sil.cpp` 开头，
+### 底盘闭环与验证
+
+- 改了 `config/profiles/infantry_chassis_dm_mc02/params.hpp` 的底盘参数后运行 `python tool/robot_model/export_chassis.py`，重编 `test_infantry_sil`。宿主程序只包含生成的快照。仿真在内存里打开 `vehicle.enabled`，保留 profile 的 PID、限幅、轮径、舵轴位置、舵零位与方向。实车的在线调参和 Flash 快照不会自动带入。
+- 每 1 ms，Python 发四轮、四舵的角度和角速度，顺序都是左上、左下、右下、右上。`chassis_bus.hpp` 按装配方向与传动比还原转子读数，量化为 8192 格/圈和整数 rpm，经两路 Mock CAN 回送。固件驱动解码后，`SwerveChassis` 执行对位、指令整形和逆解。默认 P 使用轮速 PI 和舵向串级控制。力控组在发送前用力控输出替换暂存的 PID 命令。两路控制帧的电流指令按型号转矩常数换回关节力矩，Python 写给 MuJoCo。复位会禁止一拍出力，重新对位时车轮力矩应为零。
+- 指令通过 topic 每 2 ms 更新，未模拟 RS485 传输、总线排队与丢帧。仲裁仅模拟小陀螺联锁，云台 IMU 取刚体真值。电调假设电流立即跟随，下一拍反馈该电流，温度固定 30 ℃。模型的执行器仍按 MJCF 限幅，轮地摩擦和电机损耗待实测校准。
+- CMake 找到 Python 3 时，CTest 检查参数同步、八轴速度扰动、对位、指令周期、失能和复位。无需安装 MuJoCo。
+- `--check` 另需网格与 MuJoCo。先从静止分别直行、横移和自转，读取车体原点在车体系的速度，检查进入 RUN 后第 3 秒均值。再跑两个 40 s 循环，检查八轴出力、复位撤力和恢复、云台折叠与联锁。第一个循环 10–12 s 取云台系前进速度，14–21 s 取底盘自转角速度。复合动作只检查方向和量级（请求的 50%–150%），不能据此判定实车跟踪精度。
+
+### 底盘力控五组对照
+
+见[验证方案](../../docs/ai/decisions/2026-12-20-步兵底盘力控MuJoCo验证方案.md)和[五组实测报告](../../docs/ai/decisions/2026-12-20-步兵底盘力控五组对照.md)。默认 `--group P --feedback truth`。A 采用解析投影，B 采用带驱动力矩上下界的最小二乘。两者均用整车动力学前馈、车速外环和舵向二阶 LADRC。后缀 0 关闭轮侧修正，1 开启轮速误差一阶 LADRC。两档反馈均走模拟 CAN。truth 给底盘外环车体真值，sensors 使用轮速里程计与量化的模拟陀螺 z 轴，航向由积分得到。P 不使用新增外环。
+
+在仓库根目录执行，下面的 `SIL` 路径对应 Linux 宿主构建。Windows 本机编译时用自己的 exe 路径替换。结果目录需独立，完整一轮约需 1.6 GB。
+
+```sh
+SIL=build/infantry-sil/test/host/test_infantry_sil
+python tool/robot_model/demo_infantry.py --sil "$SIL" --group A1 --feedback sensors
+python tool/robot_model/demo_infantry.py --sil "$SIL" --group B1 --feedback sensors --check
+python tool/robot_model/compare_chassis.py --sil "$SIL" --jobs 4 --out build/force-run
+python tool/robot_model/plot_chassis.py build/force-run/sensors-A1-G0.npz --start 8 --end 22
+```
+
+- 只跑基准地面单轴和联动，可加 `--scenes forward side spin G0 --feedback sensors`。中断后在同一命令末尾加 `--resume`，核对运行清单后复用完整的 NPZ，重算汇总并补齐缺项。改了场景脚本、网格或参数请换输出目录重跑。
+- 输出包括 `run.json`、`summary.csv` 与按反馈、组别、场景命名的逐毫秒 NPZ。程序跑完整批后只要有一项失败就返回 1。G1 横移保留 8 秒判据，延长到 20 秒只用于定位超时。判读时同时查看运动指标，状态通过不代表达到实车精度。
+- `plot_chassis.py` 输出在记录旁的 `plots/`，需要中文字体，WSL 可加 `--font /mnt/c/Windows/Fonts/msyh.ttc`。图中 20 ms 平均只用于展示，NPZ 保留原采样率。
+
+改了 C++ 只需重编 `test_infantry_sil`。云台仿真参数（机构范围、过渡俯仰、增益）在 `infantry_sil.cpp` 开头，
 与固件的 `config/profiles/infantry_gimbal_dm_mc02/params.hpp` 手工保持一致（测试不能依赖 config；力矩上限仿真用 7 N·m、
 台架先用 3 N·m）。机构范围是占位值，待设计者核对。
 

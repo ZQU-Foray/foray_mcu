@@ -3,11 +3,10 @@
 
 Python 这边只做两件事：
 - 当"操作手"：按剧本给请求（展开/收起、底盘模式、世界系瞄准方向、云台系平移速度）；
-- 当"底层"：把 MuJoCo 的测量交给 C++，把 C++ 回的关节力矩写进执行器；舵向、轮速的底层闭环用简单 PD 代替。
+- 当"底层"：把 MuJoCo 的测量交给 C++，把 C++ 回的关节力矩写进执行器。
 
-云台跑的是固件里的能力 `gimbal::FoldGimbal`（折叠两态、小陀螺联锁、跟随窗口、世界系瞄准、关节控制律与
-重力前馈），底盘跟随与舵轮逆解也在 C++ 里（`test/host/sil/infantry_sil.cpp`，Decision-20261220-01、-02），
-每 1 ms 一问一答。C++ 拿到的测量与实车一样：板载 IMU（与大 yaw 固连）的姿态与角速度、四个关节的角与角速度。
+每 1 ms 运行固件的 FoldGimbal、SwerveChassis 和两路 DjiMotor。底盘指令每 2 ms 更新。
+MuJoCo 提供大 yaw 刚体的姿态与角速度、十二个关节的角度与角速度，接收关节侧力矩。
 
 剧本一个循环 40 s：
    0–4  s  收起；瞄准左右摆，大 yaw 被钳在跟随窗口里、底盘跟着转；2 s 起请求小陀螺（应被拒绝）
@@ -27,7 +26,6 @@ Python 这边只做两件事：
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import os
 import subprocess
@@ -53,8 +51,9 @@ ACTUATOR = {
     "fold_motor": "fold",
     "pitch": "pitch",
 }
-STEER_GAINS = (8.0, 0.15)
-WHEEL_GAIN = 1.5
+CHASSIS_JOINTS = tuple(f"{kind}_{i}" for kind in ("wheel", "steer") for i in MODULES)
+DISABLED, ALIGN, RUN = 0, 1, 2
+CHASSIS_PHASES = ("失能", "对位", "运行", "手动")
 
 FOLLOW, SPIN, FREE = 1, 2, 3
 FOLD_NAMES = ("收起", "展开中", "展开", "收起中")
@@ -130,6 +129,7 @@ def find_sil(explicit: str | None) -> Path:
     for build in (
         Path(tempfile.gettempdir()) / "foray_host_tests",
         ROOT / "build" / "host-tests",
+        ROOT / "build" / "infantry-sil",
     ):
         candidates += [
             build / "test" / "host" / name
@@ -143,10 +143,14 @@ def find_sil(explicit: str | None) -> Path:
     )
 
 
+GROUPS = ("P", "A0", "A1", "B0", "B1")
+FEEDBACK = ("truth", "sensors")
+
+
 class Sil:
     """C++ 程序：一行请求，一行回答。"""
 
-    def __init__(self, path: Path, modules: list[tuple[float, float]]) -> None:
+    def __init__(self, path: Path, group: str, feedback: str) -> None:
         self.process = subprocess.Popen(
             [str(path)],
             stdin=subprocess.PIPE,
@@ -154,11 +158,10 @@ class Sil:
             text=True,
             bufsize=1,
         )
-        flat = " ".join(f"{x:.6f} {y:.6f}" for x, y in modules)
-        reply = self.ask(f"init {flat}")
-        if not reply.startswith("ok"):
-            raise SystemExit(f"C++ 初始化失败：{reply}")
-        self.fields = int(reply.split()[1])
+        reply = self.ask(f"init {group} {feedback}")
+        if reply != "ok 44":
+            self.close()
+            raise SystemExit(f"SIL 协议不匹配，请重新编译 test_infantry_sil：{reply}")
 
     def ask(self, line: str) -> str:
         assert self.process.stdin is not None and self.process.stdout is not None
@@ -190,12 +193,18 @@ class Reply:
     torque: list[float]
     target: list[float]
     chassis: tuple[float, float, float]
-    modules: list[tuple[float, float]]  # (舵角, 轮线速度 m/s)
+    phase: int
+    reason: int
+    chassis_torque: list[float]  # 四轮、四舵，各按 1–4 排列，N·m
+
+    diagnostics: list[float]
 
     @staticmethod
     def parse(line: str) -> Reply:
         v = line.split()
         f = [float(x) for x in v[5:]]
+        if len(v) != 69 or not all(map(math.isfinite, f)):
+            raise ValueError(f"SIL 输出异常：{line}")
         return Reply(
             valid=v[0] == "1",
             fold=int(v[1]),
@@ -208,21 +217,31 @@ class Reply:
             torque=f[3:7],
             target=f[7:11],
             chassis=(f[11], f[12], f[13]),
-            modules=[(f[14 + 2 * i], f[15 + 2 * i]) for i in range(4)],
+            phase=int(v[19]),
+            reason=int(v[20]),
+            chassis_torque=f[16:24],
+            diagnostics=f[24:],
         )
 
 
 class Demo:
-    def __init__(self, sil_path: Path) -> None:
-        self.model = mujoco.MjModel.from_xml_path(str(OUT / "infantry.xml"))
-        self.data = mujoco.MjData(self.model)
-        info = json.loads((OUT / "model.json").read_text(encoding="utf-8"))
-        geometry = info["geometry"]["modules"]
-        positions = [tuple(geometry[str(i)]["steer_axis_xy_m"]) for i in MODULES]
-        self.radius = float(
-            np.mean([geometry[str(i)]["wheel_radius_m"] for i in MODULES])
+    def __init__(self, sil_path: Path, group="P", feedback="truth", model=None) -> None:
+        self.model = (
+            model
+            if model is not None
+            else mujoco.MjModel.from_xml_path(str(OUT / "infantry.xml"))
         )
-        self.sil = Sil(sil_path, positions)
+        self.data = mujoco.MjData(self.model)
+        self.sil = Sil(sil_path, group, feedback)
+        self.feedback = feedback
+        self._positions = {
+            j: self.model.jnt_qposadr[self.model.joint(j).id]
+            for j in (*GIMBAL, *CHASSIS_JOINTS, "fold")
+        }
+        self._rates = {
+            j: self.model.jnt_dofadr[self.model.joint(j).id] for j in self._positions
+        }
+        self._actuators = {self.model.actuator(i).name: i for i in range(self.model.nu)}
         self.chassis = self.model.body("chassis").id
         self.big_yaw = self.model.body("big_yaw").id  # 板载 IMU 与它固连
         self.substeps = max(1, round(CONTROL_DT / self.model.opt.timestep))
@@ -239,15 +258,15 @@ class Demo:
 
     # ------------------------------------------------------------------ 读写
     def q(self, joint: str) -> float:
-        return float(self.data.qpos[self.model.jnt_qposadr[self.model.joint(joint).id]])
+        return float(self.data.qpos[self._positions[joint]])
 
     def v(self, joint: str) -> float:
-        return float(self.data.qvel[self.model.jnt_dofadr[self.model.joint(joint).id]])
+        return float(self.data.qvel[self._rates[joint]])
 
     def actuate(self, actuator: str, torque: float) -> None:
-        index = self.model.actuator(actuator).id
+        index = self._actuators[actuator]
         low, high = self.model.actuator_ctrlrange[index]
-        self.data.ctrl[index] = float(np.clip(torque, low, high))
+        self.data.ctrl[index] = min(max(torque, low), high)
 
     def rotation(self) -> np.ndarray:
         return self.data.xmat[self.chassis].reshape(3, 3)  # 车体系 → 世界系
@@ -259,6 +278,14 @@ class Demo:
         self.last_yaw = yaw
         return self.yaw_unwrapped
 
+    def chassis_velocity(self) -> np.ndarray:
+        """物理模型车体系的 vx、vy、wz，用于独立核对运动。"""
+        velocity = np.zeros(6)
+        mujoco.mj_objectVelocity(
+            self.model, self.data, mujoco.mjtObj.mjOBJ_XBODY, self.chassis, velocity, 1
+        )
+        return velocity[[3, 4, 2]]
+
     def imu(self) -> tuple[np.ndarray, np.ndarray]:
         """板载 IMU（与大 yaw 固连）：大 yaw 系 → 世界系的四元数 wxyz，大 yaw 系的角速度。"""
         # mjOBJ_XBODY 是刚体系（与 xquat 同一个系）；mjOBJ_BODY 是惯性主轴系，轴向不同
@@ -269,10 +296,17 @@ class Demo:
         return self.data.xquat[self.big_yaw].copy(), velocity[:3].copy()
 
     # ------------------------------------------------------------------ 一拍
-    def control(self) -> Reply:
-        r = self.request = script(self.t)
+    def control(self, request: Request) -> Reply:
+        r = self.request = request
         self.chassis_yaw()  # 只为 pointing() 记连续的底盘 yaw；C++ 自己由 IMU 与大 yaw 关节角算
         attitude, gyro = self.imu()
+        vx, vy, wz = self.chassis_velocity()
+        yaw = self.last_yaw
+        if self.feedback == "sensors":
+            # 只传递模拟陀螺的 z 轴（±2000 °/s，16 位）。车速由 C++ 里程计提供。
+            vx = vy = yaw = 0.0
+            lsb = math.radians(2000) / 32768
+            wz = max(-32768, min(32767, round(wz / lsb))) * lsb
         values = [
             1.0 if r.deploy else 0.0,
             float(r.mode),
@@ -287,32 +321,31 @@ class Demo:
             *gyro,
             *(self.q(j) for j in GIMBAL),
             *(self.v(j) for j in GIMBAL),
-            *(self.q(f"steer_{i}") for i in MODULES),
+            *(self.q(j) for j in CHASSIS_JOINTS),
+            *(self.v(j) for j in CHASSIS_JOINTS),
+            vx,
+            vy,
+            wz,
+            yaw,
         ]
         reply = Reply.parse(
-            self.sil.ask("step " + " ".join(f"{x:.7g}" for x in values))
+            self.sil.ask("step " + " ".join(f"{x:.9g}" for x in values))
         )
         self.reply = reply
         for joint, torque in zip(GIMBAL, reply.torque):
             self.actuate(ACTUATOR[joint], torque if reply.valid else 0.0)
-        kp, kd = STEER_GAINS
-        for i, (steer, speed) in zip(MODULES, reply.modules):
-            delta = wrap(steer - self.q(f"steer_{i}"))
-            self.actuate(f"steer_{i}", kp * delta - kd * self.v(f"steer_{i}"))
-            # 轮关节的正向沿舵向 +x 滚动
-            self.actuate(
-                f"wheel_{i}", WHEEL_GAIN * (speed / self.radius - self.v(f"wheel_{i}"))
-            )
+        for joint, torque in zip(CHASSIS_JOINTS, reply.chassis_torque):
+            self.actuate(joint, torque)
         return reply
 
-    def step(self) -> Reply:
+    def step(self, request: Request | None = None) -> Reply:
         if self.data.time < self.last_sim_time - 1e-9:
             # 窗口里点了 Reset：物理状态回到初始，C++ 这边也要像实车重新使能一样复位，
             # 否则大 yaw 的目标曲线还停在复位前累计的圈数上
             self.sil.ask("reset")
             self.yaw_unwrapped = self.last_yaw = 0.0
             self.resets += 1
-        reply = self.control()
+        reply = self.control(request if request is not None else script(self.t))
         self.data.xfrc_applied[self.pitch_head, :] = 0.0
         self.data.xfrc_applied[self.pitch_head, 2] = -self.push
         for _ in range(self.substeps):
@@ -332,9 +365,52 @@ class Demo:
 
 
 # ---------------------------------------------------------------------- 检查
-def check(sil_path: Path) -> int:
-    demo = Demo(sil_path)
-    failures: list[str] = []
+def check_chassis(sil_path: Path, group="P", feedback="truth") -> list[str]:
+    """从静止分别施加三个单轴指令。等待对位，取进入 RUN 后第 3 秒的均值。"""
+    failures = []
+    for name, target in (
+        ("直行", (0.4, 0.0, 0.0)),
+        ("横移", (0.0, 0.4, 0.0)),
+        ("自转", (0.0, 0.0, 1.0)),
+    ):
+        demo = Demo(sil_path, group, feedback)
+        request = Request(False, FREE, 0.0, 0.0, *target)
+        samples = []
+        run_at = None
+        try:
+            for tick in range(8000):
+                reply = demo.step(request)
+                if reply.phase == ALIGN and any(reply.chassis_torque[:4]):
+                    failures.append(f"{name}对位中车轮出力")
+                    break
+                if reply.phase != RUN:
+                    if run_at is not None or (tick and reply.phase != ALIGN):
+                        failures.append(f"{name}异常停机，原因 {reply.reason}")
+                        break
+                    continue
+                if run_at is None:
+                    run_at = tick
+                if tick - run_at >= 2000:
+                    samples.append(demo.chassis_velocity())
+                    if len(samples) == 1000:
+                        break
+        finally:
+            demo.sil.close()
+        if len(samples) != 1000:
+            failures.append(f"{name}未在 8 s 内完成对位和运行")
+            continue
+        mean = np.mean(samples, axis=0)
+        print(
+            f"{name}：第 {run_at} ms 进入 RUN，车体系均值 vx、vy、wz = {np.round(mean, 3)}"
+        )
+        if not np.allclose(mean, target, atol=[0.08, 0.08, 0.2], rtol=0):
+            failures.append(f"{name}速度或方向异常")
+    return failures
+
+
+def check(sil_path: Path, group="P", feedback="truth") -> int:
+    failures = check_chassis(sil_path, group, feedback)
+    demo = Demo(sil_path, group, feedback)
     spin_while_not_deployed = 0
     theta_excess = 0.0
     target_excess = 0.0
@@ -352,6 +428,11 @@ def check(sil_path: Path) -> int:
     after_reset = 0.0  # 复位后 3 s 内大 yaw 的最大角速度
     not_running = 0  # 连续几拍云台没在出力
     enable_ticks = 0  # 最长的一段使能等待，拍
+    recovered = False
+    align_ticks = 0
+    peak = np.zeros(8)
+    spin_rates = []
+    forward_speeds = []
     started = time.perf_counter()
     try:
         while demo.t < 2 * CYCLE_S:
@@ -364,7 +445,33 @@ def check(sil_path: Path) -> int:
                 mujoco.mj_resetData(demo.model, demo.data)
                 mujoco.mj_forward(demo.model, demo.data)
                 reset_done = True
+            resets = demo.resets
             reply = demo.step()
+            if demo.resets != resets:
+                if reply.phase != DISABLED or any(reply.chassis_torque):
+                    failures.append("复位时底盘没有撤销全部力矩")
+            elif reply.phase == ALIGN and reset_done and not recovered:
+                align_ticks += 1
+                if any(reply.chassis_torque[:4]) or reply.reason:
+                    failures.append("复位对位时车轮出力或底盘异常")
+                    break
+            elif demo.t > 0.002 and (reply.phase != RUN or reply.reason):
+                failures.append(
+                    f"t = {demo.t:.3f} s：底盘退出 RUN，阶段 {reply.phase}，原因 {reply.reason}"
+                )
+                break
+            elif reset_done and reply.phase == RUN:
+                recovered = True
+            peak = np.maximum(peak, np.abs(reply.chassis_torque))
+            # 用物理模型车体系速度核对实际运动，避开加速与复位。
+            if 10 < demo.t < 12 or 14 < demo.t < 21:
+                vx, vy, wz = demo.chassis_velocity()
+                if demo.t < 12:
+                    forward_speeds.append(
+                        vx * math.cos(reply.theta) + vy * math.sin(reply.theta)
+                    )
+                else:
+                    spin_rates.append(wz)
             if reset_done and demo.t < RESET_AT + 3.0:
                 after_reset = max(after_reset, abs(demo.v("big_yaw")))
             if pushing or any(at + 0.2 <= phase < at + 1.0 for at in PUSHES.values()):
@@ -430,7 +537,7 @@ def check(sil_path: Path) -> int:
     elapsed = time.perf_counter() - started
 
     print(
-        f"跑了 {2 * CYCLE_S:.0f} s 仿真，用时 {elapsed:.1f} s（{elapsed / (2 * CYCLE_S) * 1000:.2f} ms/仿真 ms）"
+        f"跑了 {demo.t:.3f} s 仿真，用时 {elapsed:.1f} s（{elapsed / demo.t:.3f} ms/仿真 ms）"
     )
     print("折叠状态的变化：" + "，".join(f"{t:.2f} s {n}" for t, n in transitions))
     print(f"未展开时批准小陀螺的拍数：{spin_while_not_deployed}")
@@ -462,6 +569,20 @@ def check(sil_path: Path) -> int:
     print(
         f"模拟 Reset 后 3 s 内大 yaw 最大角速度：{after_reset:.2f} rad/s（C++ 收到复位 {demo.resets} 次）"
     )
+    print(f"复位后底盘对位 {align_ticks} 拍")
+    print("四轮、四舵峰值力矩（N·m）：", np.round(peak, 3))
+    if not recovered:
+        failures.append("复位后未恢复 RUN")
+    if demo.resets != 1 or min(peak) <= 0:
+        failures.append("未覆盖复位或有底盘关节从未出力")
+    for name, samples, target in (
+        ("跟随时云台系前进速度（m/s）", forward_speeds, 0.4),
+        ("小陀螺角速度（rad/s）", spin_rates, SPIN_RATE),
+    ):
+        mean = float(np.mean(samples)) if samples else math.nan
+        print(f"{name}：均值 {mean:.3f}，请求 {target:.3f}")
+        if not 0.5 * target < mean < 1.5 * target:
+            failures.append(f"{name}偏离请求过大")
     if after_reset > 8.0:
         failures.append("Reset 后大 yaw 转得太快")
     if spin_while_not_deployed:
@@ -477,10 +598,10 @@ def check(sil_path: Path) -> int:
     return 1 if failures else 0
 
 
-def interactive(sil_path: Path) -> int:
+def interactive(sil_path: Path, group="P", feedback="truth") -> int:
     from mujoco import viewer
 
-    demo = Demo(sil_path)
+    demo = Demo(sil_path, group, feedback)
     last_print = -1.0
     try:
         with viewer.launch_passive(demo.model, demo.data) as handle:
@@ -498,8 +619,8 @@ def interactive(sil_path: Path) -> int:
                     last_print = demo.t
                     r, q = demo.reply, demo.request
                     print(
-                        f"t = {demo.t % CYCLE_S:5.1f} s  {FOLD_NAMES[r.fold]:<4s} "
-                        f"请求 {MODE_NAMES[q.mode]:<4s} 批准 {MODE_NAMES[r.mode]:<4s} "
+                        f"{group} {feedback} t = {demo.t % CYCLE_S:5.1f} s  {FOLD_NAMES[r.fold]:<4s} "
+                        f"底盘 {CHASSIS_PHASES[r.phase]:<4s} 请求 {MODE_NAMES[q.mode]:<4s} 批准 {MODE_NAMES[r.mode]:<4s} "
                         f"θ = {math.degrees(r.theta):+6.1f}°（允许 ±{math.degrees(r.bound):5.1f}°）",
                         flush=True,
                     )
@@ -515,9 +636,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--sil", help="test_infantry_sil 的路径")
+    parser.add_argument(
+        "--group",
+        choices=GROUPS,
+        default="P",
+        help="P 原 PID，A 解析，B 约束优化，1 打开轮侧误差修正",
+    )
+    parser.add_argument("--feedback", choices=FEEDBACK, default="truth")
     args = parser.parse_args()
     sil = find_sil(args.sil)
-    return check(sil) if args.check else interactive(sil)
+    return (check if args.check else interactive)(sil, args.group, args.feedback)
 
 
 if __name__ == "__main__":

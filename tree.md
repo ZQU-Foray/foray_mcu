@@ -60,7 +60,7 @@ foray_mcu/
 ├── legacy/                   迁移源的 README 与既有架构图（源码已在 P2、P2.5 全部搬出）
 │   ├── .docs/images/         既有架构图
 │   └── README.md
-├── test/host/                宿主测试（由根工程 host-tests preset 引入，ctest；见 test/host/README.md）；`sil/` 是整车软件在环程序（由 tool/robot_model/demo_infantry.py 驱动，Decision-20261220-01）
+├── test/host/                宿主测试（由根工程 host-tests preset 引入，ctest；见 test/host/README.md）；`sil/` 是整车软件在环程序（云台、底盘、力控对照、模拟电调和底盘参数快照，由 tool/robot_model 下的演示与批量脚本驱动）
 ├── test/host_sim/            宿主后端的联调测试（由 host-sim preset 引入）：自建 PTY 扮上位机，验握手、判活与断开（Decision-20261113-01）
 ├── test/framework/           框架独立构建用：template_check.cpp 显式实例化只有头文件的模板（F1，Decision-20261031-06）
 ├── test/data/imu/            真实 IMU 数据（原固件静态陀螺采集 ×2）
@@ -69,6 +69,7 @@ foray_mcu/
 ├── test/data/board_link/     板间链路标准帧 golden_v1.txt（31 条，由 tool/board_link/make_golden.py 生成）
 ├── test/data/chassis/        步兵底盘关节的架空辨识数据（舵、轮的力矩脉冲与舵的摩擦扫描，tool/control/identify_joint.py 用）
 ├── tool/debug/               SWD 只读轮询、bringup 上板探测（bringup_probe.py）、板间 RS485 双板探测（L1 自检 link_check_probe.py、L3 两个节点 board_link_probe.py）、云台调参探测（gimbal_probe.py）、底盘关节的架空辨识采集（chassis_ident_probe.py）、DM-MC01 的 bringup 探测（dm_mc01_probe.py）、IMU 采集与加热日志解码（Python）
+├── tool/robot_model/         步兵整车模型、参数导出、MuJoCo 软件在环演示和力控对照评测（见该目录 README.md）
 ├── tool/control/             控制律的设计与辨识工具（lqr_design.py、identify_axis.py、identify_joint.py、models.py；Decision-20261106-01）
 ├── tool/robolink/            上位机链路的 PC 端探测与标准帧生成（link_probe.py、make_golden.py）
 ├── tool/referee/             裁判系统标准帧生成与串口回放（make_golden.py、replay.py；Decision-20261126-01）
