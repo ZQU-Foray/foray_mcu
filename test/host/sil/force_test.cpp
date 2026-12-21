@@ -29,8 +29,12 @@ void check_allocation()
         assert(ForceAllocation::solve(cols, request, R, PREVIOUS, LOWER, UPPER, f));
         Wrench residual{-request[0], -request[1], -request[2]};
         for (std::size_t i = 0; i < 4; ++i)
+        {
             for (std::size_t j = 0; j < 3; ++j)
+            {
                 residual[j] += cols[i][j] * f[i];
+            }
+        }
         for (std::size_t i = 0; i < 4; ++i)
         {
             const auto &c = cols[i];
@@ -61,15 +65,23 @@ int main()
         assert(controller.step(r, {}, 0));
         const auto &out = controller.output();
         for (float force : out.force)
+        {
             assert(std::fabs(force - 21.76F * 3.0F * 0.4F / 4.0F) < 0.05F);
+        }
         r.axes[0].velocity_rad_per_second = 15.0F;
         for (int tick = 0; tick < 30; ++tick)
+        {
             assert(controller.step(r, {}, 0));
+        }
         assert(controller.step(r, {}, 0));
         if (group == ForceGroup::A1 || group == ForceGroup::B1)
+        {
             assert(out.correction[0] < 0);
+        }
         else
+        {
             assert(out.correction[0] == 0);
+        }
         r.phase = Phase::DISABLED;
         assert(controller.step(r, {}, 0));
         assert(out.wheel[0] == 0 && out.steer[0] == 0);
@@ -82,6 +94,8 @@ int main()
         assert(controller.step(r, {-10, 0, 0}, 0));
         assert(!out.fallback);
         for (float torque : out.forward)
+        {
             assert(torque <= 2.46F && torque > 2.45F);
+        }
     }
 }

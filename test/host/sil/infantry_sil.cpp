@@ -18,12 +18,11 @@
 // 仿真按 4310 的 7 N·m，台架先用 3 N·m）。
 #include "actuator/safety_gate.hpp"
 #include "chassis/chassis.hpp"
-#include "sil/force_control.hpp"
-#include <chrono>
 #include "driver/motor/joint.hpp"
 #include "gimbal/fold_gimbal.hpp"
 #include "mock_os.hpp"
 #include "sil/chassis_bus.hpp"
+#include "sil/force_control.hpp"
 #include "sil/infantry_chassis_params.hpp"
 #include "topics/command.hpp"
 #include "topics/gimbal.hpp"
@@ -32,6 +31,7 @@
 #include "utils/math/basic_math.hpp"
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -134,17 +134,25 @@ class Sil
     {
         char group[4]{}, feedback[12]{};
         if (std::sscanf(options, "%3s %11s", group, feedback) != 2)
+        {
             return false;
+        }
         const char *groups[] = {"P", "A0", "A1", "B0", "B1"};
         unsigned id = 0;
         while (id < 5 && std::strcmp(groups[id], group) != 0)
+        {
             ++id;
+        }
         if (id == 5)
+        {
             return false;
+        }
         group_ = static_cast<chassis::ForceGroup>(id);
         sensors_ = std::strcmp(feedback, "sensors") == 0;
         if (!sensors_ && std::strcmp(feedback, "truth") != 0)
+        {
             return false;
+        }
         mock::reset();
         mock::set_now_us(DT_US);
         attitude_ = topics::imu::attitude.claim_publisher();
@@ -177,7 +185,9 @@ class Sil
         config.parameters.tunable.vehicle.enabled = 1U; // 只在仿真里打开整车模式
         if (!wheels_.init(config.wheels) || !steers_.init(config.steers) || !chassis_.init(config) ||
             !force_.init(group_, config.parameters.tunable.drive))
+        {
             return false;
+        }
         for (std::size_t i = 0; i < 4; ++i)
         {
             axes_[i] = config.wheels[i];
@@ -185,7 +195,9 @@ class Sil
         }
         safety_ = topics::safety::stop.claim_publisher();
         if (!safety_ || !gate_.init({axes_.data(), axes_.size(), {50000U}}))
+        {
             return false;
+        }
         safety_.publish({true, 0U, DT_US});
         gate_.step(DT_US);
         return true;
@@ -291,7 +303,9 @@ class Sil
             // 每个关节每拍只有一条命令上总线，PID 的输出不与前馈相加。
             const auto start = std::chrono::steady_clock::now();
             if (!force_.step(report, measured, yaw))
+            {
                 return false;
+            }
             elapsed_ns_ =
                 std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count();
             if (report.phase == chassis::Phase::RUN || report.phase == chassis::Phase::ALIGN)
@@ -300,7 +314,9 @@ class Sil
                 {
                     if (!axes_[i]->set_torque(force_.output().wheel[i]) ||
                         !axes_[i + 4]->set_torque(force_.output().steer[i]))
+                    {
                         return false;
+                    }
                 }
             }
         }
@@ -352,7 +368,9 @@ class Sil
         const auto write_values = [](const auto &values)
         {
             for (float x : values)
+            {
                 std::printf(" %.7g", static_cast<double>(x));
+            }
         };
         write_values(f.request);
         write_values(f.allocated);
@@ -364,7 +382,9 @@ class Sil
         write_values(f.wheel_disturbance);
         write_values(f.steer_disturbance);
         for (std::size_t i = 0; i < 4; ++i)
+        {
             std::printf(" %.7g", static_cast<double>(report.axes[i + 4].target));
+        }
         std::printf(" %d %lld\n", f.fallback ? 1 : 0, elapsed_ns_);
         std::fflush(stdout);
     }

@@ -34,7 +34,9 @@ class ForceAllocation
         {
             rhs[i] = dot(columns[i], request) + SMOOTHING * previous[i];
             for (std::size_t j = 0; j < 4; ++j)
+            {
                 h[i][j] = dot(columns[i], columns[j]);
+            }
             h[i][i] += REGULARIZATION + SMOOTHING;
         }
         for (unsigned mask = 0; mask < 81; ++mask)
@@ -48,19 +50,25 @@ class ForceAllocation
                 bound[i] = code % 3;
                 code /= 3;
                 if (bound[i] == 0)
+                {
                     continue;
+                }
                 x[i] = bound[i] == 1 ? lower[i] : upper[i];
                 for (std::size_t j = 0; j < 4; ++j)
                 {
                     if (j == i)
+                    {
                         continue;
+                    }
                     x[j] -= m[j][i] * x[i];
                     m[j][i] = m[i][j] = 0;
                 }
                 m[i][i] = 1;
             }
             if (!eliminate(m, x))
+            {
                 return false;
+            }
             bool valid = true;
             for (std::size_t i = 0; i < 4; ++i)
             {
@@ -71,7 +79,9 @@ class ForceAllocation
                 }
                 float gradient = -rhs[i];
                 for (std::size_t j = 0; j < 4; ++j)
+                {
                     gradient += h[i][j] * x[j];
+                }
                 constexpr float TOL = 0.0005F;
                 if ((bound[i] != 2 && gradient < -TOL) || (bound[i] != 1 && gradient > TOL))
                 {
@@ -95,19 +105,25 @@ class ForceAllocation
         for (std::size_t i = 0; i < 4; ++i)
         {
             if (!(m[i][i] > 0.0F))
+            {
                 return false;
+            }
             for (std::size_t j = i + 1; j < 4; ++j)
             {
                 const float scale = m[j][i] / m[i][i];
                 x[j] -= scale * x[i];
                 for (std::size_t k = i + 1; k < 4; ++k)
+                {
                     m[j][k] -= scale * m[i][k];
+                }
             }
         }
         for (std::size_t i = 4; i-- > 0;)
         {
             for (std::size_t j = i + 1; j < 4; ++j)
+            {
                 x[i] -= m[i][j] * x[j];
+            }
             x[i] /= m[i][i];
         }
         return true;

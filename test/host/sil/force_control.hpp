@@ -38,13 +38,23 @@ class ForceControl
         drive_ = drive;
         radius_ = std::hypot(drive.modules[0].x, drive.modules[0].y);
         if (!(radius_ > 0 && drive.wheel_radius_m > 0))
+        {
             return false;
+        }
         for (auto &o : wheel_eso_)
+        {
             if (!o.init({100.0F, WHEEL_GAIN, DT}))
+            {
                 return false;
+            }
+        }
         for (auto &o : steer_eso_)
+        {
             if (!o.init({200.0F, STEER_GAIN, DT}))
+            {
                 return false;
+            }
+        }
         reset();
         return true;
     }
@@ -71,7 +81,9 @@ class ForceControl
             const float c = std::cos(axis.position_rad), s = std::sin(axis.position_rad);
             columns[i] = {c, s, p.x * s - p.y * c};
             if (!steer_step(i, axis))
+            {
                 return false;
+            }
         }
         steering_ = true;
         // 对位通过当拍的 command 尚未走斜坡，与固件一致，从下一拍起推轮。
@@ -81,7 +93,9 @@ class ForceControl
             return true;
         }
         if (report.phase != Phase::RUN)
+        {
             return false;
+        }
         const auto &v = report.vehicle.command;
         out_.request = body_command(v, measured, yaw);
         WheelValues lower{}, upper{};
@@ -115,7 +129,9 @@ class ForceControl
         for (std::size_t i = 0; i < 4; ++i)
         {
             for (std::size_t k = 0; k < 3; ++k)
+            {
                 out_.allocated[k] += columns[i][k] * out_.force[i];
+            }
             out_.forward[i] = limit(drive_.wheel_radius_m * out_.force[i] + out_.inertia[i], WHEEL_LIMIT);
             float delta = 0;
             if (group_ == ForceGroup::A1 || group_ == ForceGroup::B1)
@@ -126,7 +142,9 @@ class ForceControl
                 if (!observer.update(axis.velocity_rad_per_second - out_.reference[i],
                                      axis.torque_newton_meter - previous.forward[i],
                                      DT))
+                {
                     return false;
+                }
                 out_.wheel_disturbance[i] = observer.disturbance();
                 const float bound = std::max(0.3F, 0.3F * std::fabs(out_.forward[i]));
                 const float compensation = limit(-0.5F * observer.disturbance() / WHEEL_GAIN, bound);
@@ -141,7 +159,9 @@ class ForceControl
                                            out_.wheel.end(),
                                            [](float torque) { return std::fabs(torque) >= WHEEL_LIMIT - 0.001F; });
         if (error * yaw_integral_ < 0 || (!saturated && std::fabs(out_.request[2] - out_.allocated[2]) < 0.5F))
+        {
             yaw_integral_ = limit(yaw_integral_ + 30.0F * error * DT, 5.0F);
+        }
         return true;
     }
 
@@ -161,9 +181,13 @@ class ForceControl
         acceleration_ = {};
         yaw_integral_ = 0;
         for (auto &o : wheel_eso_)
+        {
             o.reset();
+        }
         for (auto &o : steer_eso_)
+        {
             o.reset();
+        }
     }
 
     Wrench body_command(kinematics::ChassisVelocity v, kinematics::ChassisVelocity measured, float yaw)
@@ -193,7 +217,9 @@ class ForceControl
         auto &observer = steer_eso_[i];
         const float angle = observer.state(0) + math::wrap_pi(axis.position_rad - observer.state(0));
         if (!observer.update(angle, axis.torque_newton_meter, DT))
+        {
             return false;
+        }
         const float rate = math::wrap_pi(axis.target - last_target_[i]) / DT;
         last_target_[i] = axis.target;
         const float feed = steering_ && std::fabs(rate) <= 30.0F ? rate : 0.0F;
