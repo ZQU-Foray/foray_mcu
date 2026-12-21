@@ -225,6 +225,12 @@ framework_library(driver_protocol_board_link
     driver/protocol/board_link/board_link_frame.hpp)
 target_link_libraries(driver_protocol_board_link PRIVATE utils_crc)
 
+# 外挂陀螺仪链路共用板间链路帧层。
+framework_library(driver_protocol_imu_link
+    driver/protocol/imu_link/imu_link_messages.cpp
+    driver/protocol/imu_link/imu_link_messages.hpp)
+target_link_libraries(driver_protocol_imu_link PUBLIC driver_protocol_board_link)
+
 # 电流计分电板：AA 55 帧头、每路状态 + 电压/电流/功率、CRC-8。
 framework_library(driver_protocol_power_meter
     driver/protocol/power_meter/power_meter_frame.cpp

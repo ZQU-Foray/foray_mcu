@@ -331,6 +331,13 @@ host_test(bringup_dm
 host_test(bringup_link
     SOURCES unit/bringup/link_check_test.cpp
     LINK app_bringup platform_mock)
+# 外挂陀螺仪链路：消息检查与独立标准帧。
+host_test(imu_link_messages
+    SOURCES unit/imu_link/messages_test.cpp
+    LINK driver_protocol_imu_link)
+target_compile_definitions(test_imu_link_messages PRIVATE
+    IMU_LINK_GOLDEN_PATH="${PROJECT_SOURCE_DIR}/test/data/imu_link/golden_v1.txt")
+
 # 板间链路 L2：帧层对照 tool/board_link/make_golden.py 独立生成的标准帧。
 host_test(board_link_frame
     SOURCES unit/board_link/frame_test.cpp

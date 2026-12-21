@@ -62,3 +62,9 @@ f9347778e16978db8478628746e5607ba413c4f6
 
 # 力控软件在环代码补大括号、整理 include 顺序（style: 0e5bec6）
 0e5bec6c754adfaa18ff3b8bb172a0d73b989559
+
+# 步兵云台参数注释对齐（style: 7a79854）
+7a79854afa161f1455308af49c773cb99e8f1dde
+
+# 软件在环与折叠云台宿主测试的命名（style: c91386a）
+c91386a342f6e58e8ff759624d2b1bbf14392a17
