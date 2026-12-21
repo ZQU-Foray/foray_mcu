@@ -1,6 +1,7 @@
 #ifndef GIMBAL_FOLD_POSTURE_HPP
 #define GIMBAL_FOLD_POSTURE_HPP
 
+#include "gimbal/yaw_split.hpp"
 #include "lib/kinematics/four_bar.hpp"
 #include "topics/command.hpp"
 
@@ -22,11 +23,8 @@ namespace gimbal
  *   重力不能反推电机）。过渡先"准备"（小 yaw 回中、枪管转到过渡俯仰），到位后折叠电机按梯形曲线走到目标，
  *   到达后误差在容差内保持 `settle_time_s` 才算完成。过渡中途改请求就从当前曲线位置掉头。
  * - 小陀螺只在 `DEPLOYED` 且请求展开时批准，否则改发 `FOLLOW`；收起前底盘还在转就先等它停下。
- * - 大 yaw 跟期望朝向 h = wrap(瞄准 yaw − 底盘 yaw)，`FOLLOW` 时钳到 ±跟随窗口；目标再经速度、加速度
- *   受限的曲线（带角速度前馈），所以快到窗口边缘时提前刹车，不会冲过去。小 yaw 补
- *   wrap(h − 大 yaw 测量值)，钳到行程，大 yaw 慢、被钳时枪管朝向由它补。跟随窗口"只收不放"：刚退出小陀螺时 |θ| 可能很大、
- *   大 yaw 目标还在转，允许范围从"当前 |θ|"与"目标曲线现在刹车能停下的位置"中较大的起，随底盘追上而收紧，
- *   所以目标不会越过允许范围。
+ * - 大小 yaw 的分配（跟随窗口、大 yaw 目标曲线、失步重同步、小 yaw 补偿）由 `YawSplit` 算，见那里的说明；
+ *   小 yaw 的行程按当前形态取，过渡期间小 yaw 回中。
  * - pitch 关节目标 = 瞄准俯仰 − 折叠角（测量电机角经四连杆正解），钳到当前形态的范围。
  */
 class FoldPosture final
@@ -156,12 +154,9 @@ class FoldPosture final
     float profile_angle_{0.0F}; // 折叠电机曲线的当前位置
     float profile_rate_{0.0F};
     float settle_elapsed_s_{0.0F};
-    float follow_bound_rad_{0.0F};
     float last_fold_rad_{0.0F}; // 四连杆正解失败（死点附近）时沿用
     float last_ratio_{0.0F};
-    float big_reference_rad_{0.0F}; // 大 yaw 目标曲线（关节角，连续）
-    float big_reference_rate_{0.0F};
-    bool following_{false}; // 上一拍批准的是 FOLLOW
+    YawSplit yaw_{};
     bool initialized_{false};
     bool has_reset_{false};
 };

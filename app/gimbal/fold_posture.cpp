@@ -33,16 +33,6 @@ bool contains(const FoldPosture::Range &range, float value) noexcept
     return value >= range.minimum_rad && value <= range.maximum_rad;
 }
 
-/**
- * 离目标还有 distance、每拍速度最多变 acceleration·dt 时，这一拍最多能有多大速度还能恰好停在目标上
- * （离散时间的刹车速度；连续时间的 √(2a·d) 在最后几拍会冲过头）。
- */
-float stopping_speed(float distance, float acceleration, float dt) noexcept
-{
-    const float step = acceleration * dt;
-    return step * (std::sqrt(0.25F + 2.0F * std::fabs(distance) / (step * dt)) - 0.5F);
-}
-
 /** 钳到范围内；被钳住时 clamped 置 true。 */
 float clamp_to(const FoldPosture::Range &range, float value, bool &clamped) noexcept
 {
@@ -59,9 +49,15 @@ bool FoldPosture::init(const Parameters &parameters) noexcept
     if (!finite(p.stowed_motor_rad) || !finite(p.deployed_motor_rad) || p.stowed_motor_rad == p.deployed_motor_rad ||
         !positive(p.fold_rate_rad_per_second) || !positive(p.fold_acceleration_rad_per_second2) ||
         !positive(p.settle_tolerance_rad) || !finite(p.settle_time_s) || p.settle_time_s < 0.0F ||
-        !positive(p.follow_window_rad) || p.follow_window_rad > math::PI || !positive(p.spin_stop_rate) ||
-        !positive(p.big_yaw_rate_rad_per_second) || !positive(p.big_yaw_acceleration_rad_per_second2) ||
-        !positive(p.big_yaw_resync_rad) || p.big_yaw_resync_rad > math::PI || !finite(p.transition_barrel_pitch_rad))
+        !positive(p.spin_stop_rate) || !finite(p.transition_barrel_pitch_rad))
+    {
+        return false;
+    }
+    YawSplit yaw{};
+    if (!yaw.init(YawSplit::Parameters{p.follow_window_rad,
+                                       p.big_yaw_rate_rad_per_second,
+                                       p.big_yaw_acceleration_rad_per_second2,
+                                       p.big_yaw_resync_rad}))
     {
         return false;
     }
@@ -88,6 +84,7 @@ bool FoldPosture::init(const Parameters &parameters) noexcept
         return false;
     }
     four_bar_ = four_bar;
+    yaw_ = yaw;
     parameters_ = parameters;
     initialized_ = true;
     has_reset_ = false;
@@ -104,10 +101,7 @@ void FoldPosture::reset(const Measurement &measurement) noexcept
     const float near = 2.0F * parameters_.settle_tolerance_rad;
     profile_rate_ = 0.0F;
     settle_elapsed_s_ = 0.0F;
-    follow_bound_rad_ = math::PI;
-    following_ = false;
-    big_reference_rad_ = finite(measurement.angle_rad[BIG_YAW]) ? measurement.angle_rad[BIG_YAW] : 0.0F;
-    big_reference_rate_ = 0.0F;
+    yaw_.reset(measurement.angle_rad[BIG_YAW]);
     float fold = 0.0F;
     float ratio = 0.0F;
     if (finite(motor) && four_bar_.output(motor, fold, ratio))
@@ -330,79 +324,22 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
         chassis = ChassisMode::FOLLOW;
     }
 
-    // ---- 大 yaw 失步：目标与测量差太多（电机掉电重上、编码器重新计圈、被拦住后松开）就从测量值重新开始，
-    //      否则会以最大力矩去追累计的圈数 ----
-    if (std::fabs(big_reference_rad_ - measurement.angle_rad[BIG_YAW]) > p.big_yaw_resync_rad)
-    {
-        big_reference_rad_ = measurement.angle_rad[BIG_YAW];
-        big_reference_rate_ = measurement.rate[BIG_YAW];
-    }
-
-    // ---- 跟随窗口：只收不放 ----
-    const float theta = math::wrap_pi(measurement.angle_rad[BIG_YAW]);
-    if (chassis == ChassisMode::FOLLOW)
-    {
-        // 不能比 θ 本身、大 yaw 目标曲线现在的位置、曲线现在开始刹车能停下的位置更紧（刚退出小陀螺时曲线还在转；
-        // 往窗口里走时电机可能跑在曲线前面，只看 θ 会把窗口收到曲线里面）
-        const float position = math::wrap_pi(big_reference_rad_);
-        const float stop = position + big_reference_rate_ * std::fabs(big_reference_rate_) /
-                                          (2.0F * p.big_yaw_acceleration_rad_per_second2);
-        const float current = std::max({std::fabs(theta), std::fabs(position), std::fabs(stop)});
-        follow_bound_rad_ = following_ ? std::max(p.follow_window_rad, std::min(follow_bound_rad_, current))
-                                       : std::max(p.follow_window_rad, current);
-        following_ = true;
-    }
-    else
-    {
-        follow_bound_rad_ = math::PI;
-        following_ = false;
-    }
-
     const bool aiming = stage_ == Stage::IDLE || stage_ == Stage::WAIT_SPIN;
-    const float relative_rate = request.yaw_rate - measurement.chassis_yaw_rate;
 
-    // ---- 大 yaw：期望朝向钳到跟随窗口，目标展开到测量值附近 ----
-    const float heading = math::wrap_pi(request.yaw_rad - measurement.chassis_yaw_rad);
-    const float bound = follow_bound_rad_;
-    const float theta_target = std::min(std::max(heading, -bound), bound);
-    const bool big_clamped = theta_target != heading;
-    // 曲线朝 θ* 走：剩余距离能刹住的速度加上目标本身的角速度，再按最大速度、最大加速度限制
-    const float goal = big_reference_rad_ + math::wrap_pi(theta_target - math::wrap_pi(big_reference_rad_));
-    const float goal_rate = big_clamped ? 0.0F : relative_rate;
-    const float distance = goal - big_reference_rad_;
-    const float braking = stopping_speed(distance, p.big_yaw_acceleration_rad_per_second2, dt);
-    const float maximum = p.big_yaw_rate_rad_per_second;
-    float desired = std::min(std::max(goal_rate + (distance >= 0.0F ? braking : -braking), -maximum), maximum);
-    if (bound < math::PI)
-    {
-        // 往外转时速度不能超过"到允许范围边缘还刹得住"的速度：瞄准还在往外走时也提前刹车
-        const float position = math::wrap_pi(big_reference_rad_);
-        const float accel = p.big_yaw_acceleration_rad_per_second2;
-        desired = std::min(desired, stopping_speed(std::max(bound - position, 0.0F), accel, dt));
-        desired = std::max(desired, -stopping_speed(std::max(bound + position, 0.0F), accel, dt));
-    }
-    const float change = p.big_yaw_acceleration_rad_per_second2 * dt;
-    big_reference_rate_ += std::min(std::max(desired - big_reference_rate_, -change), change);
-    big_reference_rad_ += big_reference_rate_ * dt;
-    // 冲过目标（只会在最后一拍），或已经在一拍加速度走的距离以内，就停在目标上
-    const float remaining = goal - big_reference_rad_;
-    const bool crossed = (distance >= 0.0F) != (remaining >= 0.0F);
-    const bool arrived = std::fabs(remaining) <= change * dt && std::fabs(big_reference_rate_) <= change;
-    if ((crossed || arrived) && std::fabs(goal_rate) < 1e-6F)
-    {
-        big_reference_rad_ = goal;
-        big_reference_rate_ = 0.0F;
-    }
-    output.joints[BIG_YAW].angle_rad = big_reference_rad_;
-    output.joints[BIG_YAW].rate = big_reference_rate_;
-
-    // ---- 小 yaw：补大 yaw 没到的部分 ----
+    // ---- 大小 yaw ----
+    const YawSplit::Input yaw_input{chassis,
+                                    math::wrap_pi(request.yaw_rad - measurement.chassis_yaw_rad),
+                                    request.yaw_rate - measurement.chassis_yaw_rate,
+                                    measurement.angle_rad[BIG_YAW],
+                                    measurement.rate[BIG_YAW]};
+    YawSplit::Output yaw_output{};
+    yaw_.step_big_yaw(yaw_input, dt, yaw_output);
+    output.joints[BIG_YAW] = Target{yaw_output.big_yaw_rad, yaw_output.big_yaw_rate};
     if (aiming)
     {
-        bool clamped = false;
-        const float wanted = math::wrap_pi(heading - measurement.angle_rad[BIG_YAW]);
-        output.joints[SMALL_YAW].angle_rad = clamp_to(small_yaw_range(), wanted, clamped);
-        output.joints[SMALL_YAW].rate = clamped ? 0.0F : relative_rate - measurement.rate[BIG_YAW];
+        const Range range = small_yaw_range();
+        YawSplit::small_yaw(yaw_input, range.minimum_rad, range.maximum_rad, yaw_output);
+        output.joints[SMALL_YAW] = Target{yaw_output.small_yaw_rad, yaw_output.small_yaw_rate};
     }
     else
     {
@@ -435,11 +372,11 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
     output.fold = fold_;
     output.stage = stage_;
     output.chassis = chassis;
-    output.yaw_joint_rad = theta;
+    output.yaw_joint_rad = math::wrap_pi(measurement.angle_rad[BIG_YAW]);
     output.yaw_joint_rate = measurement.rate[BIG_YAW];
     output.fold_rad = fold;
     output.fold_ratio = ratio;
-    output.follow_bound_rad = follow_bound_rad_;
+    output.follow_bound_rad = yaw_output.follow_bound_rad;
     output.aiming = aiming;
     return true;
 }
