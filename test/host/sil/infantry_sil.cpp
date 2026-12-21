@@ -9,7 +9,7 @@
 // - 底盘：两路模拟 CAN → DjiMotor → SwerveChassis → 控制帧 → 关节力矩，指令 500 Hz，控制 1 kHz。
 //
 // 协议（空格分隔的文本，一问一答）：
-//   init P|A0|A1|B0|B1 truth|sensors → ok 输入字段数
+//   init P|A0|A1|B0|B1|PL truth|sensors → ok 输入字段数
 //   step <STEP_FIELDS 个数> → 云台报告、底盘指令与状态、四轮与四舵力矩（N·m）
 //   reset                               → ok            仿真复位：相当于实车重新使能（关节撤销一拍再放开），斜坡清零
 //   quit                                → 退出
@@ -137,13 +137,13 @@ class Sil
         {
             return false;
         }
-        const char *groups[] = {"P", "A0", "A1", "B0", "B1"};
+        const char *groups[] = {"P", "A0", "A1", "B0", "B1", "PL"};
         unsigned id = 0;
-        while (id < 5 && std::strcmp(groups[id], group) != 0)
+        while (id < 6 && std::strcmp(groups[id], group) != 0)
         {
             ++id;
         }
-        if (id == 5)
+        if (id == 6)
         {
             return false;
         }
@@ -310,9 +310,10 @@ class Sil
                 std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count();
             if (report.phase == chassis::Phase::RUN || report.phase == chassis::Phase::ALIGN)
             {
+                const bool wheels = group_ != chassis::ForceGroup::PL; // PL 的轮子保留 PID 的输出
                 for (std::size_t i = 0; i < 4; ++i)
                 {
-                    if (!axes_[i]->set_torque(force_.output().wheel[i]) ||
+                    if ((wheels && !axes_[i]->set_torque(force_.output().wheel[i])) ||
                         !axes_[i + 4]->set_torque(force_.output().steer[i]))
                     {
                         return false;

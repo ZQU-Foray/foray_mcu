@@ -1,0 +1,31 @@
+{
+  "mujoco": "4.2.0",
+  "dt": 0.001,
+  "scenes": [
+    "G0",
+    "G1",
+    "G2",
+    "G3",
+    "switch",
+    "split",
+    "brake",
+    "forward",
+    "side",
+    "spin",
+    "side_G1",
+    "side_G2",
+    "side_G3"
+  ],
+  "feedback": [
+    "truth",
+    "sensors"
+  ],
+  "sha256": {
+    "test_infantry_sil.exe": "a904dff71ca0d274ef09eb6d0b9a7d5cb7a6f2cc5c02170e1236fd8b80f70218",
+    "infantry.xml": "c8629f8293323ac2aaaa7b77acdb145543974f31148476ee1e75bc0db4e4bbb9",
+    "infantry_chassis_params.hpp": "9e68afea889f58ff79bee87de61155db700ef3a81dcf8be513e57e67ec02b49c",
+    "force_control.hpp": "4fce4fdcce52a00b20f6cd00ac5ca27982505729d2e683dcd504670bab63125f",
+    "force_allocation.hpp": "9e9a3d663a9aaf4d70fef3dc6967934b2935b9f0ea712eda27c85d6d80e00ca8",
+    "demo_infantry.py": "435c9734bf9122cf2c3545b2a2f97124d617fdc87eccacd1a55d2c82a283eaaf"
+  }
+}

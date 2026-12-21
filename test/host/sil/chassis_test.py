@@ -70,6 +70,15 @@ def main():
         if i < 4:
             assert sum(value < 0 for value in row[21:25]) == 1
 
+    # PL 只换舵向：轮力矩与 P 逐拍相同，舵力矩与 A0 逐拍相同，力控诊断全为 0。
+    pl = simulate("PL", "truth")
+    reference = simulate("A0", "truth")
+    for row, p_row, a_row in zip(pl, rows, reference):
+        assert row[21:25] == p_row[21:25]
+        assert row[25:29] == a_row[25:29]
+        assert not any(row[29:59])
+    assert pl[109][25:29] != rows[109][25:29]
+
     for group in ("A0", "A1", "B0", "B1"):
         rows = simulate(group, "sensors")
         # 伪造平移速度和航向，传感器档应逐拍不变。真值档对平移速度敏感。

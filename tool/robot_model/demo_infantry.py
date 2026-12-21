@@ -143,7 +143,7 @@ def find_sil(explicit: str | None) -> Path:
     )
 
 
-GROUPS = ("P", "A0", "A1", "B0", "B1")
+GROUPS = ("P", "PL", "A0", "A1", "B0", "B1")
 FEEDBACK = ("truth", "sensors")
 
 
@@ -640,7 +640,7 @@ def main() -> int:
         "--group",
         choices=GROUPS,
         default="P",
-        help="P 原 PID，A 解析，B 约束优化，1 打开轮侧误差修正",
+        help="P 原 PID，PL 原轮速 PID + LADRC 舵向，A 解析，B 约束优化，1 打开轮侧误差修正",
     )
     parser.add_argument("--feedback", choices=FEEDBACK, default="truth")
     args = parser.parse_args()

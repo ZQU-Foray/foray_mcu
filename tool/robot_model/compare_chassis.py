@@ -1,4 +1,4 @@
-"""步兵力控五组对照。每个场景启动全新控制器，接触参数和真值日志仅在 Python 端使用。"""
+"""步兵底盘控制对照（P、PL 与四个力控组）。每个场景启动全新控制器，接触参数和真值日志仅在 Python 端使用。"""
 
 import argparse
 import csv
@@ -13,6 +13,8 @@ import demo_infantry as sim
 import mujoco
 import numpy as np
 
+# 轮子走固件速度环的组：没有整车力分配，分配残差、接触残差与求解耗时不适用。
+WHEEL_PID = ("P", "PL")
 # 滑动、扭转。滚动摩擦保持 MJCF 的值。
 SURFACES = {
     "G0": (1.0, 0.02),
@@ -302,12 +304,16 @@ def summarize(d, group, feedback, scene):
             else None
         ),
         "spin": float(vel[14000:21000, 2].mean()) if len(t) > 21000 else None,
-        "alloc_rmse": rms(np.linalg.norm(err, axis=1)) if group != "P" else None,
+        "alloc_rmse": (
+            rms(np.linalg.norm(err, axis=1)) if group not in WHEEL_PID else None
+        ),
         "corrected_rmse": (
-            rms(np.linalg.norm(err - change / weight, axis=1)) if group != "P" else None
+            rms(np.linalg.norm(err - change / weight, axis=1))
+            if group not in WHEEL_PID
+            else None
         ),
         "contact_rmse_20ms": (
-            rms(np.linalg.norm(averaged, axis=1)) if group != "P" else None
+            rms(np.linalg.norm(averaged, axis=1)) if group not in WHEEL_PID else None
         ),
         "slip_rms": rms(d["slip"]),
         "wheel_peak": float(abs(tau[:, :4]).max()),
@@ -317,7 +323,9 @@ def summarize(d, group, feedback, scene):
         "correction_rms": rms(d["correction"]),
         "fallback": int(d["solver"][:, 0].sum()),
         "control_us_p99": (
-            float(np.percentile(d["solver"][:, 1], 99) / 1000) if group != "P" else None
+            float(np.percentile(d["solver"][:, 1], 99) / 1000)
+            if group not in WHEEL_PID
+            else None
         ),
     }
 

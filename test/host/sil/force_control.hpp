@@ -17,7 +17,8 @@ enum class ForceGroup
     A0,
     A1,
     B0,
-    B1
+    B1,
+    PL // 轮速用固件 PID，舵向用与力控组相同的二阶 LADRC：隔离舵向控制器的影响
 };
 
 // 每 1 ms 调用。只接受底盘关节报告与车体运动估计，不依赖 MuJoCo 或平台。
@@ -86,6 +87,10 @@ class ForceControl
             }
         }
         steering_ = true;
+        if (group_ == ForceGroup::PL)
+        {
+            return true; // 只换舵向，轮子仍走固件的速度环
+        }
         // 对位通过当拍的 command 尚未走斜坡，与固件一致，从下一拍起推轮。
         if (!running_)
         {
