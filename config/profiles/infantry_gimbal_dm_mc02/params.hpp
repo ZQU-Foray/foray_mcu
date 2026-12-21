@@ -256,7 +256,7 @@ inline constexpr command::Parameters COMMAND = []
     p.chassis.maximum_speed = 1.5F;
     p.chassis.spin_rate = 4.0F;
 
-    p.engage_range_rad = 0.2F; // PC 目标离瞄准方向超过 0.2 rad 就不接管
+    p.engage_range_rad = 0.2F;   // PC 目标离瞄准方向超过 0.2 rad 就不接管
     p.input_timeout_us = 50000U; // 50 ms 收不到操作输入就当遥控断了
     // PC 目标的默认有效期。PC 按 100 Hz 发（10 ms 一帧），取 10 倍；
     // 太短的话 USB 抖一下就会"接管 → 放开 → 再接"来回闪（上限见仲裁里的 200 ms）
