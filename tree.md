@@ -39,15 +39,15 @@ foray_mcu/
 │   ├── power_meter/          电流计分电板 PowerMeter：USART1 私有协议 → power.measurement（4 轮功率/电压/电流、有效位、总功率；通道映射在 profile）（Decision-20261128-04）
 │   ├── board_link/           板间链路（RS485，USART2）：协议 v1 的消息与附加组、组轮换、云台端 GimbalEnd 与底盘端 ChassisEnd（收发，不接 topic；Decision-20261202-02）；接 topic 的两端 GimbalNode、ChassisNode（含调试器注入，Decision-20261203-04）
 │   ├── imu_link/             外挂陀螺仪链路（RS485，USART3，单向只收）：ImuLink 校验姿态帧、判活与序号，按安装方向换算到云台头系 → imu.head_attitude（Decision-20261221-01）
-│   ├── gimbal/               云台能力 Gimbal：IMU 闭环双轴串级、力矩模式、DISABLED/ENABLING/HOLD/TRACK、安全门（Decision-20261105-01）；axis_loop.hpp 是单轴控制律；fold_posture 是折叠云台的姿态管理（Decision-20261220-01），fold_gimbal 是步兵的四关节折叠云台能力（大 yaw、小 yaw、折叠、pitch，Decision-20261220-02），每个关节在 AxisLoop 与 joint_lqr_eso（LQR + 一阶 ESO，b₀ 按折叠角查惯量表，Decision-20261220-05）之间在线可切；调试接口：录制与在线调参（Decision-20261106-01；G4 起是 record::Recorder 与 param::Group，Decision-20261205-02）
+│   ├── gimbal/               云台能力 Gimbal：IMU 闭环双轴串级、力矩模式、DISABLED/ENABLING/HOLD/TRACK、安全门（Decision-20261105-01）；axis_loop.hpp 是单轴控制律；fold_posture 是折叠云台的姿态管理（Decision-20261220-01），fold_gimbal 是步兵的四关节折叠云台能力（大 yaw、小 yaw、折叠、pitch，Decision-20261220-02），dual_yaw_gimbal 是哨兵的三关节云台能力（大 yaw、小 yaw、pitch），两者共用 yaw_split 的双 yaw 分配（Decision-20261221-02），每个关节在 AxisLoop 与 joint_lqr_eso（LQR + 一阶 ESO，b₀ 按折叠角查惯量表，Decision-20261220-05）之间在线可切；调试接口：录制与在线调参（Decision-20261106-01；G4 起是 record::Recorder 与 param::Group，Decision-20261205-02）
 │   ├── remote/               遥控能力 Remote：SBUS → 统一的操作输入 remote.input（Decision-20261105-03）
 │   ├── command/              仲裁 Arbiter：操作输入 → 功能（RUN/AUTO_AIM/FIRE/SPIN/FREE）与安全；发布 safety.stop、command.gimbal 与 command.chassis（Decision-20261105-03、Decision-20261203-03）
 │   ├── host_sim/             宿主下位机的组合点（host-sim preset）：main.cpp 组装 app/pc_link 与 platform/host_sim，可执行目标 firmware_sim 在根 CMakeLists（Decision-20261113-01）
 │   └── bringup/              框架验证用的能力：Heartbeat、Monitor（F2）；ImuCheck、CanCheck、SbusCheck、UsbReport、Indicator（外设检查，Decision-20261101-03）；DmCheck（CAN1 上的达妙电机，Decision-20261102-02）；LinkCheck（板间 RS485 一问一答的自检，Decision-20261202-02 L1）；FlashCheck（外部 Flash 擦写读回，Decision-20261205-02）
 ├── config/
 │   ├── CMakeLists.txt        profile_<名称>、assembly_<名称>：组合根 assembly/<profile>.cpp，链接 CAPABILITIES 与 DRIVERS（组合根直接构造、能力不链接的驱动）；按 profile 的 OS 链接一份 OS 实现；有 BASE 时组合根与 params.hpp 用被继承的 profile 的（G3）
-│   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；bringup_dm_mc01.cpp（DM-MC01，G5a）；sentry_gimbal_dm_mc02.cpp（哨兵云台节点：由步兵云台的组合根复制，结构相同，Decision-20261215-01）；sentry_chassis_dm_mc01.cpp（哨兵底盘节点：CAN1 的 4 台 M3508 全向轮 + 底盘能力与录制 + IMU + 裁判系统 + 电流计 + 板间链路与安全门，Decision-20261214-02）；infantry_gimbal_dm_mc02.cpp（云台节点：IMU + 链路 + 遥控 + 仲裁 + 折叠云台，CAN1 的 4 台达妙 4310 一拖四，Decision-20261105-01、20261220-02）；infantry_chassis_dm_mc02.cpp（底盘节点：CAN1 的 4 台 M3508 + CAN2 的 4 台 GM6020 + 底盘能力与录制 + IMU + 裁判系统 + 电流计 + 板间链路与安全门，Decision-20261126-04、20261128-01、20261128-04、20261203-04、20261204-01）
-│   └── profiles/             bringup_dm_mc02/（profile.cmake、params.hpp，preset 默认）；bringup_dm_mc01/（DM-MC01，preset arm-m33-*）、bringup_baremetal_dm_mc01/（它的裸机版）；sentry_gimbal_dm_mc02/（哨兵云台节点，DM-MC02，preset sentry-gimbal-*；机构参数是占位）；sentry_chassis_dm_mc01/（哨兵底盘节点，DM-MC01，preset sentry-chassis-*）；infantry_gimbal_dm_mc02/（云台节点，-DPROFILE=infantry_gimbal_dm_mc02；gimbal_model.hpp 是整车模型生成的云台几何）；infantry_chassis_dm_mc02/（底盘节点：4 轮 + 4 舵电机组 + 裁判 + 电流计，-DPROFILE=infantry_chassis_dm_mc02）；bringup_baremetal_dm_mc02/（只有 profile.cmake：BASE bringup_dm_mc02、OS baremetal，G3）；profile.hpp.in 生成 profile.hpp
+│   ├── assembly/             bringup_dm_mc02.cpp（任务表与 boot_*，F2）；bringup_dm_mc01.cpp（DM-MC01，G5a）；sentry_gimbal_dm_mc02.cpp（哨兵云台节点：结构同步兵云台，三关节云台 DualYawGimbal，CAN1 的 3 台达妙 4310 一拖四，Decision-20261215-01、20261221-02）；sentry_chassis_dm_mc01.cpp（哨兵底盘节点：CAN1 的 4 台 M3508 全向轮 + 底盘能力与录制 + IMU + 裁判系统 + 电流计 + 板间链路与安全门，Decision-20261214-02）；infantry_gimbal_dm_mc02.cpp（云台节点：IMU + 链路 + 遥控 + 仲裁 + 折叠云台，CAN1 的 4 台达妙 4310 一拖四，Decision-20261105-01、20261220-02）；infantry_chassis_dm_mc02.cpp（底盘节点：CAN1 的 4 台 M3508 + CAN2 的 4 台 GM6020 + 底盘能力与录制 + IMU + 裁判系统 + 电流计 + 板间链路与安全门，Decision-20261126-04、20261128-01、20261128-04、20261203-04、20261204-01）
+│   └── profiles/             bringup_dm_mc02/（profile.cmake、params.hpp，preset 默认）；bringup_dm_mc01/（DM-MC01，preset arm-m33-*）、bringup_baremetal_dm_mc01/（它的裸机版）；sentry_gimbal_dm_mc02/（哨兵云台节点，DM-MC02，preset sentry-gimbal-*；gimbal_model.hpp 是整车模型生成的云台几何，零点与方向是占位）；sentry_chassis_dm_mc01/（哨兵底盘节点，DM-MC01，preset sentry-chassis-*）；infantry_gimbal_dm_mc02/（云台节点，-DPROFILE=infantry_gimbal_dm_mc02；gimbal_model.hpp 是整车模型生成的云台几何）；infantry_chassis_dm_mc02/（底盘节点：4 轮 + 4 舵电机组 + 裁判 + 电流计，-DPROFILE=infantry_chassis_dm_mc02）；bringup_baremetal_dm_mc02/（只有 profile.cmake：BASE bringup_dm_mc02、OS baremetal，G3）；profile.hpp.in 生成 profile.hpp
 ├── platform/                 厂商 / 板两级（Decision-20261101-04）
 │   ├── st/common/            ST 各板共用，没有 target：board/stm32_peripherals.hpp（实现类的声明）、port/notifier.hpp、port/hal2/（HAL2 的外设实现）
 │   ├── st/dm_mc01/           DM-MC01（STM32C593）：board.cmake + CMakeLists.txt（mx_generated、rtos、port、board、os_freertos；经 add_os_freertos 生成 os_freertos_impl）+ README.md（重新导出的办法）
@@ -61,7 +61,7 @@ foray_mcu/
 ├── legacy/                   迁移源的 README 与既有架构图（源码已在 P2、P2.5 全部搬出）
 │   ├── .docs/images/         既有架构图
 │   └── README.md
-├── test/host/                宿主测试（由根工程 host-tests preset 引入，ctest；见 test/host/README.md）；`sil/` 是整车软件在环程序（云台、底盘、力控对照、模拟电调和底盘参数快照，由 tool/robot_model 下的演示与批量脚本驱动）
+├── test/host/                宿主测试（由根工程 host-tests preset 引入，ctest；见 test/host/README.md）；`sil/` 是步兵与哨兵的整车软件在环程序（云台、底盘、力控对照、模拟电调和底盘参数快照，由 tool/robot_model 下的演示与批量脚本驱动）
 ├── test/host_sim/            宿主后端的联调测试（由 host-sim preset 引入）：自建 PTY 扮上位机，验握手、判活与断开（Decision-20261113-01）
 ├── test/framework/           框架独立构建用：template_check.cpp 显式实例化只有头文件的模板（F1，Decision-20261031-06）
 ├── test/data/imu/            真实 IMU 数据（原固件静态陀螺采集 ×2）
@@ -71,7 +71,7 @@ foray_mcu/
 ├── test/data/imu_link/       外挂陀螺仪链路标准帧 golden_v1.txt（40 条，由 tool/imu_link/make_golden.py 生成）
 ├── test/data/chassis/        步兵底盘关节的架空辨识数据（舵、轮的力矩脉冲与舵的摩擦扫描，tool/control/identify_joint.py 用）
 ├── tool/debug/               SWD 只读轮询、bringup 上板探测（bringup_probe.py）、板间 RS485 双板探测（L1 自检 link_check_probe.py、L3 两个节点 board_link_probe.py）、云台调参探测（gimbal_probe.py）、底盘关节的架空辨识采集（chassis_ident_probe.py）、DM-MC01 的 bringup 探测（dm_mc01_probe.py）、IMU 采集与加热日志解码（Python）
-├── tool/robot_model/         步兵整车模型、参数导出、MuJoCo 软件在环演示和力控对照评测（见该目录 README.md）
+├── tool/robot_model/         步兵与哨兵的整车模型、参数导出、MuJoCo 软件在环演示和力控对照评测（见该目录 README.md）
 ├── tool/control/             控制律的设计与辨识工具（lqr_design.py、identify_axis.py、identify_joint.py、models.py；Decision-20261106-01）
 ├── tool/robolink/            上位机链路的 PC 端探测与标准帧生成（link_probe.py、make_golden.py）
 ├── tool/referee/             裁判系统标准帧生成与串口回放（make_golden.py、replay.py；Decision-20261126-01）

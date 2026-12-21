@@ -1,7 +1,7 @@
 # tool/robot_model：整车模型（URDF / MuJoCo）
 
 从 SolidWorks 导出的 URDF（swURDF，关节全是 fixed、没有质量）生成**可动、有质量**的整车模型，
-并从模型里取出控制要用的几何与惯性参数。现在只有步兵（折叠舵步）。
+并从模型里取出控制要用的几何与惯性参数。有步兵（折叠舵步）与哨兵（双 yaw、四全向轮，见文末"哨兵"一节）。
 
 - 几何（关节轴、轮径、杆长、相机与枪口位置）从网格量取，不手填，可以直接对齐到
   `config/profiles/*/params.hpp`；
@@ -21,12 +21,13 @@
 | `demo_infantry.py` | 软件在环演示。MuJoCo 算物理，`test_infantry_sil` 跑固件的四关节云台 `FoldGimbal`、底盘 `SwerveChassis` 与两路 `DjiMotor`。Python 给操作请求，传递测量和力矩 |
 | `compare_chassis.py` | 按反馈、场景和控制组批量启动独立的 SIL 进程，记录状态、分配、ESO、轮地接触、滑移和功率 |
 | `plot_chassis.py` | 从单次力控试验记录生成同一时间窗的速度、合力与四轮力矩曲线 |
-| `export_chassis.py` | 从步兵底盘 profile 导出电调 ID、机械标定和控制参数到 `test/host/sil/infantry_chassis_params.hpp`，`--check` 只检查同步 |
+| `export_chassis.py` | 从底盘 profile 导出电调 ID、机械标定和控制参数到 `test/host/sil/infantry_chassis_params.hpp`、`sentry_chassis_params.hpp`，`--robot infantry/sentry/all`（默认 all），`--check` 只检查同步 |
 | `export_gimbal.py` | 导出步兵云台的链与折叠四连杆参数，并用 MuJoCo 生成对照数据，写 `test/host/unit/kinematics/infantry_gimbal_model.hpp`（Decision-20261219-02）与固件用的 `config/profiles/infantry_gimbal_dm_mc02/gimbal_model.hpp`（Decision-20261220-02）；改了质量或 CAD 后重跑 |
 | `package_infantry.py` | 打包给其他组做仿真：MJCF、URDF、两份引用到的网格（改成 ASCII 文件名，对照表 `meshes/index.csv`）、质量表、报告与 `使用说明.md`（约定、关节与执行器表、估计值），写到 `build/robot_model/infantry_sim_<日期>_<提交>.zip`；不含控制程序 |
 | `render_infantry.py` | 加载 MuJoCo 模型、静置仿真、出图（`infantry/render/`），或打开交互窗口 |
 | `analyze_infantry.py` | 分析报告 `infantry/report.md` 与图 `infantry/report_*.png` |
 | `infantry/cad_export/` | SolidWorks 导出（约 260 MB，**不入库**），从负责人电脑上的导出目录复制 |
+| `sentry_spec.py`、`build_sentry.py`、`render_sentry.py`、`clearance_sentry.py`、`export_sentry_gimbal.py`、`demo_sentry.py` | 哨兵的约定、建模、出图、关节范围、云台参数导出与软件在环演示，见"哨兵"一节 |
 
 `infantry/` 下的 `meshes/`、`render/` 由脚本生成，不入库；`infantry.urdf`、`infantry.xml`、
 `model.json`、`mass_table.csv`、`report.md`、`report_*.png` 入库，没有 CAD 也能看结论。
@@ -156,3 +157,54 @@ python tool/robot_model/plot_chassis.py build/force-run/sensors-A1-G0.npz --star
 **质量**（`mass_table.csv`，按单件质量 × 数量从大到小排）
 - 填"给定质量_g"一列后重跑 `build_infantry.py`。用 WPS 或 Excel 另存成 GBK 也能读；重跑后表会写回带 BOM 的 UTF-8。
 - 其余外购件、打印件按估算（负责人确认）：打印件按实心、外购件按体积 × 1.5，所以整车质量与舵向惯量偏大（模型舵向惯量比辨识值大约 25%）。
+
+## 哨兵
+
+哨兵的 SolidWorks 导出（负责人电脑上的 `哨兵总装分区\哨兵总装_urdf`）与步兵不同：每个刚体一个 link、一份合并网格，带 SolidWorks 的质量与惯量（整车 16.47 kg）。所以不按零件重新分组，只把关节轴从网格的接触面量出来，补上转动关节、全向轮的滚子、执行器与传感器。没有折叠机构；底盘是四个全向轮（M3508 + 268:17），主控是 DM-MC01（STM32C593），固件 `sentry_chassis_dm_mc01`。
+
+| 文件 | 内容 |
+|---|---|
+| `sentry_spec.py` | 约定：刚体树、CAD 朝向（CAD 的 +y 是车头）、CAD 位姿下各关节的角度、滚子参数、电池、传动比、电机峰值力矩、IMU 位置。标"待核对"的是估计值 |
+| `build_sentry.py` | 生成 `sentry/sentry.urdf`、`sentry.xml`（MuJoCo）、`model.json`、`mass_table.csv` 与减面网格 `sentry/meshes/` |
+| `render_sentry.py` | 云台按 PD 保持在零位（`--cad-pose` 保持 CAD 位姿）静置、出图（`sentry/render/`），`--viewer` 打开交互窗口 |
+| `clearance_sentry.py` | 用 CAD 原始网格量小 yaw、pitch 的机械范围（零件干涉，不含线缆），`--small-yaw` 给小 yaw 的使用范围 |
+| `export_sentry_gimbal.py` | 链（大 yaw → 小 yaw → pitch）与三个关节的等效惯量，加 MuJoCo 的 16 组对照数据，写 `test/host/unit/kinematics/sentry_gimbal_model.hpp` 与固件用的 `config/profiles/sentry_gimbal_dm_mc02/gimbal_model.hpp` |
+| `demo_sentry.py` | 软件在环演示。MuJoCo 算物理，`test_sentry_sil` 跑固件的三关节云台 `DualYawGimbal`、底盘 `OmniChassis` 与一路 `DjiMotor` |
+| `sentry/cad_export/` | SolidWorks 导出（**不入库**），从负责人电脑上的导出目录复制 |
+
+```sh
+# 1. 把导出目录（含 urdf/*.urdf 与 meshes/）复制到 tool/robot_model/sentry/cad_export/
+python tool/robot_model/build_sentry.py          # 量轴、生成模型；网格只在导出更新后重新减面
+python tool/robot_model/render_sentry.py         # 静置、出图
+python tool/robot_model/clearance_sentry.py --small-yaw 1.2  # 关节范围（约 5 分钟）
+python tool/robot_model/export_sentry_gimbal.py  # 云台链与对照数据（之后 format.py --fix）
+python tool/robot_model/export_chassis.py        # 底盘 profile 改了后同步 SIL 的快照
+cmake --build %TEMP%\foray_host_tests --target test_sentry_sil
+python tool/robot_model/demo_sentry.py --check   # 不开窗口跑检查；去掉 --check 打开窗口；--law L 轮用 LADRC
+```
+
+### 量出来的几何
+
+- 车体系：x 朝车头、y 朝左、z 朝上，原点在大 yaw 轴上、与 CAD 原点同高（CAD 的 (0, −0.115, 0)）。
+- 大 yaw 轴：底盘与大 yaw 的接触圆，分层拟合。pitch 轴：两侧轴承处的接触圆按轴的法平面分层，鲁棒拟合圆心后过所有圆心拟合直线，轴在 CAD 里偏 7.77°，投影到水平面；高 0.154 m。小 yaw 轴：大 yaw 与小 yaw 的接触圆，在大 yaw 轴前 80 mm、左 12 mm（pitch 两轴承中点离它 5.6 mm，没有平均）。
+- 关节零位是大小 yaw 朝车头、枪管水平（负责人确认，也是上电出力后的初始姿态）。CAD 位姿下大 yaw 正对车头，小 yaw 转了 +7.76°（左）、pitch 抬头 3.3°，建模时把这两个角转回 0。
+- 轮心 (±0.2022, ±0.2022)，半径 65.2 mm（轮毂外圈），滚动方向 134.9°、−135.1°、−45.1°、44.9°，与固件 `OmniDrive` 的 0.75π、−0.75π、−0.25π、0.25π 一致；编号与固件相同（1 左前、2 左后、3 右后、4 右前）。
+- 全向轮：每轮两排各 11 个滚子（排距 21 mm），每个滚子是绕切向的被动铰链加椭球碰撞体，轮毂质量扣去滚子质量。MuJoCo 里底盘原点静置高 60.6 mm，跑起来高度起伏 0.3 mm。
+- 云台三个关节都是 DM-J4310 经同步带 48T:48T（1:1）。等效惯量（零位，含转子 armature 0.002 kg·m²）：大 yaw 179 g·m²、小 yaw 17.9 g·m²、pitch 14.0 g·m²；小 yaw 与 pitch 走全行程时分别最多变 11%、33%、0%，LQR + ESO 的 b₀ 用常数（ESO 对 b₀ 偏 ×0.5–×2 有宿主测试）。pitch 质心在轴前，零位重力矩 0.782 N·m。
+- 质量是 SolidWorks 导出值（负责人：基本可信），电池（750 g，在底盘）已含在底盘里；轮 link 含 M3508。上车的参数仍按实车辨识。
+- 关节范围（`clearance_sentry.py`，CAD 原始网格、约 2 mm 取点，不含线缆）：小 yaw 撞块约 ±76°；小 yaw 在 ±69° 以内时 pitch 撞块约 −46.4°（抬头）… +12.2°（低头），小 yaw 转过约 70° 后 pitch 能低头的范围变小（76° 时只剩 1.8°）。固件与仿真取小 yaw ±1.2 rad、pitch −0.76 … +0.16 rad。
+  - 判据：零位或 CAD 位姿下就贴着的点（轴承、带轮与同步带）不算；其余点 10 个以上离对方 1 mm 以内才算碰到。只看"有没有点贴近"会把同步带、细杆上零星的点当成撞块（pitch 从 −12° 到 −40° 一直只有 1–4 个点），真撞上时点数几度之内就到几百。减面后的网格不能用：圆盘边缘是多边形，转起来顶点会扫出 1–2 mm。
+
+### 软件在环
+
+- `test_sentry_sil`：每 1 ms，Python 发瞄准请求、底盘模式、云台系速度、大 yaw 刚体的姿态与角速度（板载 IMU 与大 yaw 固连）、三个云台关节与四个轮的角度和角速度；C++ 跑 `DualYawGimbal`（大 yaw 被跟随窗口钳住、小 yaw 补偿、重力前馈按链算、默认 LQR + ESO，`FORAY_SIL_GIMBAL_LAW=pid` 换回 PID）与 `OmniChassis`（轮经 `DjiMotor` 与 Mock CAN，`init P` 轮速 PID、`init L` 轮 LADRC），回云台三个关节力矩与四个轮力矩。底盘参数来自 `sentry_chassis_dm_mc01` 的快照，SIL 在内存里打开整车模式；云台参数在 `sentry_sil.cpp` 开头，与固件 `sentry_gimbal_dm_mc02` 的 `params.hpp` 手工保持一致（力矩上限仿真 7 N·m、台架 3 N·m）。
+- CTest 的 `sentry_sil_protocol` 只用 Python 标准库：协议、使能与重力前馈的方向、前进时四个轮的方向、逐轮扰动、失能、复位后安全门锁住、L 与 P 的差别。
+- `demo_sentry.py --check`：先从静止直行、横移、自转，取进入 RUN 后第 3 秒的车体系速度均值；再跑两个 30 s 剧本（跟随时瞄准摆动、瞄准突然左转 1.5 rad 加平移、小陀螺加平移、退出小陀螺、慢摆点头），第二个循环小陀螺中途模拟一次 Reset。检查跟随窗口（目标不越出、只收不放）、稳态指向、推 pitch 头、复位撤力与恢复、速度与自转的量级。
+
+### 待核对（哨兵）
+
+负责人 2026-12-21 已确认：CAD 的 +y 是车头；零位是大小 yaw 朝前、pitch 水平；三个云台关节都是 4310、同步带 1:1；电池已含在底盘质量里；轮 link 含 M3508，滚子 2 × 11，轮半径以模型为准；质量基本可信、仿真按模型填；云台主控在大 yaw 上、外挂陀螺仪在 pitch 上；跟随窗口按仿真的 ±0.6 rad。
+
+- 线缆、滑环引线对小 yaw、pitch 范围的限制（模型量不出）；
+- 两块 IMU 在各自刚体上的具体位置（模型里放在关节附近，只影响加速度计的杆臂）；
+- 跟随窗口上车再调：窗口越宽，底盘跟得越松、大 yaw 能先转过去，但底盘与枪管的夹角越大。

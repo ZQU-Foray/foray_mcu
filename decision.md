@@ -5021,6 +5021,48 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - **int16 定标的紧凑格式**：1 Mbps 下用不着；收发器只到 500 kbps 以下时再考虑。
 - **CAN**：负责人定用 485；云台板 CAN1 已给达妙电机。
 
+## Decision-20261221-02（哨兵三关节云台能力 `gimbal::DualYawGimbal`；双 yaw 分配从 `FoldPosture` 抽成 `gimbal::YawSplit` 两种云台共用；哨兵云台固件换装三台 4310 一拖四，Accepted）
+
+- **Date**：2026-12-21
+- **Status**：**Accepted**（负责人 2026-12-21：按步兵的进度推进哨兵仿真，哨兵没有折叠机构；三个云台关节都是 DM-J4310，经同步带 48T:48T（1:1），ID 还没分配，"可以按照步兵那样配，只是少了个折叠电机"；同意把固件换成 `DualYawGimbal`）
+- **Source**：负责人 2026-12-21 给出哨兵整车 CAD 导出；Decision-20261215-02（大小 yaw 都由云台主控控制）；Decision-20261220-01、-02、-05（步兵的姿态管理、四关节能力与 LQR + ESO）
+- **影响范围**：
+  - `app/gimbal` 新增 `yaw_split.hpp/.cpp`、`dual_yaw_gimbal.hpp/.cpp`（进 `app_gimbal`）；`fold_posture` 改为调用 `YawSplit`；
+  - `tool/ci/arch_check.py` 的 `NODE_PUBLISHERS`：`gimbal.state` 登记第三个位置 `app/gimbal/dual_yaw_gimbal.cpp`（按 Decision-20261220-04，同一固件只装一个）；
+  - 宿主测试 `dual_yaw_gimbal_*`、`sentry_gimbal_model`、`sentry_sil_protocol`；`test_sentry_sil` 与 `tool/robot_model` 的哨兵脚本；
+  - `config/profiles/sentry_chassis_dm_mc01/params.hpp`：轮心与轮径改为 CAD 量取值，加轮 LADRC 的参数块（默认仍是 PID）；
+  - `sentry_gimbal_dm_mc02`：组合根改挂 `DualYawGimbal` 与三台 DM-J4310 一拖四（驱动由 `driver_motor_dm` 换成 `driver_motor_dji`），参数组改名 `dual_yaw_gimbal`，profile 加生成的 `gimbal_model.hpp`。
+
+**Context**：
+
+- 哨兵云台是大 yaw、小 yaw、pitch 三个关节，没有折叠；板载 IMU 与大 yaw 固连（Decision-20261215-02）。原组合根是两轴 `Gimbal`（小 yaw、pitch 两台 4310 MIT），在台架上用着。
+- 步兵 `FoldPosture` 里的双 yaw 分配（跟随窗口只收不放、大 yaw 目标曲线的速度与加速度限制、窗口边缘提前刹车、失步重来、小 yaw 补偿）与折叠无关，哨兵要的是同一套逻辑。
+
+**Decision**：
+
+1. **抽出 `gimbal::YawSplit`**：`FoldPosture` 中双 yaw 分配的状态与计算原样搬到 `YawSplit`（`step_big_yaw` 给大 yaw 目标与跟随窗口，`small_yaw` 给小 yaw 目标与补偿），`FoldPosture` 持有一个并调用。纯重构：步兵 `test_infantry_sil` 改前改后同一串闭环输入 8 万拍逐字节相同（覆盖折叠四个状态、跟随与小陀螺、复位）。
+2. **能力 `gimbal::DualYawGimbal`**：三个 `device::Joint`，零 RTOS，只有 `init`/`step`，与 `FoldGimbal` 同构：
+   - 输入 `imu.attitude`（当大 yaw 系）、`command.gimbal`、`command.chassis`；状态机 `DISABLED → ENABLING → RUNNING`，姿态无效或过期、关节不可用或故障时三个一起撤销；
+   - 由 IMU 与大 yaw 关节角推出底盘 yaw、底盘系重力与沿枪管的倾角；世界系瞄准，`YawSplit` 分配大小 yaw，pitch 目标扣倾角后按范围钳住并写回；
+   - 每个关节在 `AxisLoop` 与 `JointLqrEso` 之间在线可切（`law`），重力前馈按 `SerialChain<3>` 用测量角算；LQR 的 b₀ 用常数惯量（零位值）：模型算出小 yaw、pitch 走全行程（第 3 条的范围）时三个关节的等效惯量最多变 11%、33%、0%，在 ESO 对 b₀ 偏 ×0.5–×2 的测试范围内，不查表；
+   - `gimbal.state` 的 `spin_permitted` 在出力时为真（没有折叠联锁），`yaw_joint_rad` 是大 yaw 关节角。
+3. **固件装配**：`sentry_gimbal_dm_mc02` 按步兵的方式配：CAN1 三台 DM-J4310 刷一拖四固件，ID 大 yaw 1、小 yaw 2、pitch 3，传动比 1；零点、方向是占位，上车标定；一拖四实测清单做完前不放开安全门（同 Decision-20261220-02 第 5 条）。
+   - 链与零位惯量由 `export_sentry_gimbal.py` 生成到 profile 的 `gimbal_model.hpp`，组合根并进参数；
+   - 小 yaw、pitch 的范围由 `tool/robot_model/clearance_sentry.py` 用 CAD 原始网格量出（零件干涉，不含线缆）：小 yaw 撞块约 ±76°，取 ±1.2 rad；pitch 撞块约 −46.4° … +12.2°，每边收约 0.05 rad 取 −0.76 … +0.16 rad。小 yaw 转过约 70° 后 pitch 能低头的范围变小，所以两个范围一起定；
+   - 增益、跟随窗口取软件在环的值，力矩上限台架先取 3 N·m（仿真 7），控制律默认 PID；参数组 `dual_yaw_gimbal`，不与两轴云台存下的 `gimbal.*` 撞键；
+   - 负责人 2026-12-21 在问到"大 yaw 电机定下来以后是否同意换装"时答"可"，并在同一条回复里给了电机与传动，所以这次一起换。台架上原来两台 MIT 模式的 4310 要改刷一拖四固件才能用。
+4. **软件在环**：`test_sentry_sil` 跑 `DualYawGimbal` 与 `OmniChassis`（底盘参数是 profile 的快照，`export_chassis.py --robot sentry` 生成），`demo_sentry.py` 只当操作手与底层。云台参数在 `sentry_sil.cpp` 开头（测试不能依赖 `config`）。
+
+**Reason**：
+
+- 双 yaw 分配是两种云台共同的、在仿真里反复修过的逻辑，复制一份会让两边的修正分叉；抽成一个类后各自只剩形态相关的部分。
+- 不把哨兵塞进 `FoldGimbal`（折叠关节可选）：折叠的状态机、联锁与四连杆折算会成为哨兵用不到的分支，参数也会多出一半无意义的项。
+
+**Alternatives**：
+
+- 两轴 `Gimbal` 扩成三轴：它按 IMU 在世界系闭环两个轴，与按编码器在关节空间闭环、IMU 只给大 yaw 系的做法不同，改动面比新能力大。
+- 大 yaw 没接时先保留两轴 `Gimbal`：台架两台 4310 能接着调，但上车要再换一次组合根与参数组，负责人选了现在换。
+
 ## 待登记
 
 - 分支保护的具体设置（组织规范 §6.1、§10，负责人在 GitHub 上操作后补记）。
