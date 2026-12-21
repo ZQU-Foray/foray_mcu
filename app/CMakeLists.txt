@@ -211,10 +211,13 @@ target_link_libraries(app_bringup PUBLIC
 # axis_loop 是单轴串级的控制律（纯计算），由 gimbal.cpp 使用，也单独做宿主测试。
 # yaw_split 是大小 yaw 的分配（纯计算）：跟随窗口、大 yaw 目标曲线、小 yaw 补偿，两种双 yaw 云台共用。
 # fold_posture 是折叠云台的姿态管理（纯计算）：折叠两态、小陀螺联锁，大小 yaw 交给 yaw_split。
-# gimbal 是两轴云台（哨兵），fold_gimbal 是四关节的折叠云台（步兵），两者由组合根选一个。
+# gimbal 是两轴云台（台架），fold_gimbal 是四关节的折叠云台（步兵），dual_yaw_gimbal 是三关节的双 yaw 云台
+# （哨兵），由组合根选一个。
 app_library(app_gimbal
     gimbal/axis_loop.cpp
     gimbal/axis_loop.hpp
+    gimbal/dual_yaw_gimbal.cpp
+    gimbal/dual_yaw_gimbal.hpp
     gimbal/fold_gimbal.cpp
     gimbal/fold_gimbal.hpp
     gimbal/fold_posture.cpp

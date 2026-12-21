@@ -438,6 +438,7 @@ NODE_PUBLISHERS: dict[str, tuple[str, ...]] = {
     "topics::gimbal::state": (
         "app/gimbal/gimbal.cpp",
         "app/gimbal/fold_gimbal.cpp",
+        "app/gimbal/dual_yaw_gimbal.cpp",
     ),
 }
 # 清单头只能 include 标准库（不带 .h 的名字）、topic 机制、时基与清单里的其他头：消息不能用 lib 等层的类型。
