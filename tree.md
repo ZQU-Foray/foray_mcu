@@ -27,9 +27,9 @@ foray_mcu/
 │   ├── utils/                math、crc（F1 第 1 步由 lib 移入）、concurrency（spsc_queue、latest_value，F1 第 2 步）
 │   ├── middleware/           fsm（F1 第 1 步由 lib 移入）、topic（topic.hpp，F1 第 4 步）、robolink（上位机链路协议，阶段 A）、scheduler（任务运行器 task_runner.hpp，G3 由 app/common 移入）、param（可调参数：field.hpp 字段表与编译期核对、group.hpp 参数组、registry 登记表、store Flash 快照存储）与 record（录制缓冲 recorder.hpp，只有头文件）（G4，Decision-20261205-02）
 │   ├── lib/                  control（pid、slope、heater_control、state_feedback）、estimate（vqf、四元数 EKF、零偏标定、bias_store、eso）、filter、kinematics（omni/mecanum 的 Kinematics、四舵轮的 Swerve、四全向轮的 Omni）、component（目录名即命名空间名）
-│   └── driver/               can_bus（CAN 总线分发）、motor（joint.hpp 关节；dji/、dm/ 品牌驱动与型号常量，Decision-20261102-03）、bmi088、buzzer、ws2812、protocol/{dji,dm,sbus}（构造时拿 hal 接口的引用，G2b）、protocol/referee（裁判系统帧层、命令表与接收解码，Decision-20261126-01）、protocol/power_meter（电流计分电板帧层与解码，Decision-20261128-04）、protocol/board_link（板间链路帧层：定界与组帧，Decision-20261202-02）
+│   └── driver/               can_bus（CAN 总线分发）、motor（joint.hpp 关节；dji/、dm/ 品牌驱动与型号常量，Decision-20261102-03）、bmi088、buzzer、ws2812、protocol/{dji,dm,sbus}（构造时拿 hal 接口的引用，G2b）、protocol/referee（裁判系统帧层、命令表与接收解码，Decision-20261126-01）、protocol/power_meter（电流计分电板帧层与解码，Decision-20261128-04）、protocol/board_link（板间链路帧层：定界与组帧，Decision-20261202-02）、protocol/imu_link（外挂陀螺仪链路的消息编解码，帧层复用 board_link，Decision-20261221-01）
 ├── app/                      产品（include 根：#include "topics/bringup.hpp"）；固件与宿主构建都加入
-│   ├── CMakeLists.txt        产品的全部 target：app_topics、app_actuator、app_imu、app_pc_link、app_referee、app_gimbal、app_remote、app_command、app_bringup、app_chassis、app_power_meter、app_board_link
+│   ├── CMakeLists.txt        产品的全部 target：app_topics、app_actuator、app_imu、app_pc_link、app_referee、app_gimbal、app_remote、app_command、app_bringup、app_chassis、app_power_meter、app_board_link、app_imu_link
 │   ├── topics/               topic 清单：bringup.hpp（heartbeat、imu_event、imu、sbus）、safety.hpp（stop）、imu.hpp（event、attitude）、pc_link.hpp（control）、operator_input.hpp（共用的操作输入类型）、remote.hpp（input）、command.hpp（gimbal、chassis）、gimbal.hpp（state）、chassis.hpp（state）、referee.hpp（match、self、power、ammo、team、field、events、link、map_command）、power.hpp（measurement）、all.hpp（topics::ALL）；约定见 README.md
 │   ├── imu/                  IMU 能力 Imu：云台姿态 imu.attitude、上电快速零偏（0.5 s）与后台精确标定、Flash 零偏-温度记录、yaw 归零（Decision-20261103-01、20261125-02、20261125-03）
 │   ├── pc_link/              上位机链路能力 PcLink：RoboLink v0.2 经 USB，姿态上传、控制快照发布到 pc_link.control（Decision-20261103-01）；快照的角加速度前馈见 Decision-20261126-02
@@ -38,6 +38,7 @@ foray_mcu/
 │   ├── chassis/              轮式底盘能力 BasicChassis<策略>（Decision-20261214-02）：共用状态机、轮速环、手动模式、录制与指令整形 CommandShaper（command_shaper.*：钳位、云台系斜坡、按 θ 转到车体系），字段表在 fields.hpp 拼成。SwerveChassis：4 轮（M3508）+ 4 舵（GM6020），策略 swerve_drive.*（Swerve 逆解）。OmniChassis：4 个全向轮、没有舵，策略 omni_drive.*（Omni 逆解）。整车速度模式：command.chassis → 策略 → 轮速度环、舵角度环 + 舵速前馈（舵向可在线切到二阶 LADRC、轮速环可切到"力矩前馈 + 一阶 LADRC"，Decision-20261219-01），状态机 DISABLED → ALIGN → RUN；逐关节手动模式与在线调参（Decision-20261128-01；G4 起是 param::Group，力矩与转速上限不再在线可调，Decision-20261205-02）；录制、轮速里程计（Decision-20261204-01）；Status 发布 chassis.state（阶段、实测速度，wz 优先用 IMU，Decision-20261203-04、Decision-20261204-01）
 │   ├── power_meter/          电流计分电板 PowerMeter：USART1 私有协议 → power.measurement（4 轮功率/电压/电流、有效位、总功率；通道映射在 profile）（Decision-20261128-04）
 │   ├── board_link/           板间链路（RS485，USART2）：协议 v1 的消息与附加组、组轮换、云台端 GimbalEnd 与底盘端 ChassisEnd（收发，不接 topic；Decision-20261202-02）；接 topic 的两端 GimbalNode、ChassisNode（含调试器注入，Decision-20261203-04）
+│   ├── imu_link/             外挂陀螺仪链路（RS485，USART3，单向只收）：ImuLink 校验姿态帧、判活与序号，按安装方向换算到云台头系 → imu.head_attitude（Decision-20261221-01）
 │   ├── gimbal/               云台能力 Gimbal：IMU 闭环双轴串级、力矩模式、DISABLED/ENABLING/HOLD/TRACK、安全门（Decision-20261105-01）；axis_loop.hpp 是单轴控制律；fold_posture 是折叠云台的姿态管理（Decision-20261220-01），fold_gimbal 是步兵的四关节折叠云台能力（大 yaw、小 yaw、折叠、pitch，Decision-20261220-02），每个关节在 AxisLoop 与 joint_lqr_eso（LQR + 一阶 ESO，b₀ 按折叠角查惯量表，Decision-20261220-05）之间在线可切；调试接口：录制与在线调参（Decision-20261106-01；G4 起是 record::Recorder 与 param::Group，Decision-20261205-02）
 │   ├── remote/               遥控能力 Remote：SBUS → 统一的操作输入 remote.input（Decision-20261105-03）
 │   ├── command/              仲裁 Arbiter：操作输入 → 功能（RUN/AUTO_AIM/FIRE/SPIN/FREE）与安全；发布 safety.stop、command.gimbal 与 command.chassis（Decision-20261105-03、Decision-20261203-03）
@@ -67,6 +68,7 @@ foray_mcu/
 ├── test/data/heater/         加热冷启动曲线：原固件（L6 的验收下限）、2026-11-01 旧 PI 与模型预测的对照
 ├── test/data/referee/        裁判系统标准帧 golden_v1_0_0.txt（39 条，由 tool/referee/make_golden.py 生成）
 ├── test/data/board_link/     板间链路标准帧 golden_v1.txt（31 条，由 tool/board_link/make_golden.py 生成）
+├── test/data/imu_link/       外挂陀螺仪链路标准帧 golden_v1.txt（40 条，由 tool/imu_link/make_golden.py 生成）
 ├── test/data/chassis/        步兵底盘关节的架空辨识数据（舵、轮的力矩脉冲与舵的摩擦扫描，tool/control/identify_joint.py 用）
 ├── tool/debug/               SWD 只读轮询、bringup 上板探测（bringup_probe.py）、板间 RS485 双板探测（L1 自检 link_check_probe.py、L3 两个节点 board_link_probe.py）、云台调参探测（gimbal_probe.py）、底盘关节的架空辨识采集（chassis_ident_probe.py）、DM-MC01 的 bringup 探测（dm_mc01_probe.py）、IMU 采集与加热日志解码（Python）
 ├── tool/robot_model/         步兵整车模型、参数导出、MuJoCo 软件在环演示和力控对照评测（见该目录 README.md）
@@ -74,6 +76,7 @@ foray_mcu/
 ├── tool/robolink/            上位机链路的 PC 端探测与标准帧生成（link_probe.py、make_golden.py）
 ├── tool/referee/             裁判系统标准帧生成与串口回放（make_golden.py、replay.py；Decision-20261126-01）
 ├── tool/board_link/          板间链路标准帧生成（make_golden.py；Decision-20261202-02）
+├── tool/imu_link/            外挂陀螺仪链路标准帧生成（make_golden.py；Decision-20261221-01）
 ├── tool/flash/               README.md（两块板的烧录办法）、openocd/（DM-MC02 + CMSIS-DAP 的配置）
 ├── tool/ci/                  format.py（格式）、naming.py（命名）、symbols.py（符号对照与段大小报告）、arch_check.py（依赖图、文本扫描、M0+ 原子与 HAL 回调检查）
 ├── tool/scaffold/            新增能力的脚手架 new_capability.py 与它的 pytest（Decision-20261205-02）
@@ -189,7 +192,7 @@ foray_mcu/
 | 宿主替身 | `platform/mock/`（测试）、`platform/host_sim/`（与仿真联调） |
 | 能力 / topic 清单 | `app/<能力>/`、`app/topics/` |
 | profile 与组合根 | `config/profiles/<兵种>_<角色>_<板>/`、`config/assembly/<profile>.cpp` |
-| 链路协议的标准帧与生成器 | `test/data/{robolink,referee,board_link}/`、`tool/{robolink,referee,board_link}/` |
+| 链路协议的标准帧与生成器 | `test/data/{robolink,referee,board_link,imu_link}/`、`tool/{robolink,referee,board_link,imu_link}/` |
 | 迁移基线证据 | `docs/ai/decisions/2026-10-25-迁移基线与对照.md`、`docs/ai/decisions/baseline-a2cfd16/` |
 | 迁移源 README 与架构图 | `legacy/`（只读） |
 
