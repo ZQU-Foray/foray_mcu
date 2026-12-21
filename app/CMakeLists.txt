@@ -61,6 +61,7 @@ target_link_libraries(app_chassis PUBLIC
     middleware_topic
     driver_motor
     lib_control
+    lib_estimate
     lib_kinematics
     hal
     hal_os

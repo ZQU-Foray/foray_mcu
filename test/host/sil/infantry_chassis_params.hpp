@@ -111,6 +111,23 @@ inline constexpr chassis::SwerveChassis::Parameters CHASSIS = []
     }
     p.tunable.default_dt_seconds = 0.001F;
 
+    // 舵向二阶 LADRC：b₀ = 1/J 取 2026-12-18 架空辨识（J 0.00092–0.00101 kg·m²），ω₀、ω_c 是初值；
+    // F̂c 取架空辨识库仑摩擦的下限，落地要重测。架空阶跃与 PID 对照通过之前默认仍用 PID，
+    // 调试器把 steer[i].law 写 1 即切过去。
+    chassis::SteerLadrc steer_ladrc{};
+    steer_ladrc.law = static_cast<std::uint32_t>(chassis::SteerLaw::PID);
+    steer_ladrc.input_gain = 1000.0F;
+    steer_ladrc.observer_bandwidth = 200.0F;
+    steer_ladrc.control_bandwidth = 40.0F;
+    steer_ladrc.compensation_gain = 1.0F; // 小于 1 时留 (1 − k_c)·f̂/ω_c² 的稳态误差
+    steer_ladrc.compensation_limit = 0.8F;
+    steer_ladrc.friction_newton_meter = 0.11F;
+    steer_ladrc.friction_speed = 0.5F;
+    for (chassis::SteerLadrc &steer : p.tunable.steer)
+    {
+        steer = steer_ladrc;
+    }
+
     // 整车：模块坐标（舵轴）与轮半径取整车模型的 CAD 值（tool/robot_model/infantry/report.md §1），
     // 轮半径是包胶外径，落地后按直线跑距离复核；速度、加速度先按落地低速给，S2 上板逐步放开。
     p.tunable.drive.modules[0] = {0.201F, 0.201F};   // 左上：x、y（m，车体系）

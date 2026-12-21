@@ -7,7 +7,7 @@
 #include <array>
 #include <cstddef>
 
-// 底盘可调参数的字段表：各构型的表在编译期由"每关节两组增益 + 默认 dt + 策略的两张表"拼成。
+// 底盘可调参数的字段表：各构型的表在编译期由"每关节两组增益 + 每舵一组 LADRC + 默认 dt + 策略的两张表"拼成。
 
 namespace chassis::fields
 {
@@ -38,6 +38,54 @@ inline constexpr GainNames POSITION_NAMES{{
     {{"position[6].kp", "position[6].ki", "position[6].kd", "position[6].integral_limit", "position[6].output_limit"}},
     {{"position[7].kp", "position[7].ki", "position[7].kd", "position[7].integral_limit", "position[7].output_limit"}},
 }};
+inline constexpr std::size_t MAX_STEERS{4U};
+inline constexpr std::size_t LADRC_COUNT{8U};
+
+using LadrcNames = std::array<std::array<const char *, LADRC_COUNT>, MAX_STEERS>;
+
+inline constexpr LadrcNames STEER_NAMES{{
+    {{"steer[0].law",
+      "steer[0].input_gain",
+      "steer[0].observer_bandwidth",
+      "steer[0].control_bandwidth",
+      "steer[0].compensation_gain",
+      "steer[0].compensation_limit",
+      "steer[0].friction_newton_meter",
+      "steer[0].friction_speed"}},
+    {{"steer[1].law",
+      "steer[1].input_gain",
+      "steer[1].observer_bandwidth",
+      "steer[1].control_bandwidth",
+      "steer[1].compensation_gain",
+      "steer[1].compensation_limit",
+      "steer[1].friction_newton_meter",
+      "steer[1].friction_speed"}},
+    {{"steer[2].law",
+      "steer[2].input_gain",
+      "steer[2].observer_bandwidth",
+      "steer[2].control_bandwidth",
+      "steer[2].compensation_gain",
+      "steer[2].compensation_limit",
+      "steer[2].friction_newton_meter",
+      "steer[2].friction_speed"}},
+    {{"steer[3].law",
+      "steer[3].input_gain",
+      "steer[3].observer_bandwidth",
+      "steer[3].control_bandwidth",
+      "steer[3].compensation_gain",
+      "steer[3].compensation_limit",
+      "steer[3].friction_newton_meter",
+      "steer[3].friction_speed"}},
+}};
+inline constexpr std::array<std::size_t, LADRC_COUNT> LADRC_OFFSETS{offsetof(SteerLadrc, law),
+                                                                    offsetof(SteerLadrc, input_gain),
+                                                                    offsetof(SteerLadrc, observer_bandwidth),
+                                                                    offsetof(SteerLadrc, control_bandwidth),
+                                                                    offsetof(SteerLadrc, compensation_gain),
+                                                                    offsetof(SteerLadrc, compensation_limit),
+                                                                    offsetof(SteerLadrc, friction_newton_meter),
+                                                                    offsetof(SteerLadrc, friction_speed)};
+
 inline constexpr std::array<std::size_t, GAIN_COUNT> GAIN_OFFSETS{offsetof(Gains, kp),
                                                                   offsetof(Gains, ki),
                                                                   offsetof(Gains, kd),
@@ -45,18 +93,25 @@ inline constexpr std::array<std::size_t, GAIN_COUNT> GAIN_OFFSETS{offsetof(Gains
                                                                   offsetof(Gains, output_limit)};
 
 /**
- * @brief 拼出一张字段表：speed[]、position[]、default_dt_seconds、drive、vehicle。
+ * @brief 拼出一张字段表：speed[]、position[]、steer[]、default_dt_seconds、drive、vehicle。
  * @tparam Tunable 底盘的可调参数结构，成员名见 BasicChassis::Tunable。
  * @param drive 策略的字段，偏移相对 drive 成员。
  * @param vehicle 整车模式的字段，偏移相对 vehicle 成员。
  */
-template <typename Tunable, std::size_t JointCount, std::size_t DriveCount, std::size_t VehicleCount>
-[[nodiscard]] constexpr std::array<param::Field, 2U * JointCount * GAIN_COUNT + 1U + DriveCount + VehicleCount>
-compose(const std::array<param::Field, DriveCount> &drive,
-        const std::array<param::Field, VehicleCount> &vehicle) noexcept
+template <typename Tunable,
+          std::size_t JointCount,
+          std::size_t SteerCount,
+          std::size_t DriveCount,
+          std::size_t VehicleCount>
+[[nodiscard]] constexpr std::
+    array<param::Field, 2U * JointCount * GAIN_COUNT + SteerCount * LADRC_COUNT + 1U + DriveCount + VehicleCount>
+    compose(const std::array<param::Field, DriveCount> &drive,
+            const std::array<param::Field, VehicleCount> &vehicle) noexcept
 {
     static_assert(JointCount <= MAX_JOINTS, "关节更多时把 SPEED_NAMES、POSITION_NAMES 加长");
-    std::array<param::Field, 2U * JointCount * GAIN_COUNT + 1U + DriveCount + VehicleCount> table{};
+    static_assert(SteerCount <= MAX_STEERS, "舵更多时把 STEER_NAMES 加长");
+    std::array<param::Field, 2U * JointCount * GAIN_COUNT + SteerCount * LADRC_COUNT + 1U + DriveCount + VehicleCount>
+        table{};
     std::size_t next = 0U;
     for (std::size_t joint = 0U; joint < JointCount; ++joint)
     {
@@ -76,6 +131,19 @@ compose(const std::array<param::Field, DriveCount> &drive,
                                          param::FieldType::FLOAT,
                                          param::element_offset(offsetof(Tunable, position), sizeof(Gains), joint) +
                                              GAIN_OFFSETS[gain]};
+        }
+    }
+    if constexpr (SteerCount > 0U)
+    {
+        for (std::size_t steer = 0U; steer < SteerCount; ++steer)
+        {
+            for (std::size_t item = 0U; item < LADRC_COUNT; ++item)
+            {
+                table[next++] = param::Field{
+                    STEER_NAMES[steer][item],
+                    item == 0U ? param::FieldType::UINT32 : param::FieldType::FLOAT,
+                    param::element_offset(offsetof(Tunable, steer), sizeof(SteerLadrc), steer) + LADRC_OFFSETS[item]};
+            }
         }
     }
     table[next++] = param::Field{"default_dt_seconds", param::FieldType::FLOAT, offsetof(Tunable, default_dt_seconds)};

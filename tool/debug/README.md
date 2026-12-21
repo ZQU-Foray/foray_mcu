@@ -105,7 +105,7 @@ python3 tool/debug/imu_capture_decode.py axi_after.bin --base 0x24000000 \
 3. 调参：可调的是 `g_chassis.parameters_.pending_` 里的增益、`default_dt_seconds`、`drive`、`vehicle`，
    改完 `parameters_.sequence_ += 1`；关节力矩、转速上限是安全参数，只从 `params.hpp` 来（G4 起不再能在线改）。
    保存与恢复默认同云台（`g_param.control`）；
-4. 录制（1 kHz，每条 148 B，最多 1024 条）：先写 `g_chassis.capture_.control_.decimation`（每几拍一条，0 按 1），
+4. 录制（1 kHz，舵向底盘每条 164 B（含四个舵的 f̂），最多 1024 条）：先写 `g_chassis.capture_.control_.decimation`（每几拍一条，0 按 1），
    再写 `capture_.control_.request`（条数）；等 `control_.count` 到 `control_.target`，按 `g_chassis_capture[0:24]`、
    `[25:49]`……分片导出（一次最多 4096 字节，约 27 条）。
 

@@ -89,6 +89,13 @@ foreach(scenario
         timeout drive_failed disabled no_command vehicle_off gate joint_fault wrap manual capture reject)
     add_test(NAME chassis_vehicle_${scenario} COMMAND test_chassis_vehicle ${scenario})
 endforeach()
+# 舵向二阶 LADRC：舵接按架空辨识搭的被控对象（摩擦、一拍延迟、编码器与转速量化），手动 POSITION 与整车模式。
+host_test(chassis_steer_ladrc NO_TEST
+    SOURCES unit/chassis/steer_ladrc_test.cpp
+    LINK app_chassis platform_mock)
+foreach(scenario step wrap saturation disturbance retune switch reenable reject track)
+    add_test(NAME chassis_steer_ladrc_${scenario} COMMAND test_chassis_steer_ladrc ${scenario})
+endforeach()
 # 全向轮底盘：换算（纯计算）与整车模式的闭环仿真（含没有舵时的 chassis.state）。
 host_test(chassis_omni_drive
     SOURCES unit/chassis/omni_drive_test.cpp

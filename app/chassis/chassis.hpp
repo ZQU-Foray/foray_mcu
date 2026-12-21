@@ -8,6 +8,7 @@
 #include "driver/motor/joint.hpp"
 #include "hal/os/clock.hpp"
 #include "lib/control/pid.hpp"
+#include "lib/estimate/eso.hpp"
 #include "lib/kinematics/kinematics.hpp"
 #include "middleware/param/field.hpp"
 #include "middleware/param/group.hpp"
@@ -32,6 +33,65 @@
 namespace chassis
 {
 
+namespace detail
+{
+
+/** 可在线调的部分（全部 32 位）：两组增益、每舵一组 LADRC、默认 dt、整车换算参数、整车模式参数。 */
+template <std::size_t JointCount, std::size_t SteerCount, typename DriveParameters, typename VehicleParameters>
+struct Tunable
+{
+    std::array<Gains, JointCount> speed;    // rad/s → N·m
+    std::array<Gains, JointCount> position; // rad → rad/s
+    std::array<SteerLadrc, SteerCount> steer;
+    float default_dt_seconds;
+    DriveParameters drive;
+    VehicleParameters vehicle;
+};
+
+/** 没有舵的构型：不带 LADRC 参数（零长数组也占地方，字段表就对不上了）。 */
+template <std::size_t JointCount, typename DriveParameters, typename VehicleParameters>
+struct Tunable<JointCount, 0U, DriveParameters, VehicleParameters>
+{
+    std::array<Gains, JointCount> speed;
+    std::array<Gains, JointCount> position;
+    float default_dt_seconds;
+    DriveParameters drive;
+    VehicleParameters vehicle;
+};
+
+/** 一拍的录制，全是 32 位，导出成 CSV 给电脑上的工具。 */
+template <std::size_t JointCount, std::size_t SteerCount>
+struct CaptureSample
+{
+    hal::os::Microseconds time_us; // 这一拍的时刻
+    std::uint32_t phase;           // Phase 的数值
+    float vx;                      // 这一拍交给逆解的车体系速度（手动、DISABLED 时为 0）
+    float vy;
+    float wz;
+    std::array<float, JointCount> target;   // 同 report_.axes[i].target
+    std::array<float, JointCount> position; // 关节位置原值（舵是连续角，工具自己回绕）
+    std::array<float, JointCount> velocity;
+    std::array<float, JointCount> output;            // 这一拍下发的力矩
+    std::array<float, SteerCount> steer_disturbance; // 舵 ESO 的总扰动估计 f̂（rad/s²），PID 时为 0
+};
+
+/** 没有舵的构型：录制里没有舵的扰动估计。 */
+template <std::size_t JointCount>
+struct CaptureSample<JointCount, 0U>
+{
+    hal::os::Microseconds time_us;
+    std::uint32_t phase;
+    float vx;
+    float vy;
+    float wz;
+    std::array<float, JointCount> target;
+    std::array<float, JointCount> position;
+    std::array<float, JointCount> velocity;
+    std::array<float, JointCount> output;
+};
+
+} // namespace detail
+
 /**
  * @brief 轮式底盘，运动学由策略 DriveType 给。
  *
@@ -44,11 +104,13 @@ namespace chassis
  * 每个关节三种模式：
  * - TORQUE：目标力矩（N·m）直通，按最大力矩钳位；
  * - SPEED：转速环（rad/s → N·m），目标按最大转速钳位；
- * - POSITION：角度环（rad → rad/s）串转速环，角度目标不钳位；
+ * - POSITION：角度环（rad → rad/s）串转速环，角度目标不钳位；舵可以按 `steer[i].law` 改用二阶 LADRC
+ *   （整车模式与手动的 POSITION 都用它；手动的角度目标按回绕后的误差走最近的方向）；
  * - 调试接口：可调的 `Tunable` 是一个参数组（调试器改 `parameters_.pending_.…` 再把 `sequence_` 加 1，
  *   下一拍统一检查、统一生效）；录制是 `record::Recorder<CaptureSample>`。
  *
- * 失败与降级：未使能、反馈无效/离线、关节不可用、PID 拒绝计算、下发失败时该关节输出 0 并复位它的 PID，
+ * 失败与降级：未使能、反馈无效/离线、关节不可用、PID 或 ESO 拒绝计算、下发失败时该关节输出 0 并复位它的
+ * PID 与 ESO（ESO 复位后下一拍用测量初始化），
  * 原因写在 report_ 的 status 里。非有限的目标或非法模式整条指令被拒，立即回不使能。
  */
 template <typename DriveType>
@@ -68,34 +130,14 @@ class BasicChassis final
     using Gains = chassis::Gains;
     using VehicleParameters = typename Drive::VehicleParameters;
 
-    /** 一拍的录制，全是 32 位，导出成 CSV 给电脑上的工具。 */
-    struct CaptureSample
-    {
-        hal::os::Microseconds time_us; // 这一拍的时刻
-        std::uint32_t phase;           // Phase 的数值
-        float vx;                      // 这一拍交给逆解的车体系速度（手动、DISABLED 时为 0）
-        float vy;
-        float wz;
-        std::array<float, JOINT_COUNT> target;   // 同 report_.axes[i].target
-        std::array<float, JOINT_COUNT> position; // 关节位置原值（舵是连续角，工具自己回绕）
-        std::array<float, JOINT_COUNT> velocity;
-        std::array<float, JOINT_COUNT> output; // 这一拍下发的力矩
-    };
-    static_assert(sizeof(CaptureSample) == 4U * (5U + 4U * JOINT_COUNT), "录制的一条只能是 32 位量");
+    using CaptureSample = detail::CaptureSample<JOINT_COUNT, STEER_COUNT>;
+    static_assert(sizeof(CaptureSample) == 4U * (5U + 4U * JOINT_COUNT + STEER_COUNT), "录制的一条只能是 32 位量");
 
-    /** 可在线调的部分（全部 32 位）：两组增益、默认 dt、整车换算参数、整车模式参数。 */
-    struct Tunable
-    {
-        std::array<Gains, JOINT_COUNT> speed;    // rad/s → N·m
-        std::array<Gains, JOINT_COUNT> position; // rad → rad/s
-        float default_dt_seconds;
-        typename Drive::Parameters drive;
-        VehicleParameters vehicle;
-    };
+    using Tunable = detail::Tunable<JOINT_COUNT, STEER_COUNT, typename Drive::Parameters, VehicleParameters>;
 
-    /** 可调字段表：每关节两组共 10 个增益、默认 dt、策略的整车换算与整车模式参数。 */
+    /** 可调字段表：每关节两组共 10 个增益、每舵 8 项 LADRC、默认 dt、策略的整车换算与整车模式参数。 */
     static constexpr auto TUNABLE_FIELDS =
-        fields::compose<Tunable, JOINT_COUNT>(Drive::PARAMETER_FIELDS, Drive::VEHICLE_FIELDS);
+        fields::compose<Tunable, JOINT_COUNT, STEER_COUNT>(Drive::PARAMETER_FIELDS, Drive::VEHICLE_FIELDS);
 
     /** 底盘参数：可调的 `Tunable` 与不在线开的关节限制（安全参数只从 params.hpp 来）。 */
     struct Parameters
@@ -136,6 +178,7 @@ class BasicChassis final
         float velocity_rad_per_second{0.0F};
         float torque_newton_meter{0.0F};
         float output_newton_meter{0.0F};
+        float disturbance{0.0F}; // ESO 的总扰动估计 f̂（rad/s²）；用 PID 的关节为 0
         float temperature_celsius{0.0F};
         std::uint32_t feedback_count{0U};
         bool online{false};
@@ -229,6 +272,10 @@ class BasicChassis final
     [[nodiscard]] control::PID::Config pid_config(const Gains &gains, float default_dt) const noexcept;
     [[nodiscard]] bool init_pids(const Parameters &parameters) noexcept;
     [[nodiscard]] bool retune_pids(const Parameters &parameters) noexcept;
+    [[nodiscard]] bool steer_parameters_valid(const Parameters &parameters) const noexcept;
+    [[nodiscard]] bool tune_observers(const Parameters &parameters) noexcept;
+    void reset_loops(std::size_t index) noexcept;
+    [[nodiscard]] bool uses_ladrc(std::size_t index) const noexcept;
     [[nodiscard]] bool apply_parameters() noexcept;
     [[nodiscard]] bool apply_limit() noexcept;
     void disable_joints() noexcept;
@@ -239,7 +286,10 @@ class BasicChassis final
     void stop(DisableReason reason) noexcept;
     [[nodiscard]] DisableReason blocked_reason(hal::os::Microseconds now) const noexcept;
     [[nodiscard]] float axis_output(std::size_t index, Mode mode, float target, float dt) noexcept;
-    [[nodiscard]] float steer_output(std::size_t index, float error_rad, float feedforward, float dt) noexcept;
+    [[nodiscard]] float
+    steer_output(std::size_t index, float target_rad, float error_rad, float feedforward, float dt) noexcept;
+    [[nodiscard]] float
+    ladrc_output(std::size_t index, float target_rad, float rate_reference, float maximum_torque, float dt) noexcept;
 
     std::array<device::Joint *, WHEEL_COUNT> wheels_{};
     std::array<device::Joint *, STEER_COUNT> steers_{};
@@ -254,6 +304,9 @@ class BasicChassis final
     float torque_limit_newton_meter_{1.0e6F};
     std::array<control::PID, JOINT_COUNT> speed_pid_{};
     std::array<control::PID, JOINT_COUNT> position_pid_{};
+    std::array<estimate::Eso<2>, STEER_COUNT> steer_eso_{};
+    std::array<float, STEER_COUNT> steer_input_{}; // 上一拍送进 ESO 的力矩（钳位后，去掉摩擦前馈）
+    std::array<float, STEER_COUNT> steer_disturbance_{};
     std::array<AxisState, JOINT_COUNT> axes_{};
     std::array<std::uint32_t, JOINT_COUNT> applied_mode_{};
     std::uint32_t applied_sequence_{0U};

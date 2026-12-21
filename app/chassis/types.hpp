@@ -36,7 +36,7 @@ enum class AxisStatus : std::uint32_t
     COMMAND_REJECTED = 3U, // 模式非法
     UNAVAILABLE = 4U,      // 关节不可用（没接驱动、被安全门禁止、没使能上）
     OUTPUT_FAILED = 5U,    // set_torque() 返回 false
-    LOOP_FAILED = 6U       // PID 拒绝计算（内部数值问题）
+    LOOP_FAILED = 6U       // PID 或观测器拒绝计算（内部数值问题）
 };
 
 /** 为什么整车模式不出力。取值与顺序都固定（调试器与测试按数值认）。 */
@@ -64,6 +64,32 @@ struct Gains
     float kd;
     float integral_limit;
     float output_limit;
+};
+
+/** 舵的位置环用哪种控制律（SteerLadrc::law 的取值）。 */
+enum class SteerLaw : std::uint32_t
+{
+    PID = 0U,  // "角度 → 转速"串级 PID（冻结：不再加功能，S4 验收后删）
+    LADRC = 1U // 二阶 LADRC：只拿舵角当测量，舵角速度与总扰动由 ESO 估
+};
+
+/**
+ * @brief 一个舵的二阶 LADRC 参数，全是 32 位（在线可调）。
+ *
+ * 被控对象看成 θ̈ = b₀·τ + f。控制律：u₀ = ω_c²·(θ_r − ẑ₁) + 2ω_c·(ω_r − ẑ₂)，
+ * τ = u₀/b₀ − sat(k_c·f̂/b₀, 补偿限幅) + F̂c·tanh(ω_r/ω_s)；摩擦前馈那一份不送进 ESO。
+ * 总输出钳在关节上限与速度环输出上限（`speed[i].output_limit`）的较小者，与 PID 相同。
+ */
+struct SteerLadrc
+{
+    std::uint32_t law;           // SteerLaw 的数值
+    float input_gain;            // b₀ = 1/J，(rad/s²)/(N·m)
+    float observer_bandwidth;    // ω₀，rad/s；ω₀ × 默认 dt 不超过 1
+    float control_bandwidth;     // ω_c，rad/s
+    float compensation_gain;     // k_c，0–1
+    float compensation_limit;    // 扰动补偿力矩的上限，N·m
+    float friction_newton_meter; // F̂c，库仑摩擦前馈，N·m
+    float friction_speed;        // ω_s，rad/s：摩擦前馈从 0 过渡到 F̂c 的宽度
 };
 
 /** 报告里与构型无关的部分：发布 chassis.state 只要这些。 */
