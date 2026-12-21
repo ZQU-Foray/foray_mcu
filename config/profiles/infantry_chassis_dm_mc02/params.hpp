@@ -159,16 +159,15 @@ inline constexpr device::Bmi088Heater::Config HEATER = []
     return p;
 }();
 
-// IMU 的安装方向（底盘系：x 车头、y 左、z 上）：初值由整车模型推出，待上车核对。
-// 模型里底盘板倒装（元件面朝下），板子模型的 x 指向左、y 指向车头、z 朝下；假设 BMI088 的轴与板子模型的轴相同，
-// 则底盘 x = 传感器 y，y = 传感器 x，z = −传感器 z。核对：静止时加速度计读 +9.8 的应是底盘 z；车头压低时
-// 姿态报的应是 pitch（低头为正）。零偏与其余参数照云台。
+// IMU 的安装方向（底盘系：x 车头、y 左、z 上）：板子倒装（元件面朝下），2026-12-20 用 tool/debug/imu_mount_probe.py
+// 实测（静止、车头压低、左转三段）：BMI088 的 x 指向车头、y 指向右、z 朝下，即底盘 x = 传感器 x，
+// y = −传感器 y，z = −传感器 z。零偏与其余参数照云台。
 inline constexpr imu::Imu::Parameters IMU = []
 {
     imu::Imu::Parameters p{};
     p.driver.gyro_bandwidth = device::Bmi088Gyro::Bandwidth::ODR_2000_HZ_532_HZ;
-    p.mounting.source = {1U, 0U, 2U};
-    p.mounting.sign = {1, 1, -1};
+    p.mounting.source = {0U, 1U, 2U};
+    p.mounting.sign = {1, -1, -1};
     p.publish_period_us = 1000U;
     p.heater_target_celsius = 50.0F;
     p.calibrated_bias_uncertainty_rad_per_sec = 0.0F; // 保留 VQF 现有协方差
