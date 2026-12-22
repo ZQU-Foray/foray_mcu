@@ -102,6 +102,9 @@ inline constexpr gimbal::DualYawGimbal::Parameters GIMBAL = []
     p.attitude_timeout_us = 10000U; // 10 ms 没有新姿态就停
     p.enable_timeout_us = 200000U;  // 200 ms 没确认就回 DISABLED
     p.command_timeout_us = 20000U; // 20 ms 收不到 command.gimbal 就按 HOLD（仲裁同一个任务里每轮都发）
+    // 关节的方向与零点还是占位：false 时云台一直不出力（报 UNCALIBRATED），放开安全门也不动。
+    // 用 joint_calibrate.py 标好、填进 GIMBAL_MECHANICS 之后改成 true
+    p.joints_calibrated = false;
     return p;
 }();
 

@@ -92,6 +92,7 @@ def test_calibrate_recovers_hidden_mechanics(
     assert "太大" not in capsys.readouterr().out
     text = calibrate.format_params(capture.JOINTS[board.count], results)
     assert text.count("zero_offset_rad") == board.count
+    assert "p.joints_calibrated 改成 true" in text
 
 
 @pytest.mark.parametrize("swerve", [False, True])

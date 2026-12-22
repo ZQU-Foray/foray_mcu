@@ -75,12 +75,11 @@ inline constexpr actuator::PowerOutputs::Parameters POWER_OUTPUTS = []
     return p;
 }();
 
-// 云台电机：CAN1 上三台 DM-J4310，刷达妙一拖四固件（C620 协议：控制帧 0x200，反馈 0x200 + ID），与步兵相同。
+// 云台电机：CAN1 上三台 DM-J4310，刷达妙一拖四固件（控制帧 0x3FE 低字节在前、正指令使反馈往负走，反馈 0x300 + ID，台架实测见 docs/ai/decisions/2026-12-19-达妙一拖四），与步兵相同。
 // ID：大 yaw 1、小 yaw 2、pitch 3（一个控制帧带三台）。三个关节都经同步带 48T:48T，传动比 1。
 // 关节角的约定（与整车模型一致）：大小 yaw 朝车头、枪管水平 = 0；yaw 左转为正，pitch 低头为正。
-// 方向与零点是占位，上车用 tool/debug/joint_calibrate.py 标，填 direction、zero_offset_rad、travel_center_rad。
-// 一拖四的量程、角度口径（输出轴还是转子）、停发是否停没有文档，实测清单（docs/ai/decisions/2026-12-19-达妙一拖四）
-// 做完之前不放开安全门。
+// 方向与零点是占位，上车用 tool/debug/joint_calibrate.py 标，填 direction、zero_offset_rad、travel_center_rad，
+// 再把 GIMBAL 的 joints_calibrated 改成 true（之前云台不出力）。
 inline constexpr std::array<std::uint8_t, 3> GIMBAL_ESC_ID{1U, 2U, 3U};
 inline constexpr std::array<device::JointMechanics, 3> GIMBAL_MECHANICS = []
 {
@@ -171,6 +170,9 @@ inline constexpr gimbal::DualYawGimbal::Parameters GIMBAL = []
     p.attitude_timeout_us = 10000U; // 10 ms 没有新姿态就停
     p.enable_timeout_us = 200000U;  // 200 ms 没确认就回 DISABLED
     p.command_timeout_us = 20000U; // 20 ms 收不到 command.gimbal 就按 HOLD（仲裁同一个任务里每轮都发）
+    // 关节的方向与零点还是占位：false 时云台一直不出力（报 UNCALIBRATED），放开安全门也不动。
+    // 用 joint_calibrate.py 标好、填进 GIMBAL_MECHANICS 之后改成 true
+    p.joints_calibrated = false;
     return p;
 }();
 

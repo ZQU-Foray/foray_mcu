@@ -134,6 +134,7 @@ DualYawGimbal::Parameters gimbal_parameters()
     p.attitude_timeout_us = 10000U;
     p.enable_timeout_us = 200000U;
     p.command_timeout_us = 20000U;
+    p.joints_calibrated = true; // 剧本模式的电机就是模型的名义装配
     return p;
 }
 
@@ -237,6 +238,10 @@ class Sil
             return false;
         }
         DualYawGimbal::Parameters parameters = remote_mode_ ? profile_gimbal_parameters() : gimbal_parameters();
+        if (remote_mode_)
+        {
+            parameters.joints_calibrated = !gimbal_motor_side_ || calibrated_;
+        }
         if (barrel_center_)
         {
             parameters.chain.links[DualYawGimbal::PITCH].center_of_mass.x = (*barrel_center_)[0];
@@ -462,9 +467,16 @@ class Sil
      * init 之前的 setup 命令：代替"改 params.hpp、重新烧录"。
      * gimbal|wheel 给了就换成电机坐标：step 里那几个关节的角度、角速度、力矩是电机输出轴的，方向与零位由调用方管；
      * wheel 的输入按电调 ID 1–4 排，第一个数是这个车轮的电调 ID。
+     * calibrated：固件里的云台标定已填好（profile 的 joints_calibrated = true）。不给 gimbal 时电机就是模型的名义装配，
+     * profile 的占位方向与零点正好对，按已标定；给了 gimbal（盲测里藏起来的那台车）就要再给 calibrated 才出力。
      */
     bool setup(const char *text)
     {
+        if (std::strncmp(text, "calibrated", 10U) == 0)
+        {
+            calibrated_ = true;
+            return true;
+        }
         if (std::strncmp(text, "manual", 6U) == 0)
         {
             manual_ = true; // 整车模式同 profile 关着，只接受 manual 命令
@@ -817,6 +829,7 @@ class Sil
     std::array<device::JointMechanics, ChassisBus::COUNT> wheel_mechanics_{sentry_chassis::WHEEL_MECHANICS};
     std::array<std::uint8_t, ChassisBus::COUNT> wheel_ids_{sentry_chassis::WHEEL_ESC_ID};
     bool gimbal_motor_side_{false};
+    bool calibrated_{false};
     bool wheel_motor_side_{false};
     bool manual_{false};
     std::optional<std::array<float, 2>> barrel_center_{};

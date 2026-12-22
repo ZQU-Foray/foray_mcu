@@ -37,9 +37,11 @@ COMMAND = (
 )
 FLOATS = ("amplitude", "period_s", "abort_rate", "abort_travel")
 MARGIN_TRAVEL = 0.3  # rad：摆动的行程上限 = 幅度 + 它
+UNCALIBRATED = 11  # 云台停机原因 DisableReason::UNCALIBRATED
 MESSAGES = {
     "GATE_LOCKED": "安全门锁着：总开关先关再开",
     "NOT_RUNNING": "云台没在出力，看 g_gimbal.report_.last_disable_reason",
+    "UNCALIBRATED": "关节还没标定：params.hpp 的 joints_calibrated 是 false（先 joint_calibrate.py，填好重新烧录）",
     "TIMEOUT": "等不到结果：云台任务在跑吗？",
 }
 
@@ -66,6 +68,7 @@ def resolve(args: argparse.Namespace) -> tuple[dict[str, int], int]:
         "peak_travel": f"{GIMBAL}.excitation_.report_.peak_travel",
         "start": f"{GIMBAL}.excitation_.report_.start_rad",
         "mode": f"{GIMBAL}.report_.mode",
+        "reason": f"{GIMBAL}.report_.last_disable_reason",
         "gate": f"{SAFETY}.report_.state",
         "request": f"{GIMBAL}.capture_.control_.request",
         "decimation": f"{GIMBAL}.capture_.control_.decimation",
@@ -104,7 +107,10 @@ def excite_script(
         [
             "proc run_all {} {",
             f"if {{[read_memory {a['gate']:#x} 8 1] != 1}} {{ error GATE_LOCKED }}",
-            f"if {{[read_memory {a['mode']:#x} 8 1] != 2}} {{ error NOT_RUNNING }}",
+            f"if {{[read_memory {a['mode']:#x} 8 1] != 2}} {{",
+            f"  if {{[read_memory {a['reason']:#x} 8 1] == {UNCALIBRATED}}} {{ error UNCALIBRATED }}",
+            "  error NOT_RUNNING",
+            "}",
             f"mww {a['decimation']:#x} 1",
             f"mww {a['request']:#x} {capture.CAPACITY}",
             *write_command(a, values),

@@ -70,6 +70,7 @@ FoldGimbal::Parameters parameters()
     p.attitude_timeout_us = ATTITUDE_TIMEOUT;
     p.enable_timeout_us = 200000U;
     p.command_timeout_us = 100000U;
+    p.joints_calibrated = true;
     return p;
 }
 
@@ -544,7 +545,8 @@ int main(int argc, char **argv)
     {
         std::fprintf(
             stderr,
-            "用法：%s enable|gravity|tilt|spin_permitted|rate_limits|tuning|reject|lqr|feedback_loss|excitation\n",
+            "用法：%s "
+            "enable|gravity|tilt|spin_permitted|rate_limits|tuning|reject|lqr|feedback_loss|uncalibrated|excitation\n",
             argv[0]);
         return 2;
     }
@@ -584,6 +586,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "feedback_loss") == 0)
     {
         return gimbal_test::run_feedback_loss<FoldGimbal>(publishers.attitude, parameters());
+    }
+    if (std::strcmp(scenario, "uncalibrated") == 0)
+    {
+        return gimbal_test::run_uncalibrated<FoldGimbal>(publishers.attitude, parameters());
     }
     if (std::strcmp(scenario, "excitation") == 0)
     {

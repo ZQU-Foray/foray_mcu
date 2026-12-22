@@ -307,6 +307,10 @@ DualYawGimbal::Derived DualYawGimbal::derive() const noexcept
 
 DualYawGimbal::DisableReason DualYawGimbal::stop_reason(hal::os::Microseconds now) const noexcept
 {
+    if (!config_.parameters.joints_calibrated)
+    {
+        return DisableReason::UNCALIBRATED;
+    }
     if (!has_attitude_ || !attitude_message_.valid)
     {
         return DisableReason::IMU_INVALID;

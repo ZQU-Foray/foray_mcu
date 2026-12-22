@@ -37,7 +37,7 @@ static_assert(!device::Bmi088::REQUIRES_SPI_ASYNC || board::SPI_ASYNC, "BMI088 �
 // 驱动：板级外设对象在这里注入
 device::Bmi088 g_bmi088{board::SPI_IMU_ACCEL, board::SPI_IMU_GYRO};
 device::Bmi088Heater g_heater{board::PWM_IMU_HEATER, params::HEATER};
-// CAN1：总线分发与四台 DM-J4310（一拖四固件，C620 协议）。关节顺序：大 yaw、小 yaw、折叠电机、pitch
+// CAN1：总线分发与四台 DM-J4310（一拖四固件）。关节顺序：大 yaw、小 yaw、折叠电机、pitch
 device::CanBus g_can_1{board::CAN_1};
 std::array<device::Joint, gimbal::FoldGimbal::JOINT_COUNT> g_gimbal_joints;
 constexpr device::DjiMotor::Config gimbal_motors()

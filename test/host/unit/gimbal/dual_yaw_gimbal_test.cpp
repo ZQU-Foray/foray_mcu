@@ -60,6 +60,7 @@ DualYawGimbal::Parameters parameters()
     p.attitude_timeout_us = ATTITUDE_TIMEOUT;
     p.enable_timeout_us = 200000U;
     p.command_timeout_us = 100000U;
+    p.joints_calibrated = true;
     return p;
 }
 
@@ -531,11 +532,11 @@ int main(int argc, char **argv)
     assert(publishers.attitude && publishers.command && publishers.chassis);
     if (argc != 2)
     {
-        std::fprintf(
-            stderr,
-            "用法：%s "
-            "enable|gravity|tilt|follow|spin_permitted|rate_limits|tuning|reject|lqr|feedback_loss|excitation\n",
-            argv[0]);
+        std::fprintf(stderr,
+                     "用法：%s "
+                     "enable|gravity|tilt|follow|spin_permitted|rate_limits|tuning|reject|lqr|feedback_loss|"
+                     "uncalibrated|excitation\n",
+                     argv[0]);
         return 2;
     }
     const char *scenario = argv[1];
@@ -578,6 +579,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "feedback_loss") == 0)
     {
         return gimbal_test::run_feedback_loss<DualYawGimbal>(publishers.attitude, parameters());
+    }
+    if (std::strcmp(scenario, "uncalibrated") == 0)
+    {
+        return gimbal_test::run_uncalibrated<DualYawGimbal>(publishers.attitude, parameters());
     }
     if (std::strcmp(scenario, "excitation") == 0)
     {

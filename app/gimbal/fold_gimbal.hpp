@@ -79,7 +79,8 @@ class FoldGimbal final
         ENABLE_TIMEOUT = 7U,    // ENABLING 超时没确认
         COMMAND_REJECTED = 8U,  // 力矩指令被关节拒绝
         POSTURE_FAILED = 9U,    // 测量非有限，姿态管理拒绝了这一拍
-        JOINT_OFFLINE = 10U     // 有关节没收到过反馈，或反馈断了：角度不可信，不能闭环
+        JOINT_OFFLINE = 10U,    // 有关节没收到过反馈，或反馈断了：角度不可信，不能闭环
+        UNCALIBRATED = 11U      // 参数里关节的方向与零点还没标定（Parameters::joints_calibrated）
     };
 
     /** 每个关节用哪种控制律（Tunable::law 的取值）。 */
@@ -302,6 +303,9 @@ class FoldGimbal final
         hal::os::Microseconds attitude_timeout_us; // 姿态这么久没更新就停
         hal::os::Microseconds enable_timeout_us;   // ENABLING 这么久没确认就回 DISABLED
         hal::os::Microseconds command_timeout_us; // 这么久收不到 command.gimbal 就按 HOLD（展开请求保持最后一次）
+        // 关节的方向与零点已按实车标定（tool/debug/joint_calibrate.py）。false 时一直不出力，报 UNCALIBRATED：
+        // 占位的零点下关节角是错的，一放开安全门，各关节就会被拉向错误的目标、撞限位
+        bool joints_calibrated;
     };
 
     /** 辨识与调参用的录制：一条对应一份新姿态。 */

@@ -267,6 +267,9 @@ def format_params(joints: tuple[str, ...], results: list[Result]) -> str:
             lines.append(
                 f"    {NAMES[joint]} {r.minimum_rad:+.3f}…{r.maximum_rad:+.3f} rad"
             )
+    lines.append(
+        "再把 GIMBAL 里的 p.joints_calibrated 改成 true（还是 false 时云台不出力，报 UNCALIBRATED）。"
+    )
     lines.append("改完重新编译、烧录，再摆一次零位：report_.joint_rad 应该都接近 0。")
     return "\n".join(lines)
 

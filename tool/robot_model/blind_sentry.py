@@ -80,6 +80,7 @@ class Firmware:
         default_factory=lambda: [(k, 1) for k in range(1, 5)]
     )  # 电调 ID、方向
     barrel: tuple[float, float] | None = None
+    calibrated: bool = False  # 云台 profile 的 joints_calibrated
     manual: bool = True  # 整车模式关着
 
     def setup(self) -> dict[str, tuple[str, ...]]:
@@ -88,6 +89,8 @@ class Firmware:
         ]
         if self.barrel is not None:
             gimbal.append(f"barrel {self.barrel[0]:.6f} {self.barrel[1]:.6f}")
+        if self.calibrated:
+            gimbal.append("calibrated")
         chassis = ["wheel " + " ".join(f"{i} {d}" for i, d in self.wheels)]
         if self.manual:
             chassis.append("manual")
@@ -272,6 +275,16 @@ class Blind:
 
     # 1. 方向、零点、电调 ID
     def calibrate(self, bench: Bench) -> None:
+        # 先误拨一次总开关：固件里还没标定，云台不该出力
+        bench.arm()
+        bench.run(0.5)
+        torques = [float(x) for x in bench.sil.gimbal.ask("joints").split()][2::3]
+        self.expect(
+            max(map(abs, torques)) == 0.0,
+            "标定之前放开安全门，云台力矩 " + " ".join(f"{x:+.3f}" for x in torques),
+        )
+        bench.panel.run = False
+        bench.run(0.1)
         zero = {j: 0.0 for j in sim.GIMBAL}
         poses = [{j: self.by_hand(0.0) for j in zero}]
         for joint in sim.GIMBAL:
@@ -292,6 +305,7 @@ class Blind:
         self.firmware.gimbal = [
             (r.direction, r.zero_offset_rad, r.center_rad) for r in results
         ]
+        self.firmware.calibrated = True
 
         poses = [{w: 0.3 for w in sim.WHEELS}] + [{w: 4.3} for w in sim.WHEELS]
         # 站在车外看顺时针 = 轮子正转（模型里轮轴的正方向）

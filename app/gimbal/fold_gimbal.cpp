@@ -349,6 +349,10 @@ FoldGimbal::Derived FoldGimbal::derive() const noexcept
 
 FoldGimbal::DisableReason FoldGimbal::stop_reason(hal::os::Microseconds now) const noexcept
 {
+    if (!config_.parameters.joints_calibrated)
+    {
+        return DisableReason::UNCALIBRATED;
+    }
     if (!has_attitude_ || !attitude_message_.valid)
     {
         return DisableReason::IMU_INVALID;

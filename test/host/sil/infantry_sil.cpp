@@ -123,6 +123,7 @@ FoldGimbal::Parameters gimbal_parameters()
     p.attitude_timeout_us = 10000U;
     p.enable_timeout_us = 200000U;
     p.command_timeout_us = 20000U;
+    p.joints_calibrated = true; // 仿真的电机就是模型的名义装配
     return p;
 }
 

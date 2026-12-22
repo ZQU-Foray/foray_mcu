@@ -1,8 +1,9 @@
 #ifndef TEST_HOST_UNIT_GIMBAL_FEEDBACK_LOSS_SCENARIO_HPP
 #define TEST_HOST_UNIT_GIMBAL_FEEDBACK_LOSS_SCENARIO_HPP
 
-// 两种多关节云台共用的断流场景：反馈帧经 mock CAN 进真的 DjiMotor，看最后发到总线上的电流。
-// 大疆协议的电调没有使能确认，断了反馈时 available、enabled 仍为真，只有 online、feedback_valid 会变。
+// 两种多关节云台共用的场景：反馈帧经 mock CAN 进真的 DjiMotor，看最后发到总线上的电流。
+// 断流：大疆协议的电调没有使能确认，断了反馈时 available、enabled 仍为真，只有 online、feedback_valid 会变。
+// 未标定：参数里的方向与零点还是占位时，关节都在线、安全门放开也不出力。
 #include "driver/can_bus/can_bus.hpp"
 #include "driver/motor/dji/dji_models.hpp"
 #include "mock_hal.hpp"
@@ -161,6 +162,32 @@ int run_feedback_loss(topic::Publisher<topics::imu::Attitude> &attitude,
         assert(report.last_disable_reason == Reason::JOINT_OFFLINE);
         assert(report.output_stop_reason == Reason::JOINT_OFFLINE);
         rig.angle[0] += 0.1F; // 断开期间被人转动
+    }
+    return 0;
+}
+
+/**
+ * 未标定：关节离零点很远（像占位零点下的实车），反馈、姿态都正常，也一直只发 0。
+ * 同一个台子在已标定时会出力，由 run_feedback_loss 覆盖（它用的参数是已标定的）。
+ */
+template <typename GimbalType>
+int run_uncalibrated(topic::Publisher<topics::imu::Attitude> &attitude, typename GimbalType::Parameters parameters)
+{
+    using Rig = FeedbackLossRig<GimbalType>;
+    using Reason = typename GimbalType::DisableReason;
+    static Rig rig{attitude};
+    parameters.joints_calibrated = false;
+    assert(rig.init(parameters));
+    const auto &report = rig.gimbal.report();
+    for (std::size_t joint = 0U; joint < Rig::JOINTS; ++joint)
+    {
+        rig.angle[joint] = 2.0F + 0.5F * static_cast<float>(joint);
+    }
+    for (int tick = 0; tick < 1000; ++tick)
+    {
+        rig.tick();
+        assert(!rig.running() && !rig.output);
+        assert(report.last_disable_reason == Reason::UNCALIBRATED);
     }
     return 0;
 }
