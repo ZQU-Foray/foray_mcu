@@ -72,10 +72,11 @@ class Scripted(Replay):
     """没有遥控器时的操作剧本，合成与现在的接收机同样格式的帧（帧尾是 1–15 循环的序号）。
 
     上电时运行拨杆已经在上档 → 下、上 → 四根摇杆逐个推到两端 → 底盘拨杆下档（小陀螺）→ 推着左摇杆断开 1 s → 恢复 → 重新下、上
-    → 推着左摇杆时板间链路断 0.5 s（cut，只在分板仿真里有）→ 恢复 → 重新关、开。
+    → 推着左摇杆时板间链路断 0.5 s（cut，只在分板仿真里有）→ 恢复 → 重新下、上。
+    fold（步兵）：在小陀螺之前，第四个拨杆上档展开 → 小陀螺 → 不跟随 → 跟随 → 回下档收起。
     """
 
-    def __init__(self) -> None:
+    def __init__(self, fold: bool = False) -> None:
         # (持续秒数, 与静止不同的通道)；None 是接收机不发数据
         on = {RUN: SWITCH_UP}
         steps: list[tuple[float, dict[int, int] | None]] = [(1.0, on), (0.5, {})]
@@ -83,6 +84,11 @@ class Scripted(Replay):
         for channel in (LEFT_Y, LEFT_X, RIGHT_X, RIGHT_Y):
             for value in (LOW, HIGH):
                 steps += [(1.0, {**on, channel: value}), (2.0, on)]
+        if fold:
+            deployed = {**on, FOURTH: SWITCH_UP}
+            steps += [(4.0, deployed), (4.0, {**deployed, CHASSIS: SWITCH_DOWN})]
+            steps += [(2.0, {**deployed, CHASSIS: SWITCH_MIDDLE}), (2.0, deployed)]
+            steps += [(5.0, on)]
         steps += [(4.0, {**on, CHASSIS: SWITCH_DOWN}), (3.0, on)]
         steps += [(1.0, {**on, LEFT_Y: HIGH}), (1.0, None), (2.0, on)]
         steps += [(0.5, {}), (2.0, on)]

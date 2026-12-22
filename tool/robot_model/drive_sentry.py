@@ -239,6 +239,13 @@ class Hold:
     pitch: float
 
 
+def chassis_torque(reply) -> list[float]:
+    """底盘各关节的力矩：哨兵是四个轮，步兵是四轮四舵。"""
+    return (
+        reply.chassis_torque if hasattr(reply, "chassis_torque") else reply.wheel_torque
+    )
+
+
 def check(demo: RemoteDemo, seconds: float) -> int:
     """回放一遍，核对：推杆方向与物理运动一致；锁住的关节不出力；断开、恢复与重新确认。
 
@@ -282,7 +289,7 @@ def check(demo: RemoteDemo, seconds: float) -> int:
         if not s.gates[0]:
             peak_locked = max(peak_locked, *map(abs, reply.torque))
         if not s.gates[1]:
-            peak_locked = max(peak_locked, *map(abs, reply.wheel_torque))
+            peak_locked = max(peak_locked, *map(abs, chassis_torque(reply)))
         pushed = [i for i, v in enumerate(s.sticks) if abs(v) > 0.02]
         full = pushed[0] if len(pushed) == 1 and abs(s.sticks[pushed[0]]) > 0.9 else -1
         if hold is not None and (full != hold.stick or not all(s.gates)):

@@ -240,8 +240,9 @@ class Demo:
             else mujoco.MjModel.from_xml_path(str(OUT / "infantry.xml"))
         )
         self.data = mujoco.MjData(self.model)
-        self.sil = Sil(sil_path, group, feedback)
+        self.sil_path, self.group = sil_path, group
         self.feedback = feedback
+        self.sil = self.start_sil()
         self._positions = {
             j: self.model.jnt_qposadr[self.model.joint(j).id]
             for j in (*GIMBAL, *CHASSIS_JOINTS, "fold")
@@ -266,6 +267,9 @@ class Demo:
         if realism is not None:
             realism.attach(self.model)
         mujoco.mj_forward(self.model, self.data)
+
+    def start_sil(self):
+        return Sil(self.sil_path, self.group, self.feedback)
 
     # ------------------------------------------------------------------ 读写
     def q(self, joint: str) -> float:
