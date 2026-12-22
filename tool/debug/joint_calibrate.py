@@ -46,6 +46,7 @@ ZERO_POSE = {
     4: "折叠完全收起，枪管朝正前方（与车头同向）、水平",
 }
 UNLIMITED = ("big_yaw",)
+GIMBAL_HINT = "云台在出力：先锁上安全门，或 gimbal_ident_probe.py ... limp on"
 
 
 @dataclass(frozen=True)
@@ -99,26 +100,27 @@ def solve(
     return Result(direction, offset, low, high)
 
 
-class Target:
-    """板上的关节：角度平均值与机构参数。"""
+class Reader:
+    """板上的一组关节：角度平均值与机构参数。只读。"""
 
-    def __init__(self, args: argparse.Namespace) -> None:
-        self.args = args
-        size, element = target.sizes(
-            args.gdb, args.elf, [JOINTS, f"{JOINTS}._M_elems[0]"]
-        )
-        self.count = size // element
-        if self.count not in capture.JOINTS:
-            raise SystemExit(f"不认识的云台：{self.count} 个关节")
-        names = {}
-        for k in range(self.count):
-            joint = f"{JOINTS}._M_elems[{k}]"
-            names[f"position{k}"] = f"{joint}.state_.position_rad"
-            names[f"online{k}"] = f"{joint}.state_.online"
+    def __init__(
+        self,
+        args: argparse.Namespace,
+        joints: list[str],
+        torques: list[str],
+        names: list[str],
+        hint: str,
+    ) -> None:
+        self.args, self.names, self.hint = args, names, hint
+        self.count = len(joints)
+        table = {}
+        for k, (joint, torque) in enumerate(zip(joints, torques)):
+            table[f"position{k}"] = f"{joint}.state_.position_rad"
+            table[f"online{k}"] = f"{joint}.state_.online"
+            table[f"torque{k}"] = torque
             for field in ("direction", "gear_ratio", "zero_offset_rad"):
-                names[f"{field}{k}"] = f"{joint}.mechanics_.{field}"
-        names["torque"] = f"{GIMBAL}.report_.torque_newton_meter"
-        self.addresses = target.addresses(args.gdb, args.elf, names)
+                table[f"{field}{k}"] = f"{joint}.mechanics_.{field}"
+        self.addresses = target.addresses(args.gdb, args.elf, table)
 
     def read(self) -> tuple[list[float], list[Mechanics]]:
         a, joints = self.addresses, range(self.count)
@@ -132,14 +134,38 @@ class Target:
             f'echo "C {words([f"{field}{k}" for k in joints for field in fields])}"',
             f"for {{set i 0}} {{$i < {SAMPLES}}} {{incr i}} {{",
             f'  echo "P {words([f"position{k}" for k in joints])}"',
-            f'  echo "T [read_memory {a["torque"]:#x} 32 {self.count}]"',
+            f'  echo "T {words([f"torque{k}" for k in joints])}"',
             f"  sleep {INTERVAL_MS}",
             "}",
         ]
-        return decode(target.run_tcl(self.args, "\n".join(script)), self.count)
+        text = target.run_tcl(self.args, "\n".join(script))
+        return decode(text, self.names, self.hint)
 
 
-def decode(stdout: str, count: int) -> tuple[list[float], list[Mechanics]]:
+class Target(Reader):
+    """云台固件的全部关节。"""
+
+    def __init__(self, args: argparse.Namespace) -> None:
+        size, element = target.sizes(
+            args.gdb, args.elf, [JOINTS, f"{JOINTS}._M_elems[0]"]
+        )
+        count = size // element
+        if count not in capture.JOINTS:
+            raise SystemExit(f"不认识的云台：{count} 个关节")
+        torque = f"{GIMBAL}.report_.torque_newton_meter._M_elems"
+        super().__init__(
+            args,
+            [f"{JOINTS}._M_elems[{k}]" for k in range(count)],
+            [f"{torque}[{k}]" for k in range(count)],
+            [NAMES[joint] for joint in capture.JOINTS[count]],
+            GIMBAL_HINT,
+        )
+
+
+def decode(
+    stdout: str, names: list[str], hint: str
+) -> tuple[list[float], list[Mechanics]]:
+    count = len(names)
     rows: dict[str, list[list[int]]] = {"O": [], "C": [], "P": [], "T": []}
     for line in stdout.splitlines():
         tag, _, rest = line.partition(" ")
@@ -147,31 +173,43 @@ def decode(stdout: str, count: int) -> tuple[list[float], list[Mechanics]]:
             rows[tag].append([int(token, 0) for token in rest.split()])
     if not rows["O"] or not rows["C"] or len(rows["P"]) != SAMPLES:
         raise SystemExit("没读到关节：\n" + stdout[-1500:])
-    joints = capture.JOINTS[count]
-    offline = [NAMES[joints[k]] for k in range(count) if rows["O"][0][k] == 0]
-    if offline:
-        raise SystemExit(
-            "没有反馈：" + "、".join(offline) + "（24 V、CAN 线、电调 ID）"
-        )
-    if any(u2f(word) != 0.0 for row in rows["T"] for word in row):
-        raise SystemExit(
-            "云台在出力：先锁上安全门，或 gimbal_ident_probe.py ... limp on"
-        )
     mechanics = []
     for k in range(count):
         direction, gear, zero = rows["C"][0][3 * k : 3 * k + 3]
         sign = -1 if direction >> 31 else 1
         mechanics.append(Mechanics(sign, u2f(gear), u2f(zero)))
+    positions = [[u2f(word) for word in row] for row in rows["P"]]
+    torques = [[u2f(word) for word in row] for row in rows["T"]]
+    online = [word != 0 for word in rows["O"][0]]
+    return average(online, positions, torques, mechanics, names, hint), mechanics
+
+
+def average(
+    online: list[bool],
+    positions: list[list[float]],
+    torques: list[list[float]],
+    mechanics: list[Mechanics],
+    names: list[str],
+    hint: str,
+) -> list[float]:
+    """一次读数 → 各电机的平均角。离线、在出力时退出；没停稳抛 ValueError。"""
+    offline = [name for name, value in zip(names, online) if not value]
+    if offline:
+        raise SystemExit(
+            "没有反馈：" + "、".join(offline) + "（24 V、CAN 线、电调 ID）"
+        )
+    if any(value != 0.0 for row in torques for value in row):
+        raise SystemExit(hint)
     means = []
-    for k in range(count):
-        values = [u2f(row[k]) for row in rows["P"]]
+    for k, name in enumerate(names):
+        values = [row[k] for row in positions]
         if max(values) - min(values) > STILL_RAD:
-            raise ValueError(f"{NAMES[joints[k]]} 还在动，停稳了再读")
+            raise ValueError(f"{name} 还在动，停稳了再读")
         means.append(mechanics[k].motor(sum(values) / len(values)))
-    return means, mechanics
+    return means
 
 
-def ask(board: Target, text: str) -> tuple[list[float], list[Mechanics]]:
+def ask(board: Reader, text: str) -> tuple[list[float], list[Mechanics]]:
     """提示一步，回车后读数；没停稳就再来一次。"""
     while True:
         input(f"\n{text}\n  摆好停稳后按回车…")
@@ -181,7 +219,7 @@ def ask(board: Target, text: str) -> tuple[list[float], list[Mechanics]]:
             print(f"  {error}")
 
 
-def calibrate(board: Target) -> tuple[list[Result], list[Mechanics]]:
+def calibrate(board: Reader) -> tuple[list[Result], list[Mechanics]]:
     joints = capture.JOINTS[board.count]
     zero, mechanics = ask(board, f"零位：{ZERO_POSE[board.count]}")
     results = []

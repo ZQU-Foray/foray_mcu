@@ -1,4 +1,4 @@
-"""云台固件的 SWD 读写公共部分：gdb 从 ELF 取地址（不连目标），OpenOCD 不停核读写。
+"""云台、底盘固件的 SWD 读写公共部分：gdb 从 ELF 取地址（不连目标），OpenOCD 不停核读写。
 
 ELF 必须是板上正在跑的那一个；只写对齐的 32 位量。
 """
@@ -23,6 +23,25 @@ JOINTS = "'(anonymous namespace)::g_gimbal_joints'"
 SAFETY = "'(anonymous namespace)::g_safety_gate'"
 
 
+SETUPS = {
+    "dm_mc02": probe.DEFAULT_SETUP,
+    # OpenOCD 0.12 不认识 STM32C5，按内存访问端口直接读写（同 dm_mc01_probe.py；内核在 AP1）
+    "dm_mc01": [
+        item
+        for command in (
+            "source [find interface/cmsis-dap.cfg]",
+            "transport select swd",
+            "adapter speed 1000",
+            "reset_config none",
+            "swd newdap chip cpu -expected-id 0",
+            "dap create chip.dap -chain-position chip.cpu",
+            "target create chip.mem mem_ap -dap chip.dap -ap-num 1",
+        )
+        for item in ("-c", command)
+    ],
+}
+
+
 def f2u(value: float) -> int:
     return struct.unpack("<I", struct.pack("<f", value))[0]
 
@@ -33,7 +52,7 @@ def u2f(value: int) -> float:
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "--elf", type=Path, required=True, help="板上正在运行的云台固件 ELF"
+        "--elf", type=Path, required=True, help="板上正在运行的固件 ELF"
     )
     parser.add_argument("--serial", help="调试器序列号（接了几个调试器时必给）")
     parser.add_argument("--gdb", default="arm-none-eabi-gdb")
@@ -70,7 +89,7 @@ def run_tcl(args: argparse.Namespace, script: str) -> str:
         "w", suffix=".tcl", delete=False, encoding="ascii"
     ) as handle:
         handle.write("init\n" + script + "\nshutdown\n")
-    setup = list(probe.DEFAULT_SETUP)
+    setup = list(SETUPS[getattr(args, "board", "dm_mc02")])
     if args.serial:
         setup += ["-c", f"adapter serial {args.serial}"]
     try:

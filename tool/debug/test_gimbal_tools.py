@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import chassis_calibrate as chassis
+import chassis_ident_probe as wheel_probe
 import gimbal_ident_probe as ident
 import joint_calibrate as calibrate
 from gimbal_target import f2u, u2f
@@ -43,7 +45,8 @@ class FakeBoard:
             words.append(f"{f2u((motor - m.zero_offset_rad) / m.gear_ratio):#x}")
         for _ in range(calibrate.SAMPLES):
             lines += ["P " + " ".join(words), "T " + " ".join("0x0" for _ in words)]
-        return calibrate.decode("\n".join(lines), self.count)
+        names = [f"关节 {k}" for k in range(self.count)]
+        return calibrate.decode("\n".join(lines), names, "云台在出力")
 
 
 @pytest.mark.parametrize(
@@ -91,6 +94,65 @@ def test_calibrate_recovers_hidden_mechanics(
     assert text.count("zero_offset_rad") == board.count
 
 
+@pytest.mark.parametrize("swerve", [False, True])
+def test_chassis_calibrate_finds_ids_directions_and_zeros(monkeypatch, swerve) -> None:
+    # 每个位置的真值：(电调 ID, 方向, 零点)；固件里填的是 1–4、全 +1、零点 0.7
+    wheels = [(3, -1, 0.4), (1, 1, 2.0), (4, -1, 5.0), (2, -1, 1.0)]
+    steers = [(2, -1, 0.75), (4, 1, 4.93), (1, -1, 3.9), (3, -1, 0.1)]
+    groups = [wheels, steers] if swerve else [wheels]
+    truth = [(0, 0.0)] * (4 * len(groups))
+    where = {}
+    for g, group in enumerate(groups):
+        for k, (esc_id, direction, zero) in enumerate(group):
+            truth[4 * g + esc_id - 1] = (direction, zero)
+            where[g, k] = 4 * g + esc_id - 1
+    board = FakeBoard(len(truth), truth, [1.0] * len(truth))
+    turns = [None]
+    if swerve:
+        turns += [None, *((1, k, 0.4) for k in range(4)), None]
+    turns += [(0, k, 4.0) for k in range(4)]
+    script = iter(turns)
+
+    def press_enter(_prompt: str) -> str:
+        turn = next(script)
+        if turn is not None:
+            board.pose[where[turn[0], turn[1]]] += turn[2]
+        return ""
+
+    monkeypatch.setattr("builtins.input", press_enter)
+    results = chassis.calibrate(board, [1, 2, 3, 4] * len(groups))
+    assert [(r.esc_id, r.direction) for r in results["WHEEL"]] == [
+        w[:2] for w in wheels
+    ]
+    if swerve:
+        for found, (esc_id, direction, zero) in zip(results["STEER"], steers):
+            assert (found.esc_id, found.direction) == (esc_id, direction)
+            assert math.isclose(found.zero_offset_rad, zero, abs_tol=1e-4)
+    assert "WHEEL_ESC_ID{3U, 1U, 4U, 2U};" in chassis.format_params(results)
+    with pytest.raises(StopIteration):
+        next(script)
+
+
+def test_chassis_calibrate_rejects_unclear_moves() -> None:
+    with pytest.raises(ValueError, match="太小"):
+        chassis.moved([0.0] * 4, [0.0, 0.2, 0.0, 0.0], 1.5)
+    with pytest.raises(ValueError, match="不止一个"):
+        chassis.moved([0.0] * 4, [0.0, 3.0, -2.0, 0.0], 1.5)
+
+
+def test_wheel_pulse_sign() -> None:
+    def rows(sign: float):
+        moving = [0.0] * 50 + [0.02 * k for k in range(80)] + [1.6] * 100
+        torque = [0.0] * 50 + [1.0] * 80 + [0.0] * 100
+        return [
+            (k, t, sign * x, 0.0, t) for k, (x, t) in enumerate(zip(moving, torque))
+        ]
+
+    assert wheel_probe.same_sign(rows(1.0)) is True
+    assert wheel_probe.same_sign(rows(-1.0)) is False
+    assert wheel_probe.same_sign(rows(0.0)) is None
+
+
 def test_solve_rejects_bad_data() -> None:
     with pytest.raises(ValueError, match="太小"):
         calibrate.solve(1.0, 1.0, 1.05, None)
@@ -104,11 +166,11 @@ def test_decode_refuses_offline_or_driven_joints() -> None:
     lines = ["O 0x1 0x0 0x1", "C " + " ".join(["1 0x3f800000 0x0"] * 3)]
     lines += ["P 0x0 0x0 0x0", "T 0x0 0x0 0x0"] * calibrate.SAMPLES
     with pytest.raises(SystemExit, match="小 yaw"):
-        calibrate.decode("\n".join(lines), 3)
+        calibrate.decode("\n".join(lines), ["大 yaw", "小 yaw", "pitch"], "云台在出力")
     lines[0] = "O 0x1 0x1 0x1"
     lines[-1] = f"T 0x0 {f2u(0.5):#x} 0x0"
     with pytest.raises(SystemExit, match="在出力"):
-        calibrate.decode("\n".join(lines), 3)
+        calibrate.decode("\n".join(lines), ["大 yaw", "小 yaw", "pitch"], "云台在出力")
 
 
 def test_capture_words_round_trip(tmp_path) -> None:

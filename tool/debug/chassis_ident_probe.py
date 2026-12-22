@@ -33,6 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bringup_probe as probe  # 同目录的工具：gdb 取地址、OpenOCD 的默认配置
+from gimbal_target import SETUPS
 
 CHASSIS = "'(anonymous namespace)::g_chassis'"
 CAPTURE = "'(anonymous namespace)::g_chassis_capture'"
@@ -47,25 +48,6 @@ MESSAGES = {
 # 段内时刻（ms）：两个脉冲的起点，段长
 PULSE_STARTS = (50, 550)
 WINDOW_MS = 1150
-
-
-SETUPS = {
-    "dm_mc02": probe.DEFAULT_SETUP,
-    # OpenOCD 0.12 不认识 STM32C5，按内存访问端口直接读写（同 dm_mc01_probe.py；内核在 AP1）
-    "dm_mc01": [
-        item
-        for command in (
-            "source [find interface/cmsis-dap.cfg]",
-            "transport select swd",
-            "adapter speed 1000",
-            "reset_config none",
-            "swd newdap chip cpu -expected-id 0",
-            "dap create chip.dap -chain-position chip.cpu",
-            "target create chip.mem mem_ap -dap chip.dap -ap-num 1",
-        )
-        for item in ("-c", command)
-    ],
-}
 
 
 def f2u(value: float) -> int:
@@ -210,6 +192,28 @@ def build_tcl(a: dict[str, int], joint: int, args: argparse.Namespace) -> str:
     return "\n".join(lines) + "\n"
 
 
+def write_csv(path: Path, rows: list[tuple[int, float, float, float, float]]) -> None:
+    """一段录制：时刻 us、目标、位置、速度、力矩。identify_joint.py 读它。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as handle:
+        handle.write("time_us,target,position_rad,velocity_rad_s,output_nm\n")
+        for time_us, target, position, velocity, output in rows:
+            handle.write(
+                f"{time_us},{target:.6g},{position:.7g},{velocity:.6g},{output:.6g}\n"
+            )
+
+
+def same_sign(rows: list[tuple[int, float, float, float, float]]) -> bool | None:
+    """第一个脉冲期间，力矩与转动方向是不是同号；几乎没动返回 None。反号不能闭环。"""
+    active = [k for k, row in enumerate(rows) if row[4] > 0.0]
+    if not active:
+        return None
+    first = active[0]
+    last = next((k for k in active if k + 1 not in active), active[-1])
+    moved = rows[min(last + 5, len(rows) - 1)][2] - rows[first][2]
+    return None if abs(moved) < 0.02 else moved > 0.0
+
+
 def write_segments(stdout: str, a: dict[str, int], args: argparse.Namespace) -> int:
     words_per_sample = a["stride"] // 4
     offset = {
@@ -239,23 +243,29 @@ def write_segments(stdout: str, a: dict[str, int], args: argparse.Namespace) -> 
             )
     if not data:
         return 0
-    args.out.mkdir(parents=True, exist_ok=True)
     for index, words in sorted(data.items()):
         samples = [
             words[k : k + words_per_sample]
             for k in range(0, len(words) - words_per_sample + 1, words_per_sample)
         ]
         path = args.out / f"{args.joint}_w{index}.csv"
-        with path.open("w", encoding="utf-8") as handle:
-            handle.write("time_us,target,position_rad,velocity_rad_s,output_nm\n")
-            for sample in samples:
-                handle.write(
-                    f"{sample[offset['time']]},"
-                    f"{u2f(sample[offset['sample_target']]):.6g},"
-                    f"{u2f(sample[offset['sample_position']]):.7g},"
-                    f"{u2f(sample[offset['sample_velocity']]):.6g},"
-                    f"{u2f(sample[offset['sample_output']]):.6g}\n"
-                )
+        rows = [
+            (
+                sample[offset["time"]],
+                u2f(sample[offset["sample_target"]]),
+                u2f(sample[offset["sample_position"]]),
+                u2f(sample[offset["sample_velocity"]]),
+                u2f(sample[offset["sample_output"]]),
+            )
+            for sample in samples
+        ]
+        write_csv(path, rows)
+        verdict = {
+            True: "同号：可以闭环",
+            False: "反号：不能闭环，先查",
+            None: "几乎没动，加大力矩",
+        }
+        print(f"段 {index}：力矩与转动方向{verdict[same_sign(rows)]}")
         print(f"段 {index}：{len(samples)} 条 → {path}")
     return len(data)
 

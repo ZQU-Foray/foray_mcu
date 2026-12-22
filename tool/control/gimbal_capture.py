@@ -65,6 +65,14 @@ PRESETS = {
     "pitch": (Swing("slow", -0.5, 1.9, 1), Swing("fast", -0.25, 0.45, 4)),
 }
 
+# 核对力矩方向的脉冲：力矩 N·m、时长 ms。要推得过 0.25 N·m 的静摩擦；大 yaw 惯量是别的 10 倍，要更大更长
+PULSES = {
+    "big_yaw": (1.0, 80),
+    "small_yaw": (0.5, 40),
+    "fold": (0.5, 40),
+    "pitch": (0.5, 40),
+}
+
 
 def words_per_sample(joints: int) -> int:
     return len(INTEGERS) + len(SCALARS) + len(ARRAYS) * joints

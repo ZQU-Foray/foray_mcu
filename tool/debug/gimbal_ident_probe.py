@@ -8,7 +8,7 @@
   → limp off → 逐个关节 swing。
 
     gimbal_ident_probe.py --elf <固件.elf> limp on|off
-    gimbal_ident_probe.py --elf <固件.elf> pulse --joint pitch --torque 0.3 --ms 40
+    gimbal_ident_probe.py --elf <固件.elf> pulse --joint pitch
     gimbal_ident_probe.py --elf <固件.elf> swing --joint pitch --out build/ident
     gimbal_ident_probe.py --elf <固件.elf> --dry-run swing --joint pitch   # 不连目标，只打印脚本
 """
@@ -200,6 +200,27 @@ def excite(
     return code == capture.COMPLETED, rows
 
 
+def pulse_verdict(
+    rows: list[list[float]], joints: int, joint: str, torque: float
+) -> tuple[bool, str]:
+    """力矩脉冲之后关节往哪边动：与力矩同号才能闭环。"""
+    column = capture.header(joints).index(f"{joint}_angle")
+    active = [k for k, row in enumerate(rows) if row[2] == 2]
+    if not active:
+        return False, "录制里没有脉冲"
+    # 脉冲结束后 20 ms 内的位移：静摩擦大时看不出来就加大力矩
+    end = min(active[-1] + 20, len(rows) - 1)
+    moved = rows[end][column] - rows[active[0]][column]
+    if abs(moved) < 0.003:
+        return False, f"几乎没动（{moved:+.4f} rad）：加大 --torque 或 --ms 再试"
+    if moved * torque > 0.0:
+        return True, f"力矩与角度同号（{moved:+.4f} rad）：可以闭环"
+    return (
+        False,
+        f"力矩与角度反号（{moved:+.4f} rad）：不能闭环，先查电调协议的力矩方向",
+    )
+
+
 def run_pulse(args: argparse.Namespace, a: dict[str, int], joints: int) -> int:
     index = capture.JOINTS[joints].index(args.joint)
     values = {
@@ -215,22 +236,9 @@ def run_pulse(args: argparse.Namespace, a: dict[str, int], joints: int) -> int:
     passed, rows = excite(args, a, joints, values, args.ms / 1000.0)
     if not rows:
         return 0 if passed else 1
-    column = capture.header(joints).index(f"{args.joint}_angle")
-    active = [k for k, row in enumerate(rows) if row[2] == 2]
-    if not active:
-        print("录制里没有脉冲")
-        return 1
-    # 脉冲结束后 20 ms 内的位移：静摩擦大时看不出来就加大力矩
-    end = min(active[-1] + 20, len(rows) - 1)
-    moved = rows[end][column] - rows[active[0]][column]
-    if abs(moved) < 0.003:
-        print(f"几乎没动（{moved:+.4f} rad）：加大 --torque 或 --ms 再试")
-        return 1
-    if moved * args.torque > 0.0:
-        print(f"力矩与角度同号（{moved:+.4f} rad）：可以闭环")
-        return 0
-    print(f"力矩与角度反号（{moved:+.4f} rad）：不能闭环，先查电调协议的力矩方向")
-    return 1
+    passed, text = pulse_verdict(rows, joints, args.joint, args.torque)
+    print(text)
+    return 0 if passed else 1
 
 
 def run_swing(args: argparse.Namespace, a: dict[str, int], joints: int) -> int:
@@ -286,8 +294,10 @@ def main() -> int:
     limp = commands.add_parser("limp", help="松开或恢复")
     limp.add_argument("state", choices=("on", "off"))
     pulse = commands.add_parser("pulse", help="松开时给一个力矩脉冲，核对力矩方向")
-    pulse.add_argument("--torque", type=float, default=0.3, help="N·m，关节侧")
-    pulse.add_argument("--ms", type=int, default=40)
+    pulse.add_argument(
+        "--torque", type=float, help="N·m，关节侧；默认按关节取 gimbal_capture.PULSES"
+    )
+    pulse.add_argument("--ms", type=int, help="脉冲时长，默认同上")
     pulse.add_argument("--abort-travel", type=float, default=0.4)
     swing = commands.add_parser("swing", help="走预设的慢、快两段并录制")
     swing.add_argument(
@@ -298,6 +308,10 @@ def main() -> int:
         item.add_argument("--joint", required=True, choices=capture.JOINTS[4])
         item.add_argument("--abort-rate", type=float, default=6.0)
     args = parser.parse_args()
+    if args.command == "pulse":
+        torque, ms = capture.PULSES[args.joint]
+        args.torque = torque if args.torque is None else args.torque
+        args.ms = ms if args.ms is None else args.ms
     if args.command == "pulse" and not (
         0.0 < abs(args.torque) <= 1.5 and 5 <= args.ms <= 200
     ):
