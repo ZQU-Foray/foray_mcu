@@ -1,0 +1,195 @@
+"""步兵 SIL 的遥控模式：合成 SBUS 字节，经固件的 Remote、Arbiter、SafetyGate 到力矩，不需要 MuJoCo。
+
+整车静止、水平；云台四个关节理想地跟住上一拍的目标（这样折叠走得完），底盘关节不动。
+"""
+
+import math
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from sentry_remote_test import (
+    CENTER,
+    CHASSIS,
+    DISABLED,
+    DOWN,
+    FOLLOW,
+    FOURTH,
+    FRAME_TICKS,
+    FREE,
+    HIGH,
+    LEFT_X,
+    LEFT_Y,
+    LOW,
+    REST,
+    RIGHT_X,
+    RIGHT_Y,
+    RUN,
+    SPIN,
+    UP,
+    encode,
+)
+
+FIELDS = 44
+REPLY = 69
+DEPLOYED = 2  # 回答里折叠状态：收起、展开中、展开、收起中
+# 回答里的位置：有效、折叠状态、阶段、底盘模式、在瞄准，后面是浮点
+VALID, FOLD, MODE = 0, 1, 3
+TARGET = slice(12, 16)  # 四个关节的目标
+SMALL_YAW_TARGET, PITCH_TARGET = 13, 15
+VX, VY, WZ = 16, 17, 18
+CHASSIS_TORQUE = slice(21, 29)
+
+
+class Rig:
+    def __init__(self, options):
+        self.process = subprocess.Popen(
+            [sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+        )
+        assert self.ask(f"init {options}") == f"ok {FIELDS}"
+        self.channels = [CENTER] * 16
+        for channel, value in REST.items():
+            self.channels[channel] = value
+        self.on = True
+        self.flags = 0
+        self.tick = self.frames = 0
+        self.joints = [0.0] * 4  # 云台关节角，理想地跟住目标
+
+    def ask(self, line):
+        self.process.stdin.write(line + "\n")
+        self.process.stdin.flush()
+        return self.process.stdout.readline().strip()
+
+    def run(self, ticks):
+        for _ in range(ticks):
+            if self.on and self.tick % FRAME_TICKS == 0:
+                frame = encode(self.channels, self.frames % 15 + 1, self.flags)
+                assert self.ask("uart " + frame.hex()) == "ok"
+                self.frames += 1
+            self.tick += 1
+            fields = [0] * 9 + [1, 0, 0, 0, 0, 0, 0] + self.joints + [0] * 24
+            reply = self.ask("step " + " ".join(map(str, fields))).split()
+            assert len(reply) == REPLY, reply
+            row = list(map(float, reply))
+            assert all(map(math.isfinite, row))
+            if row[VALID]:
+                self.joints = row[TARGET]
+        status = list(map(float, self.ask("remote").split()))
+        assert len(status) == 17
+        self.row, self.status = row, status
+        return self
+
+    def released(self):
+        """云台、底盘两个安全门要一致；锁住时四个云台关节与八个底盘关节都不出力。"""
+        gimbal, chassis = self.status[13], self.status[14]
+        assert gimbal == chassis
+        if not gimbal:
+            assert not any(self.row[8:12]) and not any(self.row[CHASSIS_TORQUE])
+        return bool(gimbal)
+
+    def hold(self, channel, value, ticks=500):
+        self.channels[channel] = value
+        self.run(ticks)
+        self.channels[channel] = CENTER
+        return self.row
+
+    def arm(self):
+        self.channels[RUN] = DOWN
+        self.run(100)
+        self.channels[RUN] = UP
+        assert self.run(300).released()
+
+    def close(self):
+        self.process.communicate("quit\n", timeout=5)
+
+
+def main():
+    rig = Rig("PL truth remote")
+    # 上电时运行拨杆已经在上档：连上了也不放开，要拨回下档再拨上
+    rig.channels[RUN] = UP
+    assert not rig.run(300).released() and rig.status[0] == 1
+    rig.arm()
+    assert rig.row[VALID] == 1 and rig.row[MODE] == FOLLOW
+    # 运行拨杆中档：只开云台，底盘锁住；拨回上档不用重新确认
+    rig.channels[RUN] = CENTER
+    assert rig.run(100).released() and rig.row[MODE] == DISABLED and rig.row[VALID]
+    rig.channels[RUN] = UP
+    assert rig.run(100).released() and rig.row[MODE] == FOLLOW
+
+    # 左摇杆：上 → 前进，右 → 往右（vy 向左为正）；松手回零
+    # （底盘按加速度上限约 1 m/s² 爬升、回落）
+    row = rig.hold(LEFT_Y, HIGH)
+    assert row[VX] > 0.3 and abs(row[VY]) < 0.05
+    rig.run(700)
+    row = rig.hold(LEFT_X, HIGH)
+    assert row[VY] < -0.3 and abs(row[VX]) < 0.1
+    row = rig.run(1500).row
+    assert abs(row[VX]) < 0.01 and abs(row[VY]) < 0.01
+    # 右摇杆：右 → 小 yaw 目标往右（左转为正，减小），上 → 抬头（pitch 低头为正，减小）
+    before = rig.row[SMALL_YAW_TARGET]
+    assert rig.hold(RIGHT_X, HIGH, 200)[SMALL_YAW_TARGET] < before - 0.05
+    before = rig.row[PITCH_TARGET]
+    assert rig.hold(RIGHT_Y, LOW, 100)[PITCH_TARGET] < before - 0.05
+    rig.run(100)
+
+    # 收起时拨小陀螺：云台不许可，仍是跟随
+    rig.channels[CHASSIS] = DOWN
+    assert rig.run(300).row[MODE] == FOLLOW
+    rig.channels[CHASSIS] = UP
+    # 第四个拨杆上档展开，展开锁止后才许可小陀螺；中档不跟随
+    rig.channels[FOURTH] = UP
+    for _ in range(40):
+        if rig.run(100).row[FOLD] == DEPLOYED:
+            break
+    assert rig.row[FOLD] == DEPLOYED
+    rig.channels[CHASSIS] = DOWN
+    assert rig.run(100).row[MODE] == SPIN
+    # 自转指令从跟随时的 wz（这时大 yaw 偏着，约 −2 rad/s）按 4 rad/s² 爬到 2 rad/s
+    assert rig.run(1200).row[WZ] > 1.9
+    rig.channels[CHASSIS] = CENTER
+    assert rig.run(100).row[MODE] == FREE
+    rig.channels[CHASSIS] = UP
+    assert rig.run(100).row[MODE] == FOLLOW
+    # 第四个拨杆回下档：收起
+    rig.channels[FOURTH] = DOWN
+    for _ in range(40):
+        if rig.run(100).row[FOLD] == 0:
+            break
+    assert rig.row[FOLD] == 0
+
+    # 推着摇杆断开（接收机不再发、只发丢帧标志、失控保护）：约 100 ms 锁住；恢复后保持锁住，重新拨才放开
+    for cut in ("silent", "lost", "failsafe"):
+        rig.channels[LEFT_Y] = HIGH
+        assert rig.run(200).released()
+        rig.on = cut != "silent"
+        rig.flags = {"silent": 0, "lost": 0x04, "failsafe": 0x0C}[cut]
+        assert rig.run(60).released() == (cut != "failsafe")
+        assert not rig.run(70).released()
+        rig.on, rig.flags = True, 0
+        rig.channels[LEFT_Y] = CENTER
+        assert not rig.run(300).released() and rig.status[0] == 1
+        rig.arm()
+    assert rig.status[2] == 0  # 一帧都没有拒收
+    assert rig.ask("reset").startswith("error")
+    rig.close()
+
+    # 剧本模式不接受串口字节；力控分配组不能进遥控模式
+    result = subprocess.run(
+        [sys.argv[1]],
+        input="init P truth\nuart 0F\nremote\ninit A0 truth remote\nquit\n",
+        text=True,
+        capture_output=True,
+        check=True,
+        encoding="utf-8",
+    )
+    assert [line.split()[0] for line in result.stdout.splitlines()] == [
+        "ok",
+        "error",
+        "error",
+        "error",
+    ]
+
+
+if __name__ == "__main__":
+    main()

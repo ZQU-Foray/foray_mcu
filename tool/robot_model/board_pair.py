@@ -1,6 +1,7 @@
-"""把哨兵的两块板放在两个进程里跑，中间只传板间链路（RS485）的字节。只用标准库。
+"""把一台车的两块板放在两个进程里跑，中间只传板间链路（RS485）的字节。只用标准库。
 
-每块板是一个 test_sentry_sil 进程（init 的 gimbal、chassis 角色），跑固件的 GimbalNode、ChassisNode。
+每块板是一个 test_sentry_sil 或 test_infantry_sil 进程（init 的 gimbal、chassis 角色），跑固件的 GimbalNode、
+ChassisNode。两台车 step 的字段不同，由 Layout 说明。
 BoardPair.ask() 的用法与单进程相同，调用方不用知道有两块板。
 
 - 时序：1 Mbps、每字节 10 位；一帧在发出后的下一拍（或发完的那一拍）整帧交给对方。
@@ -19,11 +20,23 @@ from pathlib import Path
 
 BYTE_SECONDS = 10 / 1_000_000
 TICK_SECONDS = 0.001
-IMU_FIELDS = slice(8, 15)  # step 里的姿态四元数与角速度
-FIELDS = 29
-# 回答的字段：云台报告、力矩与目标，底盘指令、状态、轮力矩与扰动
-GIMBAL_ROW, CHASSIS_ROW = slice(0, 10), slice(10, 23)
-CHASSIS_GATE = 14  # remote 回答里底盘安全门的位置
+CHASSIS_GATE = 14  # remote 回答里底盘安全门的位置（两台车相同）
+
+
+@dataclass(frozen=True)
+class Layout:
+    """一台车的 step：输入字段数、输入里姿态四元数与角速度的位置；回答里哪段来自云台板、哪段来自底盘板。"""
+
+    fields: int
+    imu: slice
+    gimbal_row: slice
+    chassis_row: slice
+
+
+# 哨兵：回答是云台报告、力矩与目标，底盘指令、状态、轮力矩与扰动
+SENTRY = Layout(29, slice(8, 15), slice(0, 10), slice(10, 23))
+# 步兵：回答是云台报告（含折叠）、力矩与目标，底盘指令、状态、四轮四舵力矩与诊断
+INFANTRY = Layout(44, slice(9, 16), slice(0, 16), slice(16, 69))
 
 
 class Process:
@@ -114,8 +127,10 @@ class BoardPair:
         law: str,
         faults: Faults | None = None,
         setup: dict[str, tuple[str, ...]] | None = None,
+        layout: Layout = SENTRY,
     ) -> None:
-        """setup：gimbal、chassis 各自的固件参数（test_sentry_sil 的 setup 命令），相当于烧录时的 params.hpp。"""
+        """setup：gimbal、chassis 各自的固件参数（SIL 的 setup 命令），相当于烧录时的 params.hpp。"""
+        self.layout = layout
         self.setup = setup or {}
         self.faults = faults or Faults()
         self.random = random.Random(self.faults.seed)
@@ -129,7 +144,10 @@ class BoardPair:
 
     def _start(self, board: str) -> Process:
         return Process(
-            self.path, f"{self.law} {board}", f"ok {FIELDS}", self.setup.get(board, ())
+            self.path,
+            f"{self.law} {board}",
+            f"ok {self.layout.fields}",
+            self.setup.get(board, ()),
         )
 
     def restart(self, board: str) -> None:
@@ -162,7 +180,7 @@ class BoardPair:
     def _step(self, line: str) -> str:
         values = line.split()[1:]
         other = values.copy()
-        other[IMU_FIELDS] = [f"{x:.9g}" for x in self.chassis_imu]
+        other[self.layout.imu] = [f"{x:.9g}" for x in self.chassis_imu]
         # 两块板同时算：先都发出去，再收
         for process, wire, row in (
             (self.gimbal, self.to_gimbal, values),
@@ -174,7 +192,8 @@ class BoardPair:
         self._transmit(self.to_chassis, out)
         self._transmit(self.to_gimbal, back)
         self.tick += 1
-        return " ".join(gimbal[GIMBAL_ROW] + chassis[CHASSIS_ROW])
+        layout = self.layout
+        return " ".join(gimbal[layout.gimbal_row] + chassis[layout.chassis_row])
 
     @staticmethod
     def _split(reply: str) -> tuple[list[str], bytes]:

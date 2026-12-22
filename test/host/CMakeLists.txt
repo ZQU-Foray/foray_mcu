@@ -439,7 +439,8 @@ endforeach()
 # 步兵整车的软件在环：协议回归只需 Python 标准库，完整物理仿真由 demo_infantry.py 驱动。
 host_test(infantry_sil NO_TEST
     SOURCES sil/infantry_sil.cpp
-    LINK app_gimbal app_chassis app_actuator lib_estimate driver_motor_dji platform_mock)
+    LINK app_command app_remote app_gimbal app_chassis app_board_link app_actuator lib_estimate driver_motor_dji
+         platform_mock)
 host_test(infantry_force SOURCES sil/force_test.cpp LINK app_chassis lib_estimate platform_mock)
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
@@ -447,6 +448,10 @@ if(Python3_Interpreter_FOUND)
         "${CMAKE_CURRENT_SOURCE_DIR}/sil/chassis_test.py" "$<TARGET_FILE:test_infantry_sil>")
     add_test(NAME infantry_sil_params COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tool/robot_model/export_chassis.py" --check)
+    add_test(NAME infantry_sil_remote COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/sil/infantry_remote_test.py" "$<TARGET_FILE:test_infantry_sil>")
+    add_test(NAME infantry_sil_link COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/sil/infantry_link_test.py" "$<TARGET_FILE:test_infantry_sil>")
 endif()
 # 哨兵整车的软件在环：协议回归只需 Python 标准库，完整物理仿真由 demo_sentry.py 驱动。
 host_test(sentry_sil NO_TEST
