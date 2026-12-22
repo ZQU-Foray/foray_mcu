@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""用真遥控器开仿真里的哨兵：遥控器 → 接收机 → DM-MC02 透传固件 → USB → 固件的 C++ 逻辑 → MuJoCo。
+
+C++（test_sentry_sil 的遥控模式）跑固件的 Remote、Arbiter、SafetyGate、DualYawGimbal、OmniChassis，
+通道标定与拨杆绑定是哨兵云台 profile 的快照。没有经过：板间链路、云台电机的 CAN 收发、板上的任务时序。
+
+    python tool/robot_model/drive_sentry.py                      # 自动找 MC02 的串口，打开窗口
+    python tool/robot_model/drive_sentry.py --spin               # 再把小陀螺绑到三档开关下档（只在仿真里）
+    python tool/robot_model/drive_sentry.py --replay capture.txt # 回放录下的字节（sbus_source.py 录）
+    python tool/robot_model/drive_sentry.py --check              # 不开窗口、不用遥控器：按内置剧本核对方向与断开
+    python tool/robot_model/drive_sentry.py --check --replay capture.txt  # 同上，用录下的字节
+
+操作：总开关先关再开才放开安全门；左摇杆平移，右摇杆转云台。窗口里点 Reset 相当于整车断电重启。
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import demo_sentry as sim
+import numpy as np
+from sbus_source import Live, Replay, Scripted
+
+STICKS = ("右x", "右y", "左x", "左y")
+RIGHT_X, RIGHT_Y, LEFT_X, LEFT_Y = range(4)
+POSITIONS = ("无", "上", "中", "下")
+IDLE = sim.Request(0, 0.0, 0.0)  # 遥控模式不用这一部分输入
+STATUS_DT = 0.01
+# 撞块（clearance_sentry.py 量出）：模型文件里没有限位，断电时枪管会一直垂下去，这里补上
+STOPS = {
+    "small_yaw": (math.radians(-76.0), math.radians(76.0)),
+    "pitch": (math.radians(-46.4), math.radians(12.2)),
+}
+MAXIMUM_LAG_S = 0.25  # 仿真落后真实时间超过这么多就跳过去，不追
+
+
+@dataclass
+class Status:
+    connected: bool
+    frames: int
+    rejected: int
+    sticks: list[float]
+    switches: list[int]
+    run: bool
+    gates: tuple[bool, bool]  # 云台、底盘的安全门放开
+
+    @staticmethod
+    def parse(line: str) -> Status:
+        v = [float(x) for x in line.split()]
+        if len(v) != 17:
+            raise ValueError(f"遥控状态异常：{line}")
+        return Status(
+            connected=v[0] == 1,
+            frames=int(v[1]),
+            rejected=int(v[2]),
+            sticks=v[4:8],
+            switches=[int(x) for x in v[8:11]],
+            run=v[11] == 1,
+            gates=(v[13] == 1, v[14] == 1),
+        )
+
+
+class RemoteDemo(sim.Demo):
+    def __init__(self, sil_path: Path, law: str, spin: bool, source: Replay) -> None:
+        self.options = f"{law} remote{'_spin' if spin else ''}"
+        self.path = sil_path
+        self.source = source
+        super().__init__(sil_path, self.options)
+        for joint, stops in STOPS.items():
+            index = self.model.joint(joint).id
+            self.model.jnt_limited[index] = 1
+            self.model.jnt_range[index] = stops
+        self.status_dt = STATUS_DT
+        self.status = Status.parse(self.sil.ask("remote"))
+        self.next_status = 0.0
+
+    def step(self, request: sim.Request | None = None) -> sim.Reply:
+        if self.data.time < self.last_sim_time - 1e-9:
+            self.sil.close()  # 窗口里点了 Reset：整车断电重启，要重新拨总开关
+            self.sil = sim.Sil(self.path, self.options)
+            self.yaw_unwrapped = self.last_yaw = 0.0
+            self.resets += 1
+        data = self.source.take(self.t)
+        if data:
+            self.sil.ask("uart " + data.hex())
+        self.last_sim_time = self.data.time
+        reply = super().step(IDLE)
+        if self.t >= self.next_status:
+            self.next_status = self.t + self.status_dt
+            self.status = Status.parse(self.sil.ask("remote"))
+        return reply
+
+    def velocity(self) -> np.ndarray:
+        """物理模型里底盘的速度，换到云台系（大 yaw 系）：vx 向前、vy 向左；wz 逆时针。"""
+        vx, vy, wz = self.chassis_velocity()
+        c, s = math.cos(self.q("big_yaw")), math.sin(self.q("big_yaw"))
+        return np.array([c * vx + s * vy, -s * vx + c * vy, wz])
+
+    def describe(self) -> str:
+        s, r = self.status, self.reply
+        assert r is not None
+        vx, vy, wz = self.velocity()
+        yaw, pitch = self.pointing()
+        sticks = " ".join(f"{n}{v:+.2f}" for n, v in zip(STICKS, s.sticks))
+        return (
+            f"{self.t:6.1f}s 遥控{'连着' if s.connected else '断开'} "
+            f"总开关{POSITIONS[s.switches[0]]} 三档{POSITIONS[s.switches[1]]} "
+            f"安全门{'放开' if all(s.gates) else '锁住'} {sim.MODE_NAMES[r.mode]} | {sticks} | "
+            f"前{vx:+.2f} 左{vy:+.2f} m/s 转{wz:+.2f} rad/s | "
+            f"枪管 yaw{math.degrees(yaw):+7.1f}° 俯仰{math.degrees(pitch):+6.1f}°"
+        )
+
+
+def interactive(demo: RemoteDemo) -> int:
+    from mujoco import viewer
+
+    live = demo.source if isinstance(demo.source, Live) else None
+    last_print = -1.0
+    with viewer.launch_passive(demo.model, demo.data) as handle:
+        handle.cam.lookat[:] = demo.data.xpos[demo.chassis]
+        handle.cam.distance = 2.2
+        handle.cam.azimuth = 180  # 从车尾往前看：推杆方向与画面一致
+        handle.cam.elevation = -25
+        handle.opt.geomgroup[:] = [1, 1, 0, 0, 0, 0]
+        origin = time.perf_counter() - demo.t
+        while handle.is_running():
+            if live is not None and not live.alive():
+                print("读串口的进程退出了：检查 USB 和有没有别的程序占着串口")
+                return 1
+            target = time.perf_counter() - origin
+            if target - demo.t > MAXIMUM_LAG_S:
+                origin += target - demo.t
+                target = demo.t
+            if live is not None:
+                live.align(origin)
+            while demo.t < target:
+                demo.step()
+            if demo.t - last_print >= 0.5:
+                last_print = demo.t
+                print(demo.describe(), flush=True)
+            handle.cam.lookat[:] = demo.data.xpos[demo.chassis]
+            handle.sync()
+            time.sleep(1 / 60)
+    return 0
+
+
+@dataclass
+class Hold:
+    """一段"只推一根摇杆、推到底"。"""
+
+    stick: int
+    sign: float
+    start: float
+    velocity: np.ndarray
+    yaw: float
+    pitch: float
+
+
+def check(demo: RemoteDemo, seconds: float) -> int:
+    """回放一遍，核对：推杆方向与物理运动一致；锁住时七个关节都不出力；断开、恢复与重新确认。"""
+    demo.status_dt = 0.0  # 每拍都取：力矩与安全门要按同一拍比
+    failures: list[str] = []
+    counts = {name: [0, 0] for name in STICKS}
+    hold: Hold | None = None
+    was = (demo.status.connected, demo.status.run, demo.status.gates, -1)
+    armed = False  # 锁住之后总开关有没有回到过关
+    started = time.perf_counter()
+    peak_locked = 0.0
+    while demo.t < seconds:
+        reply = demo.step()
+        s = demo.status
+        now = (s.connected, s.run, s.gates, reply.mode)
+        if now != was:
+            print(demo.describe())
+            if not all(was[2]) and all(s.gates) and not armed:
+                failures.append(f"{demo.t:.2f} s：没有重新拨总开关，安全门就放开了")
+            if all(was[2]) and not all(s.gates):
+                armed = False
+            was = now
+        if s.connected and s.switches[0] == 3:
+            armed = True
+        if s.gates[0] != s.gates[1]:
+            failures.append(f"{demo.t:.2f} s：两个安全门不一致")
+        if not any(s.gates):
+            peak_locked = max(
+                peak_locked, *map(abs, reply.torque), *map(abs, reply.wheel_torque)
+            )
+        pushed = [i for i, v in enumerate(s.sticks) if abs(v) > 0.02]
+        full = pushed[0] if len(pushed) == 1 and abs(s.sticks[pushed[0]]) > 0.9 else -1
+        if hold is not None and (full != hold.stick or not all(s.gates)):
+            if all(s.gates) and demo.t - hold.start > 0.4:
+                judge(demo, hold, failures, counts)
+            hold = None
+        if hold is None and full >= 0 and all(s.gates):
+            yaw, pitch = demo.pointing()
+            sign = math.copysign(1.0, s.sticks[full])
+            hold = Hold(full, sign, demo.t, demo.velocity(), yaw, pitch)
+    if peak_locked > 0.0:
+        failures.append(f"安全门锁住时还有 {peak_locked:.3f} N·m 的力矩")
+    speed = demo.t / (time.perf_counter() - started)
+    print(
+        f"收 {demo.status.frames} 帧，拒收 {demo.status.rejected}；{speed:.1f} 倍实时"
+    )
+    print("推杆核对（对/总）：", {k: f"{a}/{b}" for k, (a, b) in counts.items()})
+    for failure in failures:
+        print("失败：" + failure)
+    return 1 if failures else 0
+
+
+def judge(demo: RemoteDemo, hold: Hold, failures: list[str], counts: dict) -> None:
+    """松杆的那一刻：看推杆期间物理模型往哪边动。向右、向上为正。"""
+    change = demo.velocity() - hold.velocity
+    yaw, pitch = demo.pointing()
+    moved = {
+        LEFT_Y: change[0],  # 上 → 前进
+        LEFT_X: -change[1],  # 右 → 往右（vy 向左为正）
+        RIGHT_X: hold.yaw - yaw,  # 右 → 枪管往右（yaw 左转为正）
+        RIGHT_Y: hold.pitch - pitch,  # 上 → 抬头（俯仰低头为正）
+    }[hold.stick] * hold.sign
+    name = STICKS[hold.stick]
+    ok = moved > 0.1
+    counts[name][0] += ok
+    counts[name][1] += 1
+    unit = "m/s" if hold.stick in (LEFT_X, LEFT_Y) else "rad"
+    text = f"{demo.t:6.1f}s 推{name}{'正' if hold.sign > 0 else '负'} {demo.t - hold.start:.1f} s，同向变化 {moved:+.2f} {unit}"
+    print(text)
+    if not ok:
+        failures.append(text)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--port", help="MC02 的串口，默认按 USB ID 自动找")
+    parser.add_argument("--replay", type=Path, help="回放录下的字节")
+    parser.add_argument("--start", type=float, default=0.0, help="从第几秒开始回放")
+    parser.add_argument("--seconds", type=float, help="回放多久，默认到文件末尾")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="不开窗口，核对行为；不给 --replay 就用内置剧本",
+    )
+    parser.add_argument(
+        "--spin", action="store_true", help="小陀螺绑到三档开关下档（只在仿真里）"
+    )
+    parser.add_argument("--sil", help="test_sentry_sil 的路径")
+    parser.add_argument(
+        "--law", choices=("P", "L"), default="P", help="轮速 PID 或 LADRC"
+    )
+    args = parser.parse_args()
+    path = sim.find_sil(args.sil)
+    source = (
+        Replay(args.replay, args.start)
+        if args.replay
+        else Scripted() if args.check else Live(args.port)
+    )
+    try:
+        demo = RemoteDemo(path, args.law, args.spin, source)
+        try:
+            if args.check:
+                return check(demo, args.seconds or source.duration)
+            return interactive(demo)
+        finally:
+            demo.sil.close()
+    finally:
+        source.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -448,10 +448,12 @@ endif()
 # 哨兵整车的软件在环：协议回归只需 Python 标准库，完整物理仿真由 demo_sentry.py 驱动。
 host_test(sentry_sil NO_TEST
     SOURCES sil/sentry_sil.cpp
-    LINK app_gimbal app_chassis app_actuator driver_motor_dji platform_mock)
+    LINK app_command app_remote app_gimbal app_chassis app_actuator driver_motor_dji platform_mock)
 if(Python3_Interpreter_FOUND)
     add_test(NAME sentry_sil_protocol COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/sil/sentry_sil_test.py" "$<TARGET_FILE:test_sentry_sil>")
+    add_test(NAME sentry_sil_remote COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/sil/sentry_remote_test.py" "$<TARGET_FILE:test_sentry_sil>")
 endif()
 host_test(gimbal NO_TEST
     SOURCES unit/gimbal/gimbal_test.cpp

@@ -1,0 +1,146 @@
+"""哨兵 SIL 的遥控模式：合成 SBUS 字节，经固件的 Remote、Arbiter、SafetyGate 到力矩，不需要 MuJoCo。"""
+
+import math
+import subprocess
+import sys
+
+FRAME_TICKS = 14  # 接收机约 14 ms 一帧
+LOW, CENTER, HIGH = 321, 992, 1663
+FOLLOW, SPIN = 1, 2
+# 通道从 0 起（哨兵云台 profile 的标定）
+RUN, LEFT_Y, LEFT_X, RIGHT_Y, RIGHT_X, THREE_WAY, SPRING = 0, 1, 2, 3, 4, 11, 12
+
+
+def encode(channels, sequence, flags=0):
+    """一帧 SBUS；帧尾是 1–15 循环的序号，与现在的接收机相同，序号 1 的帧后多三个 0。"""
+    bits = sum(value << (11 * i) for i, value in enumerate(channels))
+    frame = bytes([0x0F]) + bits.to_bytes(22, "little") + bytes([flags, sequence])
+    return frame + (b"\0\0\0" if sequence == 1 else b"")
+
+
+class Rig:
+    def __init__(self, options):
+        self.process = subprocess.Popen(
+            [sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+        )
+        assert self.ask(f"init {options}") == "ok 29"
+        self.channels = [CENTER] * 16
+        self.channels[RUN] = self.channels[SPRING] = LOW
+        self.on = True
+        self.flags = 0
+        self.tick = self.frames = 0
+
+    def ask(self, line):
+        self.process.stdin.write(line + "\n")
+        self.process.stdin.flush()
+        return self.process.stdout.readline().strip()
+
+    def run(self, ticks):
+        """整车静止、水平、云台在零位；返回最后一拍的输出与遥控状态。"""
+        for _ in range(ticks):
+            if self.on and self.tick % FRAME_TICKS == 0:
+                frame = encode(self.channels, self.frames % 15 + 1, self.flags)
+                assert self.ask("uart " + frame.hex()) == "ok"
+                self.frames += 1
+            self.tick += 1
+            fields = [0] * 8 + [1, 0, 0, 0] + [0] * 17
+            row = list(
+                map(float, self.ask("step " + " ".join(map(str, fields))).split())
+            )
+            assert len(row) == 23 and all(map(math.isfinite, row))
+        status = list(map(float, self.ask("remote").split()))
+        assert len(status) == 17
+        self.row, self.status = row, status
+        return self
+
+    def released(self):
+        """云台、底盘两个安全门要一致；锁住时七个关节都不出力。"""
+        gimbal, chassis = self.status[13], self.status[14]
+        assert gimbal == chassis
+        if not gimbal:
+            assert not any(self.row[4:7]) and not any(self.row[15:19])
+        return bool(gimbal)
+
+    def hold(self, channel, value, ticks=500):
+        self.channels[channel] = value
+        self.run(ticks)
+        self.channels[channel] = CENTER
+        return self.row
+
+    def close(self):
+        self.process.communicate("quit\n", timeout=5)
+
+
+def main():
+    rig = Rig("P remote")
+    # 上电时总开关已经开着：连上了也不放开，要拨回去再拨上
+    rig.channels[RUN] = HIGH
+    assert not rig.run(300).released() and rig.status[0] == 1
+    rig.channels[RUN] = LOW
+    assert not rig.run(100).released()
+    rig.channels[RUN] = HIGH
+    assert rig.run(200).released()
+    assert rig.row[0] == 1 and rig.row[1] == FOLLOW and rig.row[13] == 2
+
+    # 左摇杆：上 → 前进，右 → 往右（vy 向左为正）；松手回零。底盘按加速度上限（约 1 m/s²）爬升
+    row = rig.hold(LEFT_Y, LOW)
+    assert row[10] > 0.3 and abs(row[11]) < 0.05
+    rig.run(700)
+    row = rig.hold(LEFT_X, LOW)
+    assert row[11] < -0.3 and abs(row[10]) < 0.1
+    row = rig.run(1500).row
+    assert abs(row[10]) < 0.01 and abs(row[11]) < 0.01
+    # 右摇杆：右 → 枪管往右（yaw 减小），上 → 抬头（pitch 低头为正，减小）
+    assert rig.hold(RIGHT_X, HIGH)[8] < -0.05
+    assert rig.hold(RIGHT_Y, LOW)[9] < -0.05
+    rig.run(100)
+
+    # 推着摇杆断开（接收机不再发、只发丢帧标志、失控保护）：约 100 ms 锁住；恢复后保持锁住，重新拨才放开
+    for cut in ("silent", "lost", "failsafe"):
+        rig.channels[LEFT_Y] = LOW
+        assert rig.run(200).released()
+        rig.on = cut != "silent"
+        rig.flags = {"silent": 0, "lost": 0x04, "failsafe": 0x0C}[cut]
+        assert rig.run(60).released() == (cut != "failsafe")
+        assert not rig.run(70).released()
+        rig.on, rig.flags = True, 0
+        rig.channels[LEFT_Y] = CENTER
+        assert not rig.run(300).released() and rig.status[0] == 1
+        rig.channels[RUN] = LOW
+        rig.run(100)
+        rig.channels[RUN] = HIGH
+        assert rig.run(200).released()
+    assert rig.status[2] == 0  # 一帧都没有拒收
+    # 三档下档在固件里没有绑定
+    rig.channels[THREE_WAY] = LOW
+    assert rig.run(200).row[1] == FOLLOW
+    assert rig.ask("reset").startswith("error")
+    rig.close()
+
+    # 只在仿真里：三档下档 → 小陀螺，回中 → 跟随
+    rig = Rig("P remote_spin")
+    rig.run(100)
+    rig.channels[RUN] = HIGH
+    assert rig.run(200).row[1] == FOLLOW
+    rig.channels[THREE_WAY] = LOW
+    assert rig.run(500).row[1] == SPIN and rig.row[12] > 1.0
+    rig.channels[THREE_WAY] = CENTER
+    assert rig.run(100).row[1] == FOLLOW
+    rig.close()
+
+    # 剧本模式不接受串口字节
+    result = subprocess.run(
+        [sys.argv[1]],
+        input="init P\nuart 0F\nremote\nquit\n",
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert [line.split()[0] for line in result.stdout.splitlines()] == [
+        "ok",
+        "error",
+        "error",
+    ]
+
+
+main()

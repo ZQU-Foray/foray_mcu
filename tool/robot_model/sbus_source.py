@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""遥控接收机的 SBUS 字节来源：DM-MC02 透传固件的 USB 串口（实时），或录下来的文件（回放）。
+
+固件靠帧间空闲（约 11 ms）认帧边界，所以字节要按原来的先后间隔交给仿真，不能攒成一堆一起给。
+实时来源在单独的进程里读串口、打时间戳，仿真晚 DELAY_S 秒再取，画面卡一下也不会把两帧粘在一起。
+
+直接运行本文件就是那个读串口的进程，也可以用来录数据（每行：微秒 十六进制）：
+    python tool/robot_model/sbus_source.py COM5 > capture.txt
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from pathlib import Path
+
+USB_ID = (0x0483, 0x5740)  # DM-MC02 的 USB CDC
+DELAY_S = 0.03
+STALE_S = 0.02
+
+
+def find_port() -> str:
+    from serial.tools.list_ports import comports
+
+    ports = [p.device for p in comports() if (p.vid, p.pid) == USB_ID]
+    if len(ports) != 1:
+        raise SystemExit(
+            f"需要正好一个 MC02 串口，找到 {ports or '0 个'}；用 --port 指定"
+        )
+    return ports[0]
+
+
+def parse(line: str) -> tuple[float, bytes]:
+    stamp, data = line.split()
+    return int(stamp) * 1e-6, bytes.fromhex(data)
+
+
+class Replay:
+    """回放文件。时间从 start 秒处算起。"""
+
+    def __init__(self, path: Path, start: float = 0.0) -> None:
+        chunks = [parse(x) for x in path.read_text().splitlines() if x.strip()]
+        self.chunks = deque((t - start, data) for t, data in chunks if t >= start)
+        self.duration = self.chunks[-1][0] if self.chunks else 0.0
+
+    def take(self, t: float) -> bytes:
+        """仿真时刻 t（秒）为止该到的字节。"""
+        data = b""
+        while self.chunks and self.chunks[0][0] <= t:
+            data += self.chunks.popleft()[1]
+        return data
+
+    def close(self) -> None:
+        pass
+
+
+LOW, CENTER, HIGH = 321, 992, 1663  # 摇杆两端与回中，两档开关的关与开
+# 通道从 0 起，与哨兵云台 profile 的标定一致
+RUN, LEFT_Y, LEFT_X, RIGHT_Y, RIGHT_X, THREE_WAY, SPRING = 0, 1, 2, 3, 4, 11, 12
+FRAME_S = 0.014
+
+
+class Scripted(Replay):
+    """没有遥控器时的操作剧本，合成与现在的接收机同样格式的帧（帧尾是 1–15 循环的序号）。
+
+    上电时总开关已经开着 → 关、开 → 四根摇杆逐个推到两端 → 三档下档 → 推着左摇杆断开 1 s → 恢复 → 重新关、开。
+    """
+
+    def __init__(self) -> None:
+        # (持续秒数, 与静止不同的通道)；None 是接收机不发数据
+        on = {RUN: HIGH}
+        steps: list[tuple[float, dict[int, int] | None]] = [(1.0, on), (0.5, {})]
+        steps.append((1.0, on))
+        for channel in (LEFT_Y, LEFT_X, RIGHT_X, RIGHT_Y):
+            for value in (LOW, HIGH):
+                steps += [(1.0, {**on, channel: value}), (2.0, on)]
+        steps += [(4.0, {**on, THREE_WAY: LOW}), (3.0, on)]
+        steps += [(1.0, {**on, LEFT_Y: LOW}), (1.0, None), (2.0, on)]
+        steps += [(0.5, {}), (2.0, on)]
+        self.chunks = deque()
+        t = 0.0
+        for seconds, changed in steps:
+            end = t + seconds
+            while t < end:
+                if changed is not None:
+                    self.chunks.append((t, self._frame(changed, len(self.chunks))))
+                t += FRAME_S
+        self.duration = t
+
+    @staticmethod
+    def _frame(changed: dict[int, int], index: int) -> bytes:
+        channels = [CENTER] * 16
+        channels[RUN] = channels[SPRING] = LOW
+        for channel, value in changed.items():
+            channels[channel] = value
+        bits = sum(value << (11 * i) for i, value in enumerate(channels))
+        sequence = index % 15 + 1
+        frame = bytes([0x0F]) + bits.to_bytes(22, "little") + bytes([0, sequence])
+        return frame + (b"\0\0\0" if sequence == 1 else b"")
+
+
+class Live(Replay):
+    """实时读串口。align() 说明仿真的 0 时刻对应 time.perf_counter() 的哪一刻。"""
+
+    def __init__(self, port: str | None) -> None:
+        self.port = port or find_port()
+        self.chunks = deque()
+        self.origin = time.perf_counter()
+        self.process = subprocess.Popen(
+            [sys.executable, "-u", str(Path(__file__).resolve()), self.port],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        self.thread = threading.Thread(target=self._pump, daemon=True)
+        self.thread.start()
+
+    def _pump(self) -> None:
+        assert self.process.stdout is not None
+        for line in self.process.stdout:
+            self.chunks.append(parse(line))
+
+    def align(self, origin: float) -> None:
+        self.origin = origin
+
+    def take(self, t: float) -> bytes:
+        now = self.origin + t - DELAY_S
+        # 启动之前、画面卡住时攒下的旧字节不补：一次全给会把帧粘在一起，还会撑满串口的接收队列
+        while self.chunks and self.chunks[0][0] < now - STALE_S:
+            self.chunks.popleft()
+        return super().take(now)
+
+    def alive(self) -> bool:
+        return self.process.poll() is None
+
+    def close(self) -> None:
+        self.process.terminate()
+        self.process.wait(timeout=5)
+
+
+def main() -> int:
+    import serial
+
+    # 只读：不往串口写任何东西。perf_counter 在各进程之间是同一个时钟
+    with serial.Serial(sys.argv[1], 115200, timeout=0.02) as port:
+        port.reset_input_buffer()
+        while True:
+            data = port.read(max(1, port.in_waiting))
+            if data:
+                print(int(time.perf_counter() * 1e6), data.hex(), flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(0)

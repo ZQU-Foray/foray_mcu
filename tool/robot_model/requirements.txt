@@ -7,3 +7,4 @@ pillow==13.0.0
 mujoco==4.2.0
 shapely==2.2.0
 networkx==3.7
+pyserial==3.5

@@ -1,41 +1,53 @@
-"""导出步兵、哨兵底盘的电机与控制参数快照，宿主测试不用链接产品配置。"""
+"""导出底盘的电机与控制参数、哨兵的遥控标定与仲裁绑定快照，宿主测试不用链接产品配置。"""
 
 import argparse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# 车 → (profile, 快照, 命名空间, 说明, 起始标记, 结束标记所在的定义)
+# 名称 → (profile, 快照, 命名空间, 说明, 起始标记, 结束标记所在的定义, 要用的头文件)
 ROBOTS = {
     "infantry": (
         "config/profiles/infantry_chassis_dm_mc02/params.hpp",
         "test/host/sil/infantry_chassis_params.hpp",
         "infantry_chassis",
-        "步兵",
+        "步兵底盘",
         "inline constexpr std::array<std::uint8_t, 4> WHEEL_ESC_ID",
         "inline constexpr chassis::SwerveChassis::Parameters CHASSIS",
+        ("chassis/chassis.hpp",),
     ),
     "sentry": (
         "config/profiles/sentry_chassis_dm_mc01/params.hpp",
         "test/host/sil/sentry_chassis_params.hpp",
         "sentry_chassis",
-        "哨兵",
+        "哨兵底盘",
         "inline constexpr std::array<std::uint8_t, 4> WHEEL_ESC_ID",
         "inline constexpr chassis::OmniChassis::Parameters CHASSIS",
+        ("chassis/chassis.hpp",),
+    ),
+    "sentry_operator": (
+        "config/profiles/sentry_gimbal_dm_mc02/params.hpp",
+        "test/host/sil/sentry_operator_params.hpp",
+        "sentry_operator",
+        "哨兵云台",
+        "inline constexpr command::Parameters COMMAND",
+        "inline constexpr remote::Remote::Parameters REMOTE",
+        ("command/arbiter.hpp", "remote/remote.hpp"),
     ),
 }
 
 
 def snapshot(robot: str) -> tuple[Path, str]:
-    profile, output, namespace, name, first, last = ROBOTS[robot]
+    profile, output, namespace, name, first, last, headers = ROBOTS[robot]
+    includes = "\n".join(f'#include "{header}"' for header in headers)
     source = (ROOT / profile).read_text(encoding="utf-8")
     start = source.index(first)
     end = source.index("}();", source.index(last, start))
     guard = f"SIL_{namespace.upper()}_PARAMS_HPP"
-    header = f"""// 由 tool/robot_model/export_chassis.py 从{name}底盘 profile 导出，不要手改。
+    header = f"""// 由 tool/robot_model/export_chassis.py 从{name} profile 导出，不要手改。
 #ifndef {guard}
 #define {guard}
 
-#include "chassis/chassis.hpp"
+{includes}
 
 #include <array>
 #include <cstddef>
@@ -64,7 +76,7 @@ def main():
         if args.check:
             if output.read_text(encoding="utf-8") != header:
                 raise SystemExit(
-                    f"{ROBOTS[robot][3]}底盘参数已变化，请运行 "
+                    f"{ROBOTS[robot][3]}的参数已变化，请运行 "
                     "python tool/robot_model/export_chassis.py 并重新编译"
                 )
         else:

@@ -9,19 +9,30 @@
 // - 底盘：一路模拟 CAN → DjiMotor → OmniChassis → 控制帧 → 轮力矩，指令 500 Hz，控制 1 kHz。
 //
 // 协议（空格分隔的文本，一问一答）：
-//   init P|L       → ok 输入字段数     P：轮速 PID（profile 默认）；L：轮用固件的 LADRC（profile 的初值）
+//   init P|L [remote|remote_spin]
+//                  → ok 输入字段数     P：轮速 PID（profile 默认）；L：轮用固件的 LADRC（profile 的初值）
+//                                      remote：遥控模式，见下；remote_spin：再把小陀螺绑到三档开关下档（只在仿真里）
 //   step <STEP_FIELDS 个数> → 云台报告、底盘指令与状态、三个云台关节与四个轮的力矩（N·m）
-//   reset          → ok                仿真复位：相当于实车重新使能（关节撤销一拍再放开）
+//   uart 十六进制  → ok                遥控模式：接收机串口收到的原始字节，下一次 step 之前生效
+//   remote         → 遥控、仲裁、安全门的状态，字段见 write_remote()
+//   reset          → ok                仿真复位：相当于实车重新使能（关节撤销一拍再放开）。遥控模式没有，要重启本程序
 //   quit           → 退出
+// 遥控模式：step 里的指令字段（前 8 个）不用，指令由固件的 Remote（5 ms 一轮）→ Arbiter 从串口字节算出来，
+// 云台与底盘各有一个 SafetyGate，任务里的先后与组合根相同。通道标定与拨杆绑定是哨兵云台 profile 的快照。
+// 没有板间链路：底盘直接订阅仲裁发布的 safety.stop 与 command.chassis。
 // 字段顺序见下面的 StepInput、写出处。云台参数是仿真的初值，增益在仿真里整定；测试不能依赖 config，
 // 与 config/profiles/sentry_gimbal_dm_mc02/params.hpp 手工保持一致（力矩上限除外：台架先用 3 N·m，仿真用 7）。
 #include "actuator/safety_gate.hpp"
 #include "chassis/chassis.hpp"
+#include "command/arbiter.hpp"
 #include "driver/motor/joint.hpp"
 #include "gimbal/dual_yaw_gimbal.hpp"
+#include "mock_hal.hpp"
 #include "mock_os.hpp"
+#include "remote/remote.hpp"
 #include "sil/chassis_bus.hpp"
 #include "sil/sentry_chassis_params.hpp"
+#include "sil/sentry_operator_params.hpp"
 #include "topics/command.hpp"
 #include "topics/gimbal.hpp"
 #include "topics/imu.hpp"
@@ -43,6 +54,8 @@ using infantry_chassis::ChassisBus; // 一路 CAN 的四台大疆电调，与步
 using topics::command::ChassisMode;
 
 constexpr hal::os::Microseconds DT_US{1000U};
+constexpr int REMOTE_PERIOD_TICKS{5};                      // 组合根里 remote 任务的周期
+constexpr actuator::SafetyGate::Parameters SAFETY{50000U}; // 两块板的 profile 都是 50 ms
 constexpr std::size_t JOINTS{DualYawGimbal::JOINT_COUNT};
 
 // 三个云台关节都是 DM-J4310 经同步带 48T:48T（1:1），峰值 7 N·m
@@ -119,20 +132,21 @@ class Sil
     bool init(const char *options)
     {
         char law[4]{};
-        if (std::sscanf(options, "%3s", law) != 1 || (std::strcmp(law, "P") != 0 && std::strcmp(law, "L") != 0))
+        char input[16]{};
+        const int fields = std::sscanf(options, "%3s %15s", law, input);
+        const bool spin = fields == 2 && std::strcmp(input, "remote_spin") == 0;
+        remote_mode_ = spin || (fields == 2 && std::strcmp(input, "remote") == 0);
+        if (fields < 1 || (fields == 2 && !remote_mode_) || (std::strcmp(law, "P") != 0 && std::strcmp(law, "L") != 0))
         {
             return false;
         }
         mock::reset();
         mock::set_now_us(DT_US);
         attitude_ = topics::imu::attitude.claim_publisher();
-        command_ = topics::command::gimbal.claim_publisher();
-        chassis_command_ = topics::command::chassis.claim_publisher();
-        if (!attitude_ || !command_ || !chassis_command_)
+        if (!attitude_ || !(remote_mode_ ? init_remote(spin) : init_script()))
         {
             return false;
         }
-        std::array<device::Joint *, JOINTS> pointers{};
         for (std::size_t joint = 0U; joint < JOINTS; ++joint)
         {
             device::JointLink::Binding binding{};
@@ -144,9 +158,9 @@ class Sil
                 return false;
             }
             device::JointLink::set_available(joints_[joint], true);
-            pointers[joint] = &joints_[joint];
+            gimbal_axes_[joint] = &joints_[joint];
         }
-        if (!gimbal_.init(DualYawGimbal::Config{pointers, gimbal_parameters()}))
+        if (!gimbal_.init(DualYawGimbal::Config{gimbal_axes_, gimbal_parameters()}))
         {
             return false;
         }
@@ -165,20 +179,41 @@ class Sil
             return false;
         }
         axes_ = config.wheels; // 安全门存的是指针数组的地址，要放在成员里
-        safety_ = topics::safety::stop.claim_publisher();
-        if (!safety_ || !gate_.init({axes_.data(), axes_.size(), {50000U}}))
+        if (!gate_.init({axes_.data(), axes_.size(), SAFETY}))
         {
             return false;
+        }
+        if (remote_mode_)
+        {
+            return gimbal_gate_.init({gimbal_axes_.data(), gimbal_axes_.size(), SAFETY});
         }
         safety_.publish({true, 0U, DT_US});
         gate_.step(DT_US);
         return true;
     }
 
-    /** 仿真复位（MuJoCo 窗口的 Reset）：相当于实车重新使能。 */
-    void request_reset()
+    /** 仿真复位（MuJoCo 窗口的 Reset）：相当于实车重新使能。遥控模式返回 false。 */
+    bool request_reset()
     {
-        reset_ = true;
+        reset_ = !remote_mode_;
+        return reset_;
+    }
+
+    /** 接收机串口收到的字节（十六进制）。 */
+    bool receive_uart(const char *hex)
+    {
+        unsigned value = 0U;
+        int used = 0;
+        while (remote_mode_ && std::sscanf(hex, " %2x%n", &value, &used) == 1)
+        {
+            const auto byte = static_cast<std::uint8_t>(value);
+            if (uart_.inject(&byte, 1U) != 1U)
+            {
+                return false; // 替身的接收队列满了
+            }
+            hex += used;
+        }
+        return remote_mode_ && (*hex == '\n' || *hex == '\0');
     }
 
     bool step(const StepInput &in)
@@ -203,39 +238,20 @@ class Sil
         attitude.valid = true;
         attitude_.publish(attitude);
 
-        // 仲裁：小陀螺要云台许可（用上一拍的 gimbal.state，与固件里仲裁排在云台之前一致）
-        topics::gimbal::State state{};
-        const bool spin_permitted = state_.update(state) && available && state.spin_permitted;
-        ChassisMode mode = static_cast<ChassisMode>(static_cast<int>(in.chassis_mode));
-        if (mode == ChassisMode::SPIN && !spin_permitted)
+        if (remote_mode_)
         {
-            mode = ChassisMode::FOLLOW;
+            step_remote(now);
         }
-        mode_ = mode;
-        topics::command::Gimbal command{};
-        command.mode = topics::command::GimbalMode::ABSOLUTE;
-        command.yaw_rad = in.aim_yaw;
-        command.pitch_rad = in.aim_pitch;
-        command.yaw_rate = in.aim_yaw_rate;
-        command.pitch_rate = in.aim_pitch_rate;
-        command.timestamp_us = now;
-        command_.publish(command);
-        topics::command::Chassis chassis{};
-        chassis.mode = mode;
-        chassis.vx = in.vx;
-        chassis.vy = in.vy;
-        chassis.wz = in.wz;
-        chassis.yaw_joint_rad = math::wrap_pi(in.angle[DualYawGimbal::BIG_YAW]);
-        chassis.yaw_joint_rate = in.rate[DualYawGimbal::BIG_YAW];
-        chassis.timestamp_us = now;
-        // 与板间链路同频。复位时关节禁止出力，下一拍重新采样。
-        if (publish_chassis_ || !available)
+        else
         {
-            chassis_command_.publish(chassis);
+            publish_script(in, available, now);
         }
-        publish_chassis_ = !available || !publish_chassis_;
 
         gimbal_.step(now);
+        if (remote_mode_)
+        {
+            gimbal_gate_.step(now);
+        }
         valid_ = gimbal_.report().mode == DualYawGimbal::Mode::RUNNING;
         for (std::size_t joint = 0U; joint < JOINTS; ++joint)
         {
@@ -246,12 +262,15 @@ class Sil
         {
             return false;
         }
-        // 剧本模拟操作者：复位锁一拍，下一拍重新确认。安全门独占关节禁止位。
-        if (!available)
+        if (!remote_mode_)
         {
-            ++arm_;
+            // 剧本模拟操作者：复位锁一拍，下一拍重新确认。安全门独占关节禁止位。
+            if (!available)
+            {
+                ++arm_;
+            }
+            safety_.publish({!available, available ? arm_ : arm_ - 1U, now});
         }
-        safety_.publish({!available, available ? arm_ : arm_ - 1U, now});
         gate_.step(now);
         chassis_.step(now);
         if (!wheels_.transmit(now, wheel_torque_))
@@ -259,6 +278,42 @@ class Sil
             return false;
         }
         mock::advance_us(DT_US);
+        return true;
+    }
+
+    /**
+     * 遥控模式的状态：连着、收到的帧、拒收的帧、失控保护帧、四根摇杆（右 x、右 y、左 x、左 y）、三个拨杆、
+     * RUN、arm_sequence、云台安全门放开、底盘安全门放开、枪管世界系 yaw 与俯仰。
+     */
+    [[nodiscard]] bool write_remote() const
+    {
+        if (!remote_mode_)
+        {
+            return false;
+        }
+        const remote::Remote::Report &r = remote_.report();
+        const command::Report &c = arbiter_.report();
+        std::printf("%d %u %u %u",
+                    r.connected ? 1 : 0,
+                    static_cast<unsigned>(r.frames),
+                    static_cast<unsigned>(r.rejected),
+                    static_cast<unsigned>(r.failsafe));
+        for (float stick : r.sticks)
+        {
+            std::printf(" %.7g", static_cast<double>(stick));
+        }
+        for (std::size_t i = 0U; i < 3U; ++i)
+        {
+            std::printf(" %u", static_cast<unsigned>(r.switches[i]));
+        }
+        std::printf(" %d %u %u %u %.7g %.7g\n",
+                    c.run ? 1 : 0,
+                    static_cast<unsigned>(c.arm_sequence),
+                    static_cast<unsigned>(gimbal_gate_.report().state),
+                    static_cast<unsigned>(gate_.report().state),
+                    static_cast<double>(gimbal_.report().barrel_yaw_rad),
+                    static_cast<double>(gimbal_.report().barrel_pitch_rad));
+        std::fflush(stdout);
         return true;
     }
 
@@ -299,6 +354,85 @@ class Sil
     }
 
   private:
+    bool init_script()
+    {
+        command_ = topics::command::gimbal.claim_publisher();
+        chassis_command_ = topics::command::chassis.claim_publisher();
+        safety_ = topics::safety::stop.claim_publisher();
+        return command_ && chassis_command_ && safety_;
+    }
+
+    bool init_remote(bool spin)
+    {
+        command::Parameters parameters = sentry_operator::COMMAND;
+        if (spin)
+        {
+            parameters.functions[static_cast<std::size_t>(command::Function::SPIN)][0] =
+                command::on_switch(command::Source::REMOTE, 1U, topics::SwitchPosition::DOWN);
+        }
+        return remote_.init(sentry_operator::REMOTE) && arbiter_.init(parameters);
+    }
+
+    /** 遥控任务与云台任务里的仲裁。 */
+    void step_remote(hal::os::Microseconds now)
+    {
+        if (++remote_tick_ >= REMOTE_PERIOD_TICKS)
+        {
+            remote_tick_ = 0;
+            remote_.step(now);
+        }
+        arbiter_.step(now);
+        topics::command::Chassis chassis{};
+        if (chassis_monitor_.update(chassis))
+        {
+            mode_ = chassis.mode;
+        }
+    }
+
+    /** 剧本模式：按输入行里的请求代仲裁发布云台与底盘指令。 */
+    void publish_script(const StepInput &in, bool available, hal::os::Microseconds now)
+    {
+        // 仲裁：小陀螺要云台许可（用上一拍的 gimbal.state，与固件里仲裁排在云台之前一致）
+        topics::gimbal::State state{};
+        const bool spin_permitted = state_.update(state) && available && state.spin_permitted;
+        ChassisMode mode = static_cast<ChassisMode>(static_cast<int>(in.chassis_mode));
+        if (mode == ChassisMode::SPIN && !spin_permitted)
+        {
+            mode = ChassisMode::FOLLOW;
+        }
+        mode_ = mode;
+        topics::command::Gimbal command{};
+        command.mode = topics::command::GimbalMode::ABSOLUTE;
+        command.yaw_rad = in.aim_yaw;
+        command.pitch_rad = in.aim_pitch;
+        command.yaw_rate = in.aim_yaw_rate;
+        command.pitch_rate = in.aim_pitch_rate;
+        command.timestamp_us = now;
+        command_.publish(command);
+        topics::command::Chassis chassis{};
+        chassis.mode = mode;
+        chassis.vx = in.vx;
+        chassis.vy = in.vy;
+        chassis.wz = in.wz;
+        chassis.yaw_joint_rad = math::wrap_pi(in.angle[DualYawGimbal::BIG_YAW]);
+        chassis.yaw_joint_rate = in.rate[DualYawGimbal::BIG_YAW];
+        chassis.timestamp_us = now;
+        // 与板间链路同频。复位时关节禁止出力，下一拍重新采样。
+        if (publish_chassis_ || !available)
+        {
+            chassis_command_.publish(chassis);
+        }
+        publish_chassis_ = !available || !publish_chassis_;
+    }
+
+    bool remote_mode_{false};
+    int remote_tick_{0};
+    mock::uart::Port uart_{};
+    remote::Remote remote_{uart_};
+    command::Arbiter arbiter_{};
+    actuator::SafetyGate gimbal_gate_{};
+    topic::Subscriber<topics::command::Chassis> chassis_monitor_{topics::command::chassis};
+    std::array<device::Joint *, JOINTS> gimbal_axes_{};
     std::array<device::Joint *, chassis::OmniChassis::WHEEL_COUNT> axes_{};
     topic::Publisher<topics::safety::Stop> safety_{};
     actuator::SafetyGate gate_{};
@@ -358,9 +492,23 @@ int main()
         }
         if (std::strncmp(line, "reset", 5U) == 0)
         {
-            sil.request_reset();
-            std::printf("ok\n");
+            std::printf(sil.request_reset() ? "ok\n" : "error 遥控模式没有 reset，重启本程序\n");
             std::fflush(stdout);
+            continue;
+        }
+        if (std::strncmp(line, "uart", 4U) == 0)
+        {
+            std::printf(sil.receive_uart(line + 4) ? "ok\n" : "error uart 只在遥控模式用，后面是十六进制字节\n");
+            std::fflush(stdout);
+            continue;
+        }
+        if (std::strncmp(line, "remote", 6U) == 0)
+        {
+            if (!sil.write_remote())
+            {
+                std::printf("error 不是遥控模式\n");
+                std::fflush(stdout);
+            }
             continue;
         }
         if (std::strncmp(line, "step", 4U) == 0)
