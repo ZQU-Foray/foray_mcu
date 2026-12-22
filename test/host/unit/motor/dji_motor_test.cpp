@@ -381,8 +381,54 @@ void test_dm4310_one_to_four()
     assert(DjiMotor::frames_per_second(config, 1000U) == 5000U);
 }
 
+void test_absolute_first_turn()
+{
+    // 零点 5.5 rad、方向 -1：编码器上电读到刚过零的 0.2 rad，关节离零点 0.98 rad，不是 5.3 rad
+    struct Case
+    {
+        float zero_rad;
+        std::int8_t direction;
+        std::uint16_t raw;
+        float joint_rad;
+        float gear_ratio{1.0F};
+        float center_rad{0.0F};
+    };
+    constexpr float COUNT{2.0F * PI / 8192.0F};
+    constexpr std::array<Case, 8> CASES{{
+        {5.5F, 1, 261U, 261.0F * COUNT - 5.5F + 2.0F * PI},
+        {5.5F, -1, 261U, 5.5F - 2.0F * PI - 261.0F * COUNT},
+        {0.2F, 1, 8000U, 8000.0F * COUNT - 0.2F - 2.0F * PI},
+        {0.2F, 1, 1000U, 1000.0F * COUNT - 0.2F},
+        {-3.0F, 1, 4000U, 4000.0F * COUNT + 3.0F - 2.0F * PI}, // 零点写成负值也一样
+        {0.0F, 1, 4096U, PI},                                  // 恰好半圈取正
+        // 减速比 48:22、行程 −1.75…0.45 rad：关节在 −1.5 rad 时电机转过了半圈，按行程中点才认得对
+        {0.0F, 1, 3925U, (3925.0F * COUNT - 2.0F * PI) * 22.0F / 48.0F, 48.0F / 22.0F, -0.65F},
+        {0.0F, -1, 4267U, -4267.0F * COUNT * 22.0F / 48.0F, 48.0F / 22.0F, -0.65F},
+    }};
+    for (const Case &item : CASES)
+    {
+        reset();
+        Rig rig{DjiMotor::Config{
+            {motor_of(device::dji::DM4310_ONE_TO_FOUR,
+                      1U,
+                      JointMechanics{item.direction, item.gear_ratio, item.zero_rad, 0U, 0.0F, item.center_rad})},
+            1U}};
+        assert(rig.start());
+        assert(rig.can.inject(0x201U, feedback(item.raw, 0, 0, 30U)));
+        rig.cycle();
+        assert(near(rig.joints[0].state().position_rad, item.joint_rad, 1e-4F));
+        // 之后照常累计：再转 100 计数，关节跟着走，不重新选圈
+        assert(rig.can.inject(0x201U, feedback(static_cast<std::uint16_t>((item.raw + 100U) % 8192U), 0, 0, 30U)));
+        rig.cycle();
+        assert(near(rig.joints[0].state().position_rad,
+                    item.joint_rad + static_cast<float>(item.direction) * 100.0F * COUNT / item.gear_ratio,
+                    1e-4F));
+    }
+}
+
 int main()
 {
+    test_absolute_first_turn();
     test_keep_alive_and_feedback();
     test_torque_commands();
     test_mixed_bus();

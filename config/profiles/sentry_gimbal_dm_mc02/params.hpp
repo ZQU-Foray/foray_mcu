@@ -92,6 +92,7 @@ inline constexpr std::array<device::JointMechanics, 3> GIMBAL_MECHANICS = []
         joint.zero_offset_rad = 0.0F;
         joint.command_timeout_us = 3000U;
     }
+    p[2].travel_center_rad = -0.30F; // pitch −0.76…0.16，上电认圈用
     return p;
 }();
 

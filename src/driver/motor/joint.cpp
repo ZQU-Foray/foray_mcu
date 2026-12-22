@@ -119,7 +119,7 @@ bool JointLink::bind(Joint &joint, const Binding &binding) noexcept
 {
     const JointMechanics &mechanics = binding.mechanics;
     if (joint.bound_ || (mechanics.direction != 1 && mechanics.direction != -1) || !finite(mechanics.gear_ratio) ||
-        mechanics.gear_ratio <= 0.0F || !finite(mechanics.zero_offset_rad) ||
+        mechanics.gear_ratio <= 0.0F || !finite(mechanics.zero_offset_rad) || !finite(mechanics.travel_center_rad) ||
         !finite(mechanics.maximum_torque_newton_meter) || mechanics.maximum_torque_newton_meter < 0.0F ||
         (binding.modes & Joint::mode_bit(JointMode::TORQUE)) == 0U ||
         !finite(binding.motor_maximum_torque_newton_meter) || binding.motor_maximum_torque_newton_meter < 0.0F)

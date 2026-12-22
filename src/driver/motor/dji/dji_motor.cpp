@@ -42,7 +42,16 @@ bool model_valid(const DjiMotor::Model &model)
 bool mechanics_valid(const JointMechanics &mechanics)
 {
     return (mechanics.direction == 1 || mechanics.direction == -1) && std::isfinite(mechanics.gear_ratio) &&
-           mechanics.gear_ratio > 0.0F && std::isfinite(mechanics.zero_offset_rad);
+           mechanics.gear_ratio > 0.0F && std::isfinite(mechanics.zero_offset_rad) &&
+           std::isfinite(mechanics.travel_center_rad);
+}
+
+/** 单圈绝对的第一帧属于哪一圈编码器看不出来：取离 reference（计数）最近的那一圈，差在 (−半圈, 半圈]。 */
+std::int32_t nearest_turn(std::int32_t counts, float reference)
+{
+    const float half = static_cast<float>(COUNTS_PER_REVOLUTION / 2);
+    const float turns = std::ceil((static_cast<float>(counts) - reference - half) / (2.0F * half));
+    return counts - static_cast<std::int32_t>(turns) * COUNTS_PER_REVOLUTION;
 }
 
 } // namespace
@@ -247,7 +256,12 @@ void DjiMotor::accept_feedback(std::size_t index,
     else
     {
         // 绝对型号（GM6020）从上电时的角度起算，其余从 0 起算
-        slot.total_counts = model.position_absolute ? static_cast<std::int32_t>(feedback.rotor_angle_raw) : 0;
+        const JointMechanics &mechanics = config_.motors[index].mechanics;
+        const float center_rad = mechanics.zero_offset_rad + static_cast<float>(mechanics.direction) *
+                                                                 mechanics.gear_ratio * mechanics.travel_center_rad;
+        const float center_counts = center_rad * model.gear_ratio / TWO_PI * static_cast<float>(COUNTS_PER_REVOLUTION);
+        const auto raw = static_cast<std::int32_t>(feedback.rotor_angle_raw);
+        slot.total_counts = model.position_absolute ? nearest_turn(raw, center_counts) : 0;
         slot.ever_received = true;
     }
     slot.feedback = feedback;

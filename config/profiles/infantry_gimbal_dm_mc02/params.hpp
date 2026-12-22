@@ -103,6 +103,9 @@ inline constexpr std::array<device::JointMechanics, 4> GIMBAL_MECHANICS = []
         joint.command_timeout_us = 3000U;
     }
     p[3].gear_ratio = 48.0F / 22.0F; // pitch：电机 22T 带 48T
+    // 上电认圈用的行程中点（范围见下面的 posture）：折叠 0…2.68，pitch 收起与展开合起来 −1.75…0.45
+    p[2].travel_center_rad = 1.34F;
+    p[3].travel_center_rad = -0.65F;
     return p;
 }();
 
