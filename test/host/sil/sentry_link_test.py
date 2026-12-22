@@ -10,14 +10,15 @@ from board_pair import BoardPair, Faults, Process
 from sentry_remote_test import (
     CENTER,
     CHASSIS,
+    DOWN,
     FOLLOW,
     FRAME_TICKS,
     HIGH,
     LEFT_Y,
-    LOW,
     REST,
     RUN,
     SPIN,
+    UP,
     encode,
 )
 
@@ -53,32 +54,32 @@ class Rig:
         return self.gimbal.released, self.chassis.released
 
     def arm(self):
-        self.channels[RUN] = LOW
+        self.channels[RUN] = DOWN
         self.run(100)
-        self.channels[RUN] = HIGH
+        self.channels[RUN] = UP
         assert self.run(200).gates() == (1, 1)
 
 
 def normal():
     rig = Rig()
-    rig.channels[RUN] = HIGH
+    rig.channels[RUN] = UP
     # 上电时运行拨杆已经在上档：链路通了，两块板都不放开
     assert rig.run(300).gates() == (0, 0)
     assert rig.gimbal.online and rig.chassis.online
     rig.arm()
     assert rig.row[1] == FOLLOW and rig.row[13] == 2
-    rig.channels[LEFT_Y] = LOW
+    rig.channels[LEFT_Y] = HIGH
     rig.run(500)
     assert rig.row[10] > 0.3 and any(rig.row[15:19])  # 指令经链路到了底盘
     rig.channels[LEFT_Y] = CENTER
-    rig.channels[CHASSIS] = LOW
+    rig.channels[CHASSIS] = DOWN
     assert rig.run(500).row[1] == SPIN and rig.row[12] > 1.0
     assert rig.chassis.received > 0.95 * rig.pair.tick / 2  # 2 ms 一帧
     for board in (rig.gimbal, rig.chassis):
         assert board.timeouts == board.gaps == board.rejected == 0
     assert 0 < rig.gimbal.rtt_max_us <= 3000
     # 运行拨杆一拨到下档，两块板都锁
-    rig.channels[RUN] = LOW
+    rig.channels[RUN] = DOWN
     assert rig.run(40).gates() == (0, 0)
     rig.pair.close()
 
@@ -87,7 +88,7 @@ def cut():
     rig = Rig()
     rig.run(100)
     rig.arm()
-    rig.channels[LEFT_Y] = LOW
+    rig.channels[LEFT_Y] = HIGH
     rig.run(500)
     start = rig.pair.tick / 1000
     rig.pair.faults.cuts.append((start, start + 0.5))
@@ -108,7 +109,7 @@ def noisy():
     rig = Rig(Faults(loss=0.05, corruption=0.05))
     rig.run(100)
     rig.arm()
-    rig.channels[LEFT_Y] = LOW
+    rig.channels[LEFT_Y] = HIGH
     for _ in range(40):
         assert rig.run(50).gates() == (1, 1)
     assert rig.row[10] > 0.3
@@ -126,7 +127,7 @@ def restart():
             rig.run(100)
             for _ in range(arms):
                 rig.arm()
-            rig.channels[LEFT_Y] = LOW
+            rig.channels[LEFT_Y] = HIGH
             rig.run(300)
             rig.pair.restart(board)
             for _ in range(20):

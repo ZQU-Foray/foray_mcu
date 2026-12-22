@@ -32,7 +32,7 @@ import mujoco
 import numpy as np
 import realism as real
 from board_pair import BoardPair, Faults
-from sbus_source import FRAME_S, HIGH, LOW, RUN, Replay, Scripted
+from sbus_source import FRAME_S, RUN, SWITCH_DOWN, SWITCH_UP, Replay, Scripted
 
 TOOL = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(TOOL / "debug"), str(TOOL / "control")]
@@ -63,7 +63,9 @@ class Panel(Replay):
     def take(self, t: float) -> bytes:
         data = b""
         while self.next <= t:
-            data += Scripted.frame({RUN: HIGH if self.run else LOW}, self.count)
+            data += Scripted.frame(
+                {RUN: SWITCH_UP if self.run else SWITCH_DOWN}, self.count
+            )
             self.count += 1
             self.next += FRAME_S
         return data

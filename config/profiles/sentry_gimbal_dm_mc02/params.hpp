@@ -258,8 +258,9 @@ inline constexpr command::Parameters COMMAND = []
 // 遥控：只有拨杆的布局（ET08A + RF206S，8 个通道；台架上用 ET16S 按同样的通道设）。
 // 通道号从 0 起（遥控器上的第 n 条是 n − 1 号）：0 右摇杆左右（副翼），1 右摇杆上下（升降），2 左摇杆上下（油门），
 // 3 左摇杆左右（方向），4–7 拨杆 1–4（三档）。原始值两端 321 / 1663、回中 992（ET16S 实测，ET08A 到手后复核）。
-// 约定摇杆向右、向上为正；摇杆的 inverted 沿用 ET16S 的实测（右 y、左 x、左 y 往正方向推时原始值变小），
-// 换通道后要在板上复核。三档拨杆：原始值大的一档记作 UP，门限取相邻两档的中点。
+// 约定摇杆向右、向上为正。2026-12-22 ET16S 按这个布局设好、各通道反向都是"正常"时上板实测：只有右摇杆往上推
+// 原始值变小（inverted）；四个拨杆拨到最上面是 321、中间 992、最下面 1663，所以原始值小的一档记作 UP。
+// 门限取相邻两档的中点。
 inline constexpr remote::Remote::Parameters REMOTE = []
 {
     remote::Remote::Parameters p{};
@@ -276,8 +277,8 @@ inline constexpr remote::Remote::Parameters REMOTE = []
     };
     p.sticks[topics::STICK_RIGHT_X] = stick(0U, false); // 往右 1663
     p.sticks[topics::STICK_RIGHT_Y] = stick(1U, true);  // 往上 321
-    p.sticks[topics::STICK_LEFT_Y] = stick(2U, true);   // 往上 321
-    p.sticks[topics::STICK_LEFT_X] = stick(3U, true);   // 往右 321
+    p.sticks[topics::STICK_LEFT_Y] = stick(2U, false);  // 往上 1663
+    p.sticks[topics::STICK_LEFT_X] = stick(3U, false);  // 往右 1663
 
     // 拨杆 0–3：通道 4–7 的三档拨杆
     for (std::uint8_t index = 0U; index < 4U; ++index)
@@ -285,8 +286,8 @@ inline constexpr remote::Remote::Parameters REMOTE = []
         p.switches[index].channel = static_cast<std::uint8_t>(4U + index);
         p.switches[index].lower_raw = 656U;
         p.switches[index].upper_raw = 1328U;
-        p.switches[index].low_position = topics::SwitchPosition::DOWN;
-        p.switches[index].high_position = topics::SwitchPosition::UP;
+        p.switches[index].low_position = topics::SwitchPosition::UP;
+        p.switches[index].high_position = topics::SwitchPosition::DOWN;
     }
 
     p.frame_timeout_us = 100000U; // 100 ms 没有正常帧就当链路断了

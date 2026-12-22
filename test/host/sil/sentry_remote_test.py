@@ -10,8 +10,10 @@ DISABLED, FOLLOW, SPIN, FREE = 0, 1, 2, 3
 # 通道从 0 起（哨兵云台 profile 的遥控布局）：四根摇杆，再是四个三档拨杆
 RIGHT_X, RIGHT_Y, LEFT_Y, LEFT_X = 0, 1, 2, 3
 RUN, CHASSIS, AIM, FOURTH = 4, 5, 6, 7
+# 摇杆：右往右、左往上、左往右是 HIGH，右往上是 LOW；拨杆拨到最上面是 LOW（ET16S 实测）
+UP, DOWN = LOW, HIGH
 # 拨杆不动时：运行下档（停止）、底盘上档（跟随）、瞄准下档（手动）、第四个下档
-REST = {RUN: LOW, CHASSIS: HIGH, AIM: LOW, FOURTH: LOW}
+REST = {RUN: DOWN, CHASSIS: UP, AIM: DOWN, FOURTH: DOWN}
 
 
 def encode(channels, sequence, flags=0):
@@ -78,24 +80,24 @@ class Rig:
 def main():
     rig = Rig("P remote")
     # 上电时运行拨杆已经在上档：连上了也不放开，要拨回下档再拨上
-    rig.channels[RUN] = HIGH
+    rig.channels[RUN] = UP
     assert not rig.run(300).released() and rig.status[0] == 1
-    rig.channels[RUN] = LOW
+    rig.channels[RUN] = DOWN
     assert not rig.run(100).released()
-    rig.channels[RUN] = HIGH
+    rig.channels[RUN] = UP
     assert rig.run(200).released()
     assert rig.row[0] == 1 and rig.row[1] == FOLLOW and rig.row[13] == 2
     # 运行拨杆中档：只开云台，底盘锁住；拨回上档不用重新确认
     rig.channels[RUN] = CENTER
     assert rig.run(100).released() and rig.row[1] == DISABLED
-    rig.channels[RUN] = HIGH
+    rig.channels[RUN] = UP
     assert rig.run(100).released() and rig.row[1] == FOLLOW
 
     # 左摇杆：上 → 前进，右 → 往右（vy 向左为正）；松手回零。底盘按加速度上限（约 1 m/s²）爬升
-    row = rig.hold(LEFT_Y, LOW)
+    row = rig.hold(LEFT_Y, HIGH)
     assert row[10] > 0.3 and abs(row[11]) < 0.05
     rig.run(700)
-    row = rig.hold(LEFT_X, LOW)
+    row = rig.hold(LEFT_X, HIGH)
     assert row[11] < -0.3 and abs(row[10]) < 0.1
     row = rig.run(1500).row
     assert abs(row[10]) < 0.01 and abs(row[11]) < 0.01
@@ -106,7 +108,7 @@ def main():
 
     # 推着摇杆断开（接收机不再发、只发丢帧标志、失控保护）：约 100 ms 锁住；恢复后保持锁住，重新拨才放开
     for cut in ("silent", "lost", "failsafe"):
-        rig.channels[LEFT_Y] = LOW
+        rig.channels[LEFT_Y] = HIGH
         assert rig.run(200).released()
         rig.on = cut != "silent"
         rig.flags = {"silent": 0, "lost": 0x04, "failsafe": 0x0C}[cut]
@@ -115,19 +117,19 @@ def main():
         rig.on, rig.flags = True, 0
         rig.channels[LEFT_Y] = CENTER
         assert not rig.run(300).released() and rig.status[0] == 1
-        rig.channels[RUN] = LOW
+        rig.channels[RUN] = DOWN
         rig.run(100)
-        rig.channels[RUN] = HIGH
+        rig.channels[RUN] = UP
         assert rig.run(200).released()
     assert rig.status[2] == 0  # 一帧都没有拒收
     assert rig.ask("reset").startswith("error")
     # 底盘拨杆：下档小陀螺，中档不跟随，上档跟随
     assert rig.row[1] == FOLLOW
-    rig.channels[CHASSIS] = LOW
+    rig.channels[CHASSIS] = DOWN
     assert rig.run(500).row[1] == SPIN and rig.row[12] > 1.0
     rig.channels[CHASSIS] = CENTER
     assert rig.run(100).row[1] == FREE
-    rig.channels[CHASSIS] = HIGH
+    rig.channels[CHASSIS] = UP
     assert rig.run(100).row[1] == FOLLOW
     rig.close()
 

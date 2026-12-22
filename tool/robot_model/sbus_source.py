@@ -57,12 +57,14 @@ class Replay:
         pass
 
 
-LOW, CENTER, HIGH = 321, 992, 1663  # 摇杆两端与回中；三档拨杆的下、中、上
-# 通道从 0 起，与云台 profile 的遥控布局一致：四根摇杆，再是四个三档拨杆（运行、底盘、瞄准、第四个）
+LOW, CENTER, HIGH = 321, 992, 1663  # 摇杆两端与回中
+# 通道从 0 起，与云台 profile 的遥控布局一致：四根摇杆，再是四个三档拨杆（运行、底盘、瞄准、第四个）。
+# 摇杆：右摇杆往右、左摇杆往上、左摇杆往右是 HIGH，右摇杆往上是 LOW。拨杆拨到最上面是 LOW
 RIGHT_X, RIGHT_Y, LEFT_Y, LEFT_X = 0, 1, 2, 3
 RUN, CHASSIS, AIM, FOURTH = 4, 5, 6, 7
+SWITCH_UP, SWITCH_MIDDLE, SWITCH_DOWN = LOW, CENTER, HIGH
 # 拨杆不动时的位置：运行下档（停止）、底盘上档（跟随）、瞄准下档（手动）、第四个下档
-REST = {RUN: LOW, CHASSIS: HIGH, AIM: LOW, FOURTH: LOW}
+REST = {RUN: SWITCH_DOWN, CHASSIS: SWITCH_UP, AIM: SWITCH_DOWN, FOURTH: SWITCH_DOWN}
 FRAME_S = 0.014
 
 
@@ -75,18 +77,18 @@ class Scripted(Replay):
 
     def __init__(self) -> None:
         # (持续秒数, 与静止不同的通道)；None 是接收机不发数据
-        on = {RUN: HIGH}
+        on = {RUN: SWITCH_UP}
         steps: list[tuple[float, dict[int, int] | None]] = [(1.0, on), (0.5, {})]
         steps.append((1.0, on))
         for channel in (LEFT_Y, LEFT_X, RIGHT_X, RIGHT_Y):
             for value in (LOW, HIGH):
                 steps += [(1.0, {**on, channel: value}), (2.0, on)]
-        steps += [(4.0, {**on, CHASSIS: LOW}), (3.0, on)]
-        steps += [(1.0, {**on, LEFT_Y: LOW}), (1.0, None), (2.0, on)]
+        steps += [(4.0, {**on, CHASSIS: SWITCH_DOWN}), (3.0, on)]
+        steps += [(1.0, {**on, LEFT_Y: HIGH}), (1.0, None), (2.0, on)]
         steps += [(0.5, {}), (2.0, on)]
         cut = sum(seconds for seconds, _ in steps) + 1.0
         self.cut = (cut, cut + 0.5)
-        steps += [(2.0, {**on, LEFT_Y: LOW}), (1.5, on), (0.5, {}), (2.0, on)]
+        steps += [(2.0, {**on, LEFT_Y: HIGH}), (1.5, on), (0.5, {}), (2.0, on)]
         self.chunks = deque()
         t = 0.0
         for seconds, changed in steps:
