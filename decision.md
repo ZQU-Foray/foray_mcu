@@ -5071,3 +5071,21 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 
 - 分支保护的具体设置（组织规范 §6.1、§10，负责人在 GitHub 上操作后补记）。
 - 契约 v1 冻结记录（P3a 结束时）；TM4C、AM26x port 的启动条件与编译器选择（Q13）。
+
+## Decision-20261222-01（遥控改为四个三档拨杆的布局；仲裁加"底盘锁住"功能与 `engage_requires_fire`，遥控下自瞄档即接管，Accepted）
+
+- **Date**：2026-12-22
+- **Status**：**Accepted**（负责人 2026-12-22：实车的遥控是 ET08A + RF206S，只有 8 个通道；比赛用官方客户端的键鼠，遥控只分配调试必需的功能；同意按下面的布局改，先用 ET16S 按同样的通道测）
+- **Source**：负责人 2026-12-22 的说明与确认；Decision-20261105-03 的"开了自瞄、并且按住开火，自瞄才接管"是按有自复位按键的遥控定的，本条只对遥控改这一点（参数默认仍是原规则）
+- **影响范围**：
+  - `app/command/arbiter`：`Function::CHASSIS_LOCK`（运行中成立时底盘指令 DISABLED，云台照常；`FUNCTION_COUNT` 由 6 变 7）、`Parameters::engage_requires_fire`（默认 true，保持原规则）、`Report::chassis_locked`；
+  - `infantry_gimbal_dm_mc02`、`sentry_gimbal_dm_mc02` 的 `REMOTE` 与 `COMMAND`；
+  - 宿主测试 `arbiter_chassis_lock`、`arbiter_engage_without_fire`，`sentry_sil_remote`、`sentry_sil_link` 与 `tool/robot_model` 的合成遥控（`sbus_source.py`）按新通道改；
+- **Decision**：
+  1. 通道（从 1 数）：1–4 是右摇杆左右、右摇杆上下、左摇杆上下、左摇杆左右（RadioLink 默认的副翼、升降、油门、方向）；5–8 是拨杆 1–4，都是三档，原始值大的一档记作上。
+  2. 拨杆 1 运行：上档全部运行，中档只开云台（`RUN` 与 `CHASSIS_LOCK` 同时成立），下档停止。放开安全门仍要看到 `RUN` 的上升沿（先拨到下档）；中、上之间切换不算新的放开。急停靠拨杆，不用旋钮：旋钮拧回门限太慢，停在门限附近还会抖。
+  3. 拨杆 2 底盘：上跟随、中不跟随（`FREE`）、下小陀螺（`SPIN`，仍要云台许可）。
+  4. 拨杆 3 瞄准：上自瞄并开火（`AUTO_AIM` 与 `FIRE`）、中自瞄（`AUTO_AIM`）、下手动。ET08A 没有自复位按键，"按住开火才接管"做不出来，两台车的 profile 设 `engage_requires_fire = false`：自瞄档、PC 目标有效、在接管范围内就接管。以后接键鼠时可以按需改回。
+  5. 拨杆 4：步兵是折叠（上展开，中、下收起）；哨兵留给导航接管，导航的指令通路还没有，暂不绑定。
+  6. 旋钮与微调不分配功能。接收机的失控保护设成拨杆 1 在下档；固件也把失控保护当作遥控断开。
+- **后果**：2026-12-22 之前录的 SBUS 文件是旧布局，`drive_sentry.py --replay` 不能再用来核对；ET08A 到手后要按 §1 的方法在板上复核每个通道的方向与档位。
