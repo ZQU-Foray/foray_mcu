@@ -5,12 +5,12 @@ C++（test_sentry_sil 的遥控模式）跑固件的 Remote、Arbiter、SafetyGa
 通道标定与拨杆绑定是哨兵云台 profile 的快照。没有经过：板间链路、云台电机的 CAN 收发、板上的任务时序。
 
     python tool/robot_model/drive_sentry.py                      # 自动找 MC02 的串口，打开窗口
-    python tool/robot_model/drive_sentry.py --spin               # 再把小陀螺绑到三档开关下档（只在仿真里）
     python tool/robot_model/drive_sentry.py --replay capture.txt # 回放录下的字节（sbus_source.py 录）
     python tool/robot_model/drive_sentry.py --check              # 不开窗口、不用遥控器：按内置剧本核对方向与断开
     python tool/robot_model/drive_sentry.py --check --replay capture.txt  # 同上，用录下的字节
 
-操作：总开关先关再开才放开安全门；左摇杆平移，右摇杆转云台。窗口里点 Reset 相当于整车断电重启。
+操作：总开关先关再开才放开安全门；左摇杆平移，右摇杆转云台，三档开关下档是小陀螺。
+默认加上关节摩擦、力矩延迟、量化与陀螺噪声（realism.py），--ideal 关掉。窗口里点 Reset 相当于整车断电重启。
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from pathlib import Path
 
 import demo_sentry as sim
 import numpy as np
+import realism as real
 from sbus_source import Live, Replay, Scripted
 
 STICKS = ("右x", "右y", "左x", "左y")
@@ -66,11 +67,13 @@ class Status:
 
 
 class RemoteDemo(sim.Demo):
-    def __init__(self, sil_path: Path, law: str, spin: bool, source: Replay) -> None:
-        self.options = f"{law} remote{'_spin' if spin else ''}"
+    def __init__(
+        self, sil_path: Path, law: str, realism: real.Realism | None, source: Replay
+    ) -> None:
+        self.options = f"{law} remote"
         self.path = sil_path
         self.source = source
-        super().__init__(sil_path, self.options)
+        super().__init__(sil_path, self.options, realism=realism)
         for joint, stops in STOPS.items():
             index = self.model.joint(joint).id
             self.model.jnt_limited[index] = 1
@@ -84,6 +87,8 @@ class RemoteDemo(sim.Demo):
             self.sil.close()  # 窗口里点了 Reset：整车断电重启，要重新拨总开关
             self.sil = sim.Sil(self.path, self.options)
             self.yaw_unwrapped = self.last_yaw = 0.0
+            if self.realism is not None:
+                self.realism.reset()
             self.resets += 1
         data = self.source.take(self.t)
         if data:
@@ -245,12 +250,13 @@ def main() -> int:
         help="不开窗口，核对行为；不给 --replay 就用内置剧本",
     )
     parser.add_argument(
-        "--spin", action="store_true", help="小陀螺绑到三档开关下档（只在仿真里）"
+        "--spin", action="store_true", help="不再需要：固件已把小陀螺绑到三档下档"
     )
     parser.add_argument("--sil", help="test_sentry_sil 的路径")
     parser.add_argument(
         "--law", choices=("P", "L"), default="P", help="轮速 PID 或 LADRC"
     )
+    real.add_arguments(parser)
     args = parser.parse_args()
     path = sim.find_sil(args.sil)
     source = (
@@ -259,7 +265,9 @@ def main() -> int:
         else Scripted() if args.check else Live(args.port)
     )
     try:
-        demo = RemoteDemo(path, args.law, args.spin, source)
+        demo = RemoteDemo(
+            path, args.law, real.create("sentry", args.ideal, args.seed), source
+        )
         try:
             if args.check:
                 return check(demo, args.seconds or source.duration)

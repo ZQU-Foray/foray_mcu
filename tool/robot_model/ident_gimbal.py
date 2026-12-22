@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""云台辨识的盲测：把模型的惯量、质心、摩擦改掉，加上延迟与量化，只用上车那套激励、录制与拟合找回来。
+"""云台辨识的盲测：把模型的惯量、质心、摩擦改掉，加上延迟、量化与噪声，只用上车那套激励、录制与拟合找回来。
 
 - 物理是 MuJoCo，控制是固件的 C++（test_sentry_sil / test_infantry_sil），激励与录制走固件的 JointExcitation，
   CSV 与上板采集（tool/debug/gimbal_ident_probe.py）相同，拟合用 tool/control/identify_gimbal.py。
@@ -14,23 +14,20 @@ from __future__ import annotations
 
 import argparse
 import importlib
-import math
 import os
 import re
 import sys
-from collections import deque
+from dataclasses import replace
 from pathlib import Path
 
 import mujoco
 import numpy as np
+import realism as real
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "control"))
 import gimbal_capture as capture
 import identify_gimbal as identify
 
-ENCODER_LSB = 2.0 * math.pi / 8192.0
-SPEED_LSB = 2.0 * math.pi / 60.0  # 电机反馈的转速只到 1 rpm
-TORQUE_DELAY = 2  # 拍
 ROOT_ARMATURE = 1.0e6  # 底盘自由关节上加的惯量：等于架稳
 # 没参加拟合的一段，用来看回填的效果
 VALIDATION = {
@@ -42,7 +39,7 @@ VALIDATION = {
 
 
 class Bench:
-    """在 Demo 外面加上执行器延迟、编码器与转速的量化；底盘锁死。"""
+    """底盘锁死的整车：惯量、质心、摩擦改成真值，其余非理想项取 realism.py 的默认。"""
 
     def __init__(self, robot: str, sil: str | None, seed: int) -> None:
         demo = importlib.import_module(f"demo_{robot}")
@@ -56,7 +53,10 @@ class Bench:
         mujoco.mj_forward(model, nominal)
         self.nominal = [self.inertia(model, nominal, j) for j in self.names]
         self.perturb(model, np.random.default_rng(seed))
-        self.demo = demo.Demo(path, model=model)
+        effects = dict(real.ROBOTS[robot])
+        for name, friction in zip(self.names, self.friction):
+            effects[name] = replace(effects[name], coulomb=friction)
+        self.demo = demo.Demo(path, model=model, realism=real.Realism(effects, seed))
         self.request = demo.Request(
             **({"deploy": False} if robot == "infantry" else {}),
             mode=0,
@@ -64,7 +64,6 @@ class Bench:
             aim_pitch=0.0,
         )
         self.truth = [self.inertia(model, self.demo.data, j) for j in self.names]
-        self.install()
 
     def table(self, index: int) -> dict | None:
         """折叠电机的等效惯量随角度变：固件用的惯量表（测试里那份，与 profile 由同一个脚本导出）。"""
@@ -90,7 +89,6 @@ class Bench:
         for name, inertia in zip(self.names, self.nominal):
             dof = model.jnt_dofadr[model.joint(name).id]
             friction = float(rng.uniform(0.05, 0.25))
-            model.dof_frictionloss[dof] = friction
             model.dof_armature[dof] += inertia * rng.uniform(0.05, 0.35)
             self.friction.append(friction)
         pitch = model.body("pitch").id
@@ -128,25 +126,6 @@ class Bench:
             )
             velocity[passive] = solution
         return float(velocity @ full @ velocity)
-
-    def install(self) -> None:
-        demo = self.demo
-        read_q, read_v, write = demo.q, demo.v, demo.actuate
-        queues = {i: deque([0.0] * TORQUE_DELAY) for i in range(len(demo._actuators))}
-        gimbal = set(self.names)
-        demo.q = lambda j: (
-            round(read_q(j) / ENCODER_LSB) * ENCODER_LSB if j in gimbal else read_q(j)
-        )
-        demo.v = lambda j: (
-            round(read_v(j) / SPEED_LSB) * SPEED_LSB if j in gimbal else read_v(j)
-        )
-
-        def actuate(actuator: str, torque: float) -> None:
-            queue = queues[demo._actuators[actuator]]
-            queue.append(torque)
-            write(actuator, queue.popleft())
-
-        demo.actuate = actuate
 
     def run(self, seconds: float) -> None:
         for _ in range(round(seconds * 1000)):
@@ -190,7 +169,14 @@ def main() -> int:
     parser.add_argument("--sil", help="C++ 程序的位置")
     parser.add_argument("--seed", type=int, default=1, help="真值怎么改")
     parser.add_argument("--out", type=Path, default=Path("build/ident-sim"))
+    parser.add_argument(
+        "--law",
+        choices=("pid", "lqr"),
+        default="pid",
+        help="采集时的控制律；固件默认是 PID，LQR + ESO 要按实测延迟定完带宽再用",
+    )
     args = parser.parse_args()
+    os.environ["FORAY_SIL_GIMBAL_LAW"] = args.law  # C++ 程序启动时读
     bench = Bench(args.robot, args.sil, args.seed)
     bench.run(0.8)
     failures = 0
@@ -241,7 +227,7 @@ def main() -> int:
                 f"Fc 误差 {found['coulomb'] - friction:+.3f} N·m（±0.04）",
             ),
         ]
-        if os.environ.get("FORAY_SIL_GIMBAL_LAW") != "pid":  # PID 不用这两个参数
+        if args.law == "lqr":  # PID 不用这两个参数
             checks.append((after < 1.1 * before, "回填后跟踪不变差"))
         if joint == "pitch":
             weight = bench.mass * identify.GRAVITY

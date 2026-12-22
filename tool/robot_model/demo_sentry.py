@@ -8,6 +8,7 @@ Python 这边只做两件事：
 每 1 ms 运行固件的 DualYawGimbal、OmniChassis 和一路 DjiMotor。底盘指令每 2 ms 更新。
 MuJoCo 提供大 yaw 刚体的姿态与角速度、三个云台关节与四个轮的角度与角速度，接收关节侧力矩；
 全向轮的滚子是被动关节，与地面的接触由 MuJoCo 算。
+默认加上关节摩擦、力矩延迟、量化与陀螺噪声（realism.py），--ideal 关掉。
 
 剧本一个循环 30 s：
    0–4  s  跟随；瞄准左右摆，大 yaw 被钳在跟随窗口里、小 yaw 补、底盘跟着转
@@ -36,6 +37,7 @@ from pathlib import Path
 
 import mujoco
 import numpy as np
+import realism as real
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -215,7 +217,13 @@ class Reply:
 
 
 class Demo:
-    def __init__(self, sil_path: Path, law="P", model=None) -> None:
+    def __init__(
+        self,
+        sil_path: Path,
+        law="P",
+        model=None,
+        realism: real.Realism | None = None,
+    ) -> None:
         self.model = (
             model
             if model is not None
@@ -243,6 +251,9 @@ class Demo:
         self.request = script(0.0)
         self.reply: Reply | None = None
         self.push = 0.0  # 向下推 pitch 头的力，N
+        self.realism = realism
+        if realism is not None:
+            realism.attach(self.model)
         mujoco.mj_forward(self.model, self.data)
 
     def q(self, joint: str) -> float:
@@ -279,10 +290,26 @@ class Demo:
         )
         return self.data.xquat[self.big_yaw].copy(), velocity[:3].copy()
 
+    # 控制看到的测量与实际生效的力矩；不加非理想项时就是真值
+    def sense(self, joints) -> list[float]:
+        """各关节的角度，接着是各关节的角速度。"""
+        angles, rates = [self.q(j) for j in joints], [self.v(j) for j in joints]
+        if self.realism is not None:
+            angles = [self.realism.position(j, x) for j, x in zip(joints, angles)]
+            rates = [self.realism.velocity(j, x) for j, x in zip(joints, rates)]
+        return angles + rates
+
+    def drive(self, joint: str, actuator: str, torque: float) -> None:
+        if self.realism is not None:
+            torque = self.realism.torque(joint, torque)
+        self.actuate(actuator, torque)
+
     def control(self, request: Request) -> Reply:
         r = self.request = request
         self.chassis_yaw()  # 只为 pointing() 记连续的底盘 yaw；C++ 自己由 IMU 与大 yaw 关节角算
         attitude, gyro = self.imu()
+        if self.realism is not None:
+            attitude, gyro = self.realism.imu(attitude, gyro)
         values = [
             float(r.mode),
             r.aim_yaw,
@@ -294,19 +321,17 @@ class Demo:
             r.wz,
             *attitude,
             *gyro,
-            *(self.q(j) for j in GIMBAL),
-            *(self.v(j) for j in GIMBAL),
-            *(self.q(j) for j in WHEELS),
-            *(self.v(j) for j in WHEELS),
+            *self.sense(GIMBAL),
+            *self.sense(WHEELS),
         ]
         reply = Reply.parse(
             self.sil.ask("step " + " ".join(f"{x:.9g}" for x in values))
         )
         self.reply = reply
         for joint, torque in zip(GIMBAL, reply.torque):
-            self.actuate(joint, torque if reply.valid else 0.0)
+            self.drive(joint, joint, torque if reply.valid else 0.0)
         for joint, torque in zip(WHEELS, reply.wheel_torque):
-            self.actuate(joint, torque)
+            self.drive(joint, joint, torque)
         return reply
 
     def step(self, request: Request | None = None) -> Reply:
@@ -314,10 +339,14 @@ class Demo:
             # 窗口里点了 Reset：物理状态回到初始，C++ 这边也要像实车重新使能一样复位
             self.sil.ask("reset")
             self.yaw_unwrapped = self.last_yaw = 0.0
+            if self.realism is not None:
+                self.realism.reset()
             self.resets += 1
         reply = self.control(request if request is not None else script(self.t))
         self.data.xfrc_applied[self.pitch_head, :] = 0.0
         self.data.xfrc_applied[self.pitch_head, 2] = -self.push
+        if self.realism is not None:
+            self.realism.apply(self.data)
         for _ in range(self.substeps):
             mujoco.mj_step(self.model, self.data)
         self.last_sim_time = self.data.time
@@ -335,7 +364,7 @@ class Demo:
 
 
 # ---------------------------------------------------------------------- 检查
-def check_chassis(sil_path: Path, law="P") -> list[str]:
+def check_chassis(sil_path: Path, law: str, ideal: bool, seed: int) -> list[str]:
     """从静止分别施加三个单轴指令（不跟随），取进入 RUN 后第 3 秒的均值。全向轮没有对位。"""
     failures = []
     for name, target in (
@@ -343,7 +372,7 @@ def check_chassis(sil_path: Path, law="P") -> list[str]:
         ("横移", (0.0, 0.4, 0.0)),
         ("自转", (0.0, 0.0, 1.0)),
     ):
-        demo = Demo(sil_path, law)
+        demo = Demo(sil_path, law, realism=real.create("sentry", ideal, seed))
         request = Request(FREE, 0.0, 0.0, *target)  # 不带瞄准角速度
         samples = []
         run_at = None
@@ -375,9 +404,9 @@ def check_chassis(sil_path: Path, law="P") -> list[str]:
     return failures
 
 
-def check(sil_path: Path, law="P") -> int:
-    failures = check_chassis(sil_path, law)
-    demo = Demo(sil_path, law)
+def check(sil_path: Path, law: str, ideal: bool, seed: int) -> int:
+    failures = check_chassis(sil_path, law, ideal, seed)
+    demo = Demo(sil_path, law, realism=real.create("sentry", ideal, seed))
     theta_excess = 0.0
     target_excess = 0.0
     target_excess_at = 0.0
@@ -541,10 +570,10 @@ def check(sil_path: Path, law="P") -> int:
     return 1 if failures else 0
 
 
-def interactive(sil_path: Path, law="P") -> int:
+def interactive(sil_path: Path, law: str, ideal: bool, seed: int) -> int:
     from mujoco import viewer
 
-    demo = Demo(sil_path, law)
+    demo = Demo(sil_path, law, realism=real.create("sentry", ideal, seed))
     last_print = -1.0
     try:
         with viewer.launch_passive(demo.model, demo.data) as handle:
@@ -585,9 +614,10 @@ def main() -> int:
         default="P",
         help="P 轮速 PID（profile 默认），L 轮用固件的 LADRC",
     )
+    real.add_arguments(parser)
     args = parser.parse_args()
     sil = find_sil(args.sil)
-    return (check if args.check else interactive)(sil, args.law)
+    return (check if args.check else interactive)(sil, args.law, args.ideal, args.seed)
 
 
 if __name__ == "__main__":
