@@ -824,6 +824,69 @@ int scenario_chassis_pc_direct(Publishers &publishers)
 }
 
 // 参数检查
+// 只有拨杆的遥控（ET08A）：运行档的中档只开云台、底盘锁住；上档全部运行。中、上之间切换不算新的放开
+int scenario_chassis_lock(Publishers &publishers)
+{
+    using topics::SwitchPosition;
+    using topics::command::ChassisMode;
+    command::Parameters p = parameters();
+    p.functions[static_cast<std::size_t>(command::Function::RUN)] = {
+        command::on_switch(command::Source::REMOTE, 0U, SwitchPosition::UP),
+        command::on_switch(command::Source::REMOTE, 0U, SwitchPosition::MIDDLE)};
+    p.functions[static_cast<std::size_t>(command::Function::CHASSIS_LOCK)] = {
+        command::on_switch(command::Source::REMOTE, 0U, SwitchPosition::MIDDLE), command::unbound()};
+    Rig rig{publishers, p};
+    assert(rig.init());
+    rig.publish_state(0.0F, 0.0F);
+    const auto step = [&](SwitchPosition run)
+    {
+        topics::OperatorInput message{};
+        message.switches[0] = run;
+        message.switches[1] = SwitchPosition::DOWN;
+        message.switches[2] = SwitchPosition::UP;
+        message.sticks[topics::STICK_LEFT_Y] = 1.0F;
+        message.has_remote = true;
+        message.connected = true;
+        message.timestamp_us = hal::os::now_us();
+        publishers.input.publish(message);
+        rig.tick();
+    };
+    step(SwitchPosition::DOWN); // 基线
+    assert(rig.last_stop().stop);
+    step(SwitchPosition::MIDDLE);
+    assert(!rig.last_stop().stop && rig.last_stop().arm_sequence == 1U);
+    assert(rig.last_command().mode == Topics::RATE);
+    assert(rig.last_chassis().mode == ChassisMode::DISABLED && rig.last_chassis().vx == 0.0F);
+    assert(rig.arbiter.report().chassis_locked);
+    step(SwitchPosition::UP);
+    assert(!rig.last_stop().stop && rig.last_stop().arm_sequence == 1U);
+    assert(rig.last_chassis().mode == ChassisMode::FOLLOW && near(rig.last_chassis().vx, DRIVE_FULL_SCALE));
+    assert(!rig.arbiter.report().chassis_locked);
+    step(SwitchPosition::MIDDLE);
+    assert(!rig.last_stop().stop && rig.last_chassis().mode == ChassisMode::DISABLED);
+    step(SwitchPosition::DOWN);
+    assert(rig.last_stop().stop && rig.last_chassis().mode == ChassisMode::DISABLED);
+    return 0;
+}
+
+// engage_requires_fire 为 false：自瞄开着、PC 目标有效就接管，不用开火；关掉自瞄回到手动
+int scenario_engage_without_fire(Publishers &publishers)
+{
+    command::Parameters p = parameters();
+    p.engage_requires_fire = false;
+    Rig rig{publishers, p};
+    assert(rig.init());
+    rig.publish_state(0.3F, -0.2F);
+    rig.publish_control(0.3F, -0.2F);
+    rig.step_with(true, true, false);
+    assert(rig.last_command().mode == Topics::ABSOLUTE && rig.arbiter.report().engaged);
+    assert(!rig.arbiter.report().fire);
+    rig.publish_control(0.3F, -0.2F);
+    rig.step_with(true, false, false);
+    assert(rig.last_command().mode == Topics::RATE && !rig.arbiter.report().engaged);
+    return 0;
+}
+
 int scenario_reject(Publishers &)
 {
     command::Arbiter arbiter;
@@ -892,7 +955,8 @@ int main(int argc, char **argv)
             "用法：%s run_baseline|pc_direct_arm|pc_direct_engage|pc_direct_estop|failsafe|input_timeout|auto_aim|"
             "no_engage|pc_invalid|manual|engage_range|"
             "engage_wrap|engage_jump|toggle|toggle_initial|manual_clamp|idle|extrapolate|chassis_drive|"
-            "chassis_modes|spin_interlock|chassis_clamp|chassis_disabled|chassis_pc_direct|reject\n",
+            "chassis_modes|spin_interlock|chassis_clamp|chassis_disabled|chassis_pc_direct|chassis_lock|"
+            "engage_without_fire|reject\n",
             argv[0]);
         return 2;
     }
@@ -988,6 +1052,14 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "chassis_disabled") == 0)
     {
         return scenario_chassis_disabled(publishers);
+    }
+    if (std::strcmp(scenario, "chassis_lock") == 0)
+    {
+        return scenario_chassis_lock(publishers);
+    }
+    if (std::strcmp(scenario, "engage_without_fire") == 0)
+    {
+        return scenario_engage_without_fire(publishers);
     }
     if (std::strcmp(scenario, "chassis_pc_direct") == 0)
     {

@@ -9,15 +9,15 @@ sys.path[:0] = [str(HERE), str(HERE.parents[2] / "tool" / "robot_model")]
 from board_pair import BoardPair, Faults, Process
 from sentry_remote_test import (
     CENTER,
+    CHASSIS,
     FOLLOW,
     FRAME_TICKS,
     HIGH,
     LEFT_Y,
     LOW,
+    REST,
     RUN,
     SPIN,
-    SPRING,
-    THREE_WAY,
     encode,
 )
 
@@ -29,7 +29,8 @@ class Rig:
         self.pair = BoardPair(PATH, "P", faults, setup)
         self.motor = [0, 0, 0]  # 云台三个电机的角度
         self.channels = [CENTER] * 16
-        self.channels[RUN] = self.channels[SPRING] = LOW
+        for channel, value in REST.items():
+            self.channels[channel] = value
         self.frames = 0
 
     def run(self, ticks):
@@ -61,7 +62,7 @@ class Rig:
 def normal():
     rig = Rig()
     rig.channels[RUN] = HIGH
-    # 上电时总开关已经开着：链路通了，两块板都不放开
+    # 上电时运行拨杆已经在上档：链路通了，两块板都不放开
     assert rig.run(300).gates() == (0, 0)
     assert rig.gimbal.online and rig.chassis.online
     rig.arm()
@@ -70,13 +71,13 @@ def normal():
     rig.run(500)
     assert rig.row[10] > 0.3 and any(rig.row[15:19])  # 指令经链路到了底盘
     rig.channels[LEFT_Y] = CENTER
-    rig.channels[THREE_WAY] = LOW
+    rig.channels[CHASSIS] = LOW
     assert rig.run(500).row[1] == SPIN and rig.row[12] > 1.0
     assert rig.chassis.received > 0.95 * rig.pair.tick / 2  # 2 ms 一帧
     for board in (rig.gimbal, rig.chassis):
         assert board.timeouts == board.gaps == board.rejected == 0
     assert 0 < rig.gimbal.rtt_max_us <= 3000
-    # 总开关一关，两块板都锁
+    # 运行拨杆一拨到下档，两块板都锁
     rig.channels[RUN] = LOW
     assert rig.run(40).gates() == (0, 0)
     rig.pair.close()
@@ -94,7 +95,7 @@ def cut():
     assert rig.run(40).gates() == (1, 1)
     assert rig.run(20).gates() == (1, 0)
     assert not rig.gimbal.online
-    # 接回来：底盘保持锁住，重新拨总开关才放开
+    # 接回来：底盘保持锁住，重新拨运行拨杆才放开
     assert rig.run(640).gates() == (1, 0)
     assert rig.gimbal.online and rig.chassis.online
     rig.channels[LEFT_Y] = CENTER
@@ -117,7 +118,7 @@ def noisy():
 
 
 def restart():
-    # 任一块板单独重启，总开关一直开着：底盘锁住，不自己放开；重新拨总开关才放开。
+    # 任一块板单独重启，运行拨杆一直在上档：底盘锁住，不自己放开；重新拨运行拨杆才放开。
     # 云台板重启后确认序号从头数，可能与底盘记着的相同，也不能误放或放不开
     for board in ("gimbal", "chassis"):
         for arms in (1, 2):

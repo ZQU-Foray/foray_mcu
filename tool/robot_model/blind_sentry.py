@@ -53,7 +53,7 @@ WHEEL_NAMES = [f"{p}轮" for p in chassis_calibrate.POSITIONS]
 
 
 class Panel(Replay):
-    """台架上用的遥控器：摇杆回中，只拨总开关。"""
+    """台架上用的遥控器：摇杆回中，只拨运行拨杆。"""
 
     def __init__(self) -> None:
         self.run = False
@@ -204,7 +204,7 @@ class Bench(drive.RemoteDemo):
         self.run(0.4)
         gimbal, chassis = self.sil.boards()
         if not (gimbal.released and chassis.released):
-            raise SystemExit("重新拨总开关之后安全门没有放开")
+            raise SystemExit("重新拨运行拨杆之后安全门没有放开")
 
 
 class Hand:
@@ -275,7 +275,7 @@ class Blind:
 
     # 1. 方向、零点、电调 ID
     def calibrate(self, bench: Bench) -> None:
-        # 先误拨一次总开关：固件里还没标定，云台不该出力
+        # 先误拨一次运行拨杆：固件里还没标定，云台不该出力
         bench.arm()
         bench.run(0.5)
         torques = [float(x) for x in bench.sil.gimbal.ask("joints").split()][2::3]

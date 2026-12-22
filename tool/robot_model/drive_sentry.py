@@ -12,7 +12,7 @@ DjiMotor，参数是 profile 的默认（PID、3 N·m）。没有经过：达妙
     python tool/robot_model/drive_sentry.py --check --replay capture.txt  # 同上，用录下的字节
     python tool/robot_model/drive_sentry.py --link-loss 0.05     # 板间链路丢 5% 的帧
 
-操作：总开关先关再开才放开安全门；左摇杆平移，右摇杆转云台，三档开关下档是小陀螺。
+操作：运行拨杆先拨到下档再拨上才放开安全门（上档全部运行，中档只开云台）；左摇杆平移，右摇杆转云台，底盘拨杆下档是小陀螺。
 默认加上关节摩擦、力矩延迟、量化与陀螺噪声（realism.py），--ideal 关掉。窗口里点 Reset 相当于整车断电重启。
 """
 
@@ -153,7 +153,7 @@ class RemoteDemo(sim.Demo):
 
     def step(self, request: sim.Request | None = None) -> sim.Reply:
         if self.data.time < self.last_sim_time - 1e-9:
-            self.sil.close()  # 窗口里点了 Reset：整车断电重启，要重新拨总开关
+            self.sil.close()  # 窗口里点了 Reset：整车断电重启，要重新拨运行拨杆
             self.sil = self.start_sil()
             if self.chassis_imu is not None:
                 self.chassis_imu.reset()
@@ -187,7 +187,7 @@ class RemoteDemo(sim.Demo):
         sticks = " ".join(f"{n}{v:+.2f}" for n, v in zip(STICKS, s.sticks))
         return (
             f"{self.t:6.1f}s 遥控{'连着' if s.connected else '断开'} "
-            f"总开关{POSITIONS[s.switches[0]]} 三档{POSITIONS[s.switches[1]]} "
+            f"运行{POSITIONS[s.switches[0]]} 底盘{POSITIONS[s.switches[1]]} "
             f"安全门{'放开' if all(s.gates) else '锁住'} {sim.MODE_NAMES[r.mode]} | {sticks} | "
             f"前{vx:+.2f} 左{vy:+.2f} m/s 转{wz:+.2f} rad/s | "
             f"枪管 yaw{math.degrees(yaw):+7.1f}° 俯仰{math.degrees(pitch):+6.1f}°"
@@ -249,7 +249,7 @@ def check(demo: RemoteDemo, seconds: float) -> int:
     counts = {name: [0, 0] for name in STICKS}
     hold: Hold | None = None
     was = (demo.status.connected, demo.status.run, demo.status.gates, -1)
-    armed = False  # 锁住之后总开关有没有回到过关
+    armed = False  # 锁住之后运行拨杆有没有回到过关
     started = time.perf_counter()
     peak_locked = 0.0
     cuts = demo.link.cuts if demo.link is not None else []
@@ -262,7 +262,7 @@ def check(demo: RemoteDemo, seconds: float) -> int:
         if now != was:
             print(demo.describe())
             if not all(was[2]) and all(s.gates) and not armed:
-                failures.append(f"{demo.t:.2f} s：没有重新拨总开关，安全门就放开了")
+                failures.append(f"{demo.t:.2f} s：没有重新拨运行拨杆，安全门就放开了")
             if all(was[2]) and not all(s.gates):
                 armed = False
             was = now
@@ -348,7 +348,7 @@ def main() -> int:
         help="不开窗口，核对行为；不给 --replay 就用内置剧本",
     )
     parser.add_argument(
-        "--spin", action="store_true", help="不再需要：固件已把小陀螺绑到三档下档"
+        "--spin", action="store_true", help="不再需要：固件已把小陀螺绑到底盘拨杆的下档"
     )
     parser.add_argument("--sil", help="test_sentry_sil 的路径")
     parser.add_argument(

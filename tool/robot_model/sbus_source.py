@@ -57,16 +57,19 @@ class Replay:
         pass
 
 
-LOW, CENTER, HIGH = 321, 992, 1663  # 摇杆两端与回中，两档开关的关与开
-# 通道从 0 起，与哨兵云台 profile 的标定一致
-RUN, LEFT_Y, LEFT_X, RIGHT_Y, RIGHT_X, THREE_WAY, SPRING = 0, 1, 2, 3, 4, 11, 12
+LOW, CENTER, HIGH = 321, 992, 1663  # 摇杆两端与回中；三档拨杆的下、中、上
+# 通道从 0 起，与云台 profile 的遥控布局一致：四根摇杆，再是四个三档拨杆（运行、底盘、瞄准、第四个）
+RIGHT_X, RIGHT_Y, LEFT_Y, LEFT_X = 0, 1, 2, 3
+RUN, CHASSIS, AIM, FOURTH = 4, 5, 6, 7
+# 拨杆不动时的位置：运行下档（停止）、底盘上档（跟随）、瞄准下档（手动）、第四个下档
+REST = {RUN: LOW, CHASSIS: HIGH, AIM: LOW, FOURTH: LOW}
 FRAME_S = 0.014
 
 
 class Scripted(Replay):
     """没有遥控器时的操作剧本，合成与现在的接收机同样格式的帧（帧尾是 1–15 循环的序号）。
 
-    上电时总开关已经开着 → 关、开 → 四根摇杆逐个推到两端 → 三档下档 → 推着左摇杆断开 1 s → 恢复 → 重新关、开
+    上电时运行拨杆已经在上档 → 下、上 → 四根摇杆逐个推到两端 → 底盘拨杆下档（小陀螺）→ 推着左摇杆断开 1 s → 恢复 → 重新下、上
     → 推着左摇杆时板间链路断 0.5 s（cut，只在分板仿真里有）→ 恢复 → 重新关、开。
     """
 
@@ -78,7 +81,7 @@ class Scripted(Replay):
         for channel in (LEFT_Y, LEFT_X, RIGHT_X, RIGHT_Y):
             for value in (LOW, HIGH):
                 steps += [(1.0, {**on, channel: value}), (2.0, on)]
-        steps += [(4.0, {**on, THREE_WAY: LOW}), (3.0, on)]
+        steps += [(4.0, {**on, CHASSIS: LOW}), (3.0, on)]
         steps += [(1.0, {**on, LEFT_Y: LOW}), (1.0, None), (2.0, on)]
         steps += [(0.5, {}), (2.0, on)]
         cut = sum(seconds for seconds, _ in steps) + 1.0
@@ -97,8 +100,7 @@ class Scripted(Replay):
     @staticmethod
     def frame(changed: dict[int, int], index: int) -> bytes:
         channels = [CENTER] * 16
-        channels[RUN] = channels[SPRING] = LOW
-        for channel, value in changed.items():
+        for channel, value in {**REST, **changed}.items():
             channels[channel] = value
         bits = sum(value << (11 * i) for i, value in enumerate(channels))
         sequence = index % 15 + 1

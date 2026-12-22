@@ -20,19 +20,23 @@ inline constexpr command::Parameters COMMAND = []
     using topics::SwitchPosition;
     const auto slot = [](Function function) noexcept { return static_cast<std::size_t>(function); };
 
-    // RUN（放开安全门）：拨杆 0（总开关）在上档
-    p.functions[slot(Function::RUN)] = {command::on_switch(Source::REMOTE, 0U, SwitchPosition::UP), command::unbound()};
-    // AUTO_AIM（自瞄开关）：拨杆 1（三档）在上档；中档、下档是关
-    p.functions[slot(Function::AUTO_AIM)] = {command::on_switch(Source::REMOTE, 1U, SwitchPosition::UP),
-                                             command::unbound()};
-    // FIRE（开火）：拨杆 2（弹性开关）按住
-    p.functions[slot(Function::FIRE)] = {command::on_switch(Source::REMOTE, 2U, SwitchPosition::DOWN),
+    // 拨杆 0（运行）：上档全部运行，中档只开云台、底盘锁住，下档停止。放开安全门要从下档拨上来
+    p.functions[slot(Function::RUN)] = {command::on_switch(Source::REMOTE, 0U, SwitchPosition::UP),
+                                        command::on_switch(Source::REMOTE, 0U, SwitchPosition::MIDDLE)};
+    p.functions[slot(Function::CHASSIS_LOCK)] = {command::on_switch(Source::REMOTE, 0U, SwitchPosition::MIDDLE),
+                                                 command::unbound()};
+    // 拨杆 1（底盘）：上档跟随，中档不跟随（wz = 0），下档小陀螺（还要云台许可）
+    p.functions[slot(Function::FREE)] = {command::on_switch(Source::REMOTE, 1U, SwitchPosition::MIDDLE),
                                          command::unbound()};
-    // SPIN（小陀螺）：拨杆 1（三档）在下档；中档是跟随
     p.functions[slot(Function::SPIN)] = {command::on_switch(Source::REMOTE, 1U, SwitchPosition::DOWN),
                                          command::unbound()};
-    // FREE（不跟随）：操作者布局未定（负责人定），暂不绑定
-    p.functions[slot(Function::FREE)] = {command::unbound(), command::unbound()};
+    // 拨杆 2（瞄准）：上档自瞄并开火，中档自瞄，下档手动（右摇杆）。没有自复位按键，自瞄档就接管
+    p.functions[slot(Function::AUTO_AIM)] = {command::on_switch(Source::REMOTE, 2U, SwitchPosition::UP),
+                                             command::on_switch(Source::REMOTE, 2U, SwitchPosition::MIDDLE)};
+    p.functions[slot(Function::FIRE)] = {command::on_switch(Source::REMOTE, 2U, SwitchPosition::UP),
+                                         command::unbound()};
+    p.engage_requires_fire = false;
+    // 拨杆 3：留给"上位机接管底盘（导航）"，导航的指令通路还没有，暂不绑定
 
     // 手动瞄准：右摇杆 x 管 yaw、右摇杆 y 管 pitch。摇杆向右、向上为正，而 yaw 左转、pitch 低头为正，
     // 所以两个满量程都是负的（往右推 → yaw 往右转，往上推 → 抬头）；上限 6 rad/s
@@ -62,12 +66,11 @@ inline constexpr command::Parameters COMMAND = []
     return p;
 }();
 
-// 遥控：沿用步兵云台的通道与标定（2026-11-06 上板实测）；哨兵换了遥控器或通道设置时，经 SWD 读 SBUS 原始帧核对。
-// 通道号从 0 起（遥控器上的第 n 条是 n − 1 号）：0 总开关（两档），1 左摇杆上下，2 左摇杆左右，
-// 3 右摇杆上下，4 右摇杆左右，11 三档开关，12 弹性开关；5–10 号没有设。
-// 四个摇杆方向都是 321 / 992 / 1663（两端 / 回中）；总开关关 321、开 1663；三档开关上 1663、中 992、下 321；
-// 弹性开关松开 321、按住 1663。
-// 约定摇杆向右、向上为正。右 y、左 x、左 y 往正方向推时原始值变小，所以设 inverted。
+// 遥控：只有拨杆的布局（ET08A + RF206S，8 个通道；台架上用 ET16S 按同样的通道设）。
+// 通道号从 0 起（遥控器上的第 n 条是 n − 1 号）：0 右摇杆左右（副翼），1 右摇杆上下（升降），2 左摇杆上下（油门），
+// 3 左摇杆左右（方向），4–7 拨杆 1–4（三档）。原始值两端 321 / 1663、回中 992（ET16S 实测，ET08A 到手后复核）。
+// 约定摇杆向右、向上为正；摇杆的 inverted 沿用 ET16S 的实测（右 y、左 x、左 y 往正方向推时原始值变小），
+// 换通道后要在板上复核。三档拨杆：原始值大的一档记作 UP，门限取相邻两档的中点。
 inline constexpr remote::Remote::Parameters REMOTE = []
 {
     remote::Remote::Parameters p{};
@@ -82,29 +85,20 @@ inline constexpr remote::Remote::Parameters REMOTE = []
         s.deadband = 0.05F;
         return s;
     };
-    p.sticks[topics::STICK_RIGHT_X] = stick(4U, false); // 往右 1663
-    p.sticks[topics::STICK_RIGHT_Y] = stick(3U, true);  // 往上 321
-    p.sticks[topics::STICK_LEFT_X] = stick(2U, true);   // 往右 321
-    p.sticks[topics::STICK_LEFT_Y] = stick(1U, true);   // 往上 321
+    p.sticks[topics::STICK_RIGHT_X] = stick(0U, false); // 往右 1663
+    p.sticks[topics::STICK_RIGHT_Y] = stick(1U, true);  // 往上 321
+    p.sticks[topics::STICK_LEFT_Y] = stick(2U, true);   // 往上 321
+    p.sticks[topics::STICK_LEFT_X] = stick(3U, true);   // 往右 321
 
-    // 拨杆 0：总开关，两档（两个门限相同），开 = UP
-    p.switches[0].channel = 0U;
-    p.switches[0].lower_raw = 992U;
-    p.switches[0].upper_raw = 992U;
-    p.switches[0].low_position = topics::SwitchPosition::DOWN;
-    p.switches[0].high_position = topics::SwitchPosition::UP;
-    // 拨杆 1：三档开关，门限取相邻两档的中点
-    p.switches[1].channel = 11U;
-    p.switches[1].lower_raw = 656U;
-    p.switches[1].upper_raw = 1328U;
-    p.switches[1].low_position = topics::SwitchPosition::DOWN;
-    p.switches[1].high_position = topics::SwitchPosition::UP;
-    // 拨杆 2：弹性开关，两档；按住记作 DOWN、松开记作 UP
-    p.switches[2].channel = 12U;
-    p.switches[2].lower_raw = 992U;
-    p.switches[2].upper_raw = 992U;
-    p.switches[2].low_position = topics::SwitchPosition::UP;
-    p.switches[2].high_position = topics::SwitchPosition::DOWN;
+    // 拨杆 0–3：通道 4–7 的三档拨杆
+    for (std::uint8_t index = 0U; index < 4U; ++index)
+    {
+        p.switches[index].channel = static_cast<std::uint8_t>(4U + index);
+        p.switches[index].lower_raw = 656U;
+        p.switches[index].upper_raw = 1328U;
+        p.switches[index].low_position = topics::SwitchPosition::DOWN;
+        p.switches[index].high_position = topics::SwitchPosition::UP;
+    }
 
     p.frame_timeout_us = 100000U; // 100 ms 没有正常帧就当链路断了
     return p;

@@ -92,15 +92,16 @@ constexpr Binding on_mouse(Source source, std::uint8_t mask, Trigger trigger = T
 /** 功能：顺序即 Parameters::functions 的下标。 */
 enum class Function : std::uint8_t
 {
-    RUN = 0U,      // 放开安全门
-    AUTO_AIM = 1U, // 自瞄开关
-    FIRE = 2U,     // 开火
-    SPIN = 3U,     // 底盘小陀螺（优先于 FREE）
-    FREE = 4U,     // 底盘不跟随云台
-    DEPLOY = 5U    // 折叠云台展开（不成立是收起）
+    RUN = 0U,         // 放开安全门
+    AUTO_AIM = 1U,    // 自瞄开关
+    FIRE = 2U,        // 开火
+    SPIN = 3U,        // 底盘小陀螺（优先于 FREE）
+    FREE = 4U,        // 底盘不跟随云台
+    DEPLOY = 5U,      // 折叠云台展开（不成立是收起）
+    CHASSIS_LOCK = 6U // 底盘锁住、云台照常（运行中成立时底盘指令是 DISABLED）
 };
 
-inline constexpr std::size_t FUNCTION_COUNT{6U};
+inline constexpr std::size_t FUNCTION_COUNT{7U};
 
 /** 手动瞄准：哪根摇杆管 yaw、哪根管 pitch，满量程对应的角速度（带符号），以及角速度上限。 */
 struct ManualAim
@@ -136,6 +137,8 @@ struct Parameters
     hal::os::Microseconds input_timeout_us;        // 这么久收不到操作输入就当来源断了
     hal::os::Microseconds target_timeout_us;       // PC 目标的默认有效期
     InputPolicy input_policy{InputPolicy::REMOTE}; // 调试用；PC_DIRECT 时不要求遥控
+    // 自瞄接管还要开火成立（按住开火才吸过去）。遥控只有拨杆、没有自复位按键时设 false：自瞄档就接管
+    bool engage_requires_fire{true};
 };
 
 /** 统计与诊断，调试器可读（只有运行 step() 的任务写）。 */
@@ -152,6 +155,7 @@ struct Report
     float engage_error_rad; // PC 目标离当前瞄准方向多远（yaw 回绕后的绝对值与 pitch 的较大者）
     topics::command::GimbalMode mode;
     topics::command::ChassisMode chassis_mode;
+    bool chassis_locked;         // CHASSIS_LOCK 成立
     bool yaw_joint_valid;        // 收到过 gimbal.state 且关节角可信；为假时底盘指令是 DISABLED
     std::uint32_t release_count; // 从"没运行"变成"运行"的次数
     std::uint32_t stop_count;    // 从"运行"变成"没运行"的次数
@@ -162,18 +166,20 @@ struct Report
 /**
  * @brief 仲裁：把操作输入翻译成功能，发布 `safety.stop`、`command.gimbal` 与 `command.chassis`。
  *
- * - 功能（RUN、AUTO_AIM、FIRE、SPIN、FREE、DEPLOY）各有最多两条绑定，任一条成立即成立；`TOGGLE` 在控件上升沿翻转，
+ * - 功能（RUN、AUTO_AIM、FIRE、SPIN、FREE、DEPLOY、CHASSIS_LOCK）各有最多两条绑定，任一条成立即成立；`TOGGLE` 在控件上升沿翻转，
  *   来源断开时清零。
  * - 安全：`stop = !(连着 && RUN)`；`arm_sequence` 只在 RUN 的上升沿加 1；上电后的第一条消息与
  *   断开后重连都取基线（不算上升沿，要拨回去再拨上）。每轮都发布，安全门靠超时判断发布者挂了。
  * - 连着：收到过消息、最近一次**收到**的时刻在 `input_timeout_us` 内、消息里的 `connected` 为真。
  *   不用消息里的时间戳：别的任务填的时刻可能晚于本轮的 now，而且发布任务挂掉时最后一条消息还写着"连着"。
- * - 云台指令：不在运行 → HOLD；自瞄开着、按住开火、PC 目标有效、目标在接管范围内 → ABSOLUTE；
+ * - 云台指令：不在运行 → HOLD；自瞄开着、按住开火（`engage_requires_fire` 为 false 时不要求）、PC 目标有效、
+ *   目标在接管范围内 → ABSOLUTE；
  *   其余 → RATE（手动角速度）。接管范围用云台发布的 `gimbal.state` 里的实际目标算（yaw 取回绕后的差），
  *   没收到过 `gimbal.state` 时按超出范围处理（不接管）。
  *   ABSOLUTE 的目标按 PC 给的角速度外推到本轮：目标 + 角速度 × 距收到那一帧的时间，最多外推 20 ms。
  *   PC 两帧之间（视觉约 100 Hz）目标因此是连续的，和前馈的速度对得上；帧晚到再补上时目标也不会跳。
- * - 底盘指令：不在运行、PC 直控（只给云台台架用）、没收到过 `gimbal.state` 或关节角不可信 → DISABLED
+ * - 底盘指令：不在运行、CHASSIS_LOCK 成立（只开云台）、PC 直控（只给云台台架用）、没收到过 `gimbal.state`
+ *   或关节角不可信 → DISABLED
  *   （不知道云台朝哪，就不知道"前"是哪个方向）；其余按 SPIN → FREE → FOLLOW 的顺序取模式（SPIN 还要
  *   `gimbal.state.spin_permitted`：折叠云台收起时不许小陀螺），
  *   速度来自 `ChassisDrive` 的两根摇杆，SPIN 的 wz 是 `spin_rate`，FOLLOW 与 FREE 的 wz 为 0。

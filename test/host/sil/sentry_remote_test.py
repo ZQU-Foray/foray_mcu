@@ -6,9 +6,12 @@ import sys
 
 FRAME_TICKS = 14  # 接收机约 14 ms 一帧
 LOW, CENTER, HIGH = 321, 992, 1663
-FOLLOW, SPIN = 1, 2
-# 通道从 0 起（哨兵云台 profile 的标定）
-RUN, LEFT_Y, LEFT_X, RIGHT_Y, RIGHT_X, THREE_WAY, SPRING = 0, 1, 2, 3, 4, 11, 12
+DISABLED, FOLLOW, SPIN, FREE = 0, 1, 2, 3
+# 通道从 0 起（哨兵云台 profile 的遥控布局）：四根摇杆，再是四个三档拨杆
+RIGHT_X, RIGHT_Y, LEFT_Y, LEFT_X = 0, 1, 2, 3
+RUN, CHASSIS, AIM, FOURTH = 4, 5, 6, 7
+# 拨杆不动时：运行下档（停止）、底盘上档（跟随）、瞄准下档（手动）、第四个下档
+REST = {RUN: LOW, CHASSIS: HIGH, AIM: LOW, FOURTH: LOW}
 
 
 def encode(channels, sequence, flags=0):
@@ -25,7 +28,8 @@ class Rig:
         )
         assert self.ask(f"init {options}") == "ok 29"
         self.channels = [CENTER] * 16
-        self.channels[RUN] = self.channels[SPRING] = LOW
+        for channel, value in REST.items():
+            self.channels[channel] = value
         self.on = True
         self.flags = 0
         self.tick = self.frames = 0
@@ -73,7 +77,7 @@ class Rig:
 
 def main():
     rig = Rig("P remote")
-    # 上电时总开关已经开着：连上了也不放开，要拨回去再拨上
+    # 上电时运行拨杆已经在上档：连上了也不放开，要拨回下档再拨上
     rig.channels[RUN] = HIGH
     assert not rig.run(300).released() and rig.status[0] == 1
     rig.channels[RUN] = LOW
@@ -81,6 +85,11 @@ def main():
     rig.channels[RUN] = HIGH
     assert rig.run(200).released()
     assert rig.row[0] == 1 and rig.row[1] == FOLLOW and rig.row[13] == 2
+    # 运行拨杆中档：只开云台，底盘锁住；拨回上档不用重新确认
+    rig.channels[RUN] = CENTER
+    assert rig.run(100).released() and rig.row[1] == DISABLED
+    rig.channels[RUN] = HIGH
+    assert rig.run(100).released() and rig.row[1] == FOLLOW
 
     # 左摇杆：上 → 前进，右 → 往右（vy 向左为正）；松手回零。底盘按加速度上限（约 1 m/s²）爬升
     row = rig.hold(LEFT_Y, LOW)
@@ -112,11 +121,13 @@ def main():
         assert rig.run(200).released()
     assert rig.status[2] == 0  # 一帧都没有拒收
     assert rig.ask("reset").startswith("error")
-    # 三档下档 → 小陀螺，回中 → 跟随
+    # 底盘拨杆：下档小陀螺，中档不跟随，上档跟随
     assert rig.row[1] == FOLLOW
-    rig.channels[THREE_WAY] = LOW
+    rig.channels[CHASSIS] = LOW
     assert rig.run(500).row[1] == SPIN and rig.row[12] > 1.0
-    rig.channels[THREE_WAY] = CENTER
+    rig.channels[CHASSIS] = CENTER
+    assert rig.run(100).row[1] == FREE
+    rig.channels[CHASSIS] = HIGH
     assert rig.run(100).row[1] == FOLLOW
     rig.close()
 
