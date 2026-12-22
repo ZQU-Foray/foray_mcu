@@ -208,13 +208,12 @@ class Sil
         chassis::SwerveChassis::Config config{};
         config.parameters = infantry_chassis::CHASSIS;
         config.parameters.tunable.vehicle.enabled = 1U; // 只在仿真里打开整车模式
-        if (group_ != chassis::ForceGroup::P)
+        // 舵向：P 是串级 PID 的对照，其余各组用固件的二阶 LADRC（参数取 profile；PL 就是 profile 的默认）
+        const chassis::SteerLaw steer_law =
+            group_ == chassis::ForceGroup::P ? chassis::SteerLaw::PID : chassis::SteerLaw::LADRC;
+        for (chassis::SteerLadrc &steer : config.parameters.tunable.steer)
         {
-            // 除 P 以外的组：舵向用固件的二阶 LADRC（profile 默认还是 PID，参数取 profile 的初值）
-            for (chassis::SteerLadrc &steer : config.parameters.tunable.steer)
-            {
-                steer.law = static_cast<std::uint32_t>(chassis::SteerLaw::LADRC);
-            }
+            steer.law = static_cast<std::uint32_t>(steer_law);
         }
         if (group_ == chassis::ForceGroup::L)
         {

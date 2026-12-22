@@ -79,7 +79,8 @@ inline constexpr chassis::SwerveChassis::Parameters CHASSIS = []
     Chassis::Gains wheel_speed{};
     wheel_speed.kp = 0.5F;
     wheel_speed.ki = 2.5F;
-    wheel_speed.integral_limit = 0.3F;
+    // 积分限幅要盖得住传动损耗：架空辨识在 5 rad/s 附近约 1 N·m，0.3 N·m 时落地车速只有请求的一半到七成（仿真）
+    wheel_speed.integral_limit = 1.5F;
     wheel_speed.output_limit = 2.46F;
     Chassis::Gains wheel_position{};
     wheel_position.kp = 8.0F;
@@ -132,10 +133,10 @@ inline constexpr chassis::SwerveChassis::Parameters CHASSIS = []
     }
 
     // 舵向二阶 LADRC：b₀ = 1/J 取 2026-12-18 架空辨识（J 0.00092–0.00101 kg·m²），ω₀、ω_c 是初值；
-    // F̂c 取架空辨识库仑摩擦的下限，落地要重测。架空阶跃与 PID 对照通过之前默认仍用 PID，
-    // 调试器把 steer[i].law 写 1 即切过去。
+    // F̂c 取架空辨识库仑摩擦的下限，落地要重测。默认用 LADRC（PID 落地后跟不上转向），
+    // 还没有上板：先架空做阶跃，不对就用调试器把 steer[i].law 写 0 切回 PID。
     chassis::SteerLadrc steer_ladrc{};
-    steer_ladrc.law = static_cast<std::uint32_t>(chassis::SteerLaw::PID);
+    steer_ladrc.law = static_cast<std::uint32_t>(chassis::SteerLaw::LADRC);
     steer_ladrc.input_gain = 1000.0F;
     steer_ladrc.observer_bandwidth = 200.0F;
     steer_ladrc.control_bandwidth = 40.0F;

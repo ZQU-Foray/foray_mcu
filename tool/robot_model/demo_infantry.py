@@ -690,8 +690,8 @@ def main() -> int:
     parser.add_argument(
         "--group",
         choices=GROUPS,
-        default="P",
-        help="P 原 PID，PL 原轮速 PID + LADRC 舵向，L 轮与舵都用固件 LADRC，A 解析，B 约束优化，1 打开轮侧误差修正",
+        default="PL",
+        help="PL 轮速 PID + LADRC 舵向（profile 默认），P 舵向也用 PID，L 轮与舵都用固件 LADRC，A 解析，B 约束优化，1 打开轮侧误差修正",
     )
     parser.add_argument("--feedback", choices=FEEDBACK, default="truth")
     real.add_arguments(parser)

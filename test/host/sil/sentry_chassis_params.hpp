@@ -45,7 +45,8 @@ inline constexpr chassis::OmniChassis::Parameters CHASSIS = []
     chassis::Gains speed{};
     speed.kp = 0.5F;
     speed.ki = 2.5F;
-    speed.integral_limit = 0.3F;
+    // 积分限幅要盖得住传动损耗：步兵同型电机的架空辨识在 5 rad/s 附近约 1 N·m，0.3 N·m 时落地车速只有请求的一半到七成（仿真）
+    speed.integral_limit = 1.5F;
     speed.output_limit = 2.46F;
     chassis::Gains position{}; // 只有手动模式用
     position.kp = 8.0F;
