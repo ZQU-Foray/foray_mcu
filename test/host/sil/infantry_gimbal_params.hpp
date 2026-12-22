@@ -99,8 +99,9 @@ inline constexpr gimbal::FoldGimbal::Parameters GIMBAL = []
     }
 
     // 姿态管理：初值取自整车模型（tool/robot_model/infantry/report.md §3、§4）
-    p.posture.stowed_motor_rad = 0.0F;         // CAD 位姿就是收起
-    p.posture.deployed_motor_rad = 2.68F;      // 153.5°：输出死点 154.3° 之前，传动比约 0.02
+    p.posture.stowed_motor_rad = 0.0F; // CAD 位姿就是收起
+    p.posture.deployed_motor_rad =
+        2.6616F; // 152.5°：离输出死点 154.36° 留 1.86°（超调约 0.3°、零点标定误差约 0.5°），传动比约 0.045
     p.posture.fold_rate_rad_per_second = 3.0F; // 折叠电机侧
     p.posture.fold_acceleration_rad_per_second2 = 12.0F;
     p.posture.settle_tolerance_rad = 0.03F;

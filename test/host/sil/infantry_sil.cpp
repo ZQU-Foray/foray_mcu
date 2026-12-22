@@ -87,8 +87,9 @@ FoldPosture::Parameters posture_parameters()
 {
     FoldPosture::Parameters p{};
     p.four_bar = infantry_gimbal::fold();
-    p.stowed_motor_rad = 0.0F;         // CAD 位姿就是收起
-    p.deployed_motor_rad = 2.68F;      // 153.5°：输出死点 154.3° 之前，传动比约 0.02
+    p.stowed_motor_rad = 0.0F; // CAD 位姿就是收起
+    p.deployed_motor_rad =
+        2.6616F; // 152.5°：离输出死点 154.36° 留 1.86°（超调约 0.3°、零点标定误差约 0.5°），传动比约 0.045
     p.fold_rate_rad_per_second = 3.0F; // 折叠电机侧
     p.fold_acceleration_rad_per_second2 = 12.0F;
     p.settle_tolerance_rad = 0.03F;
