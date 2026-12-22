@@ -4,12 +4,14 @@
 #include "driver/motor/joint.hpp"
 #include "gimbal/axis_loop.hpp"
 #include "gimbal/fold_posture.hpp"
+#include "gimbal/joint_excitation.hpp"
 #include "gimbal/joint_lqr_eso.hpp"
 #include "hal/os/clock.hpp"
 #include "lib/kinematics/four_bar.hpp"
 #include "lib/kinematics/serial_chain.hpp"
 #include "middleware/param/field.hpp"
 #include "middleware/param/group.hpp"
+#include "middleware/record/recorder.hpp"
 #include "middleware/topic/topic.hpp"
 #include "topics/command.hpp"
 #include "topics/gimbal.hpp"
@@ -302,11 +304,16 @@ class FoldGimbal final
         hal::os::Microseconds command_timeout_us; // 这么久收不到 command.gimbal 就按 HOLD（展开请求保持最后一次）
     };
 
+    /** 辨识与调参用的录制：一条对应一份新姿态。 */
+    using CaptureSample = JointCaptureSample<JOINT_COUNT>;
+
     /** 组合根注入：四个关节（顺序同上）与参数。 */
     struct Config
     {
         std::array<device::Joint *, JOINT_COUNT> joints;
         Parameters parameters;
+        CaptureSample *capture_buffer{nullptr}; // 辨识用的录制缓冲；nullptr 或容量 0 表示不录
+        std::size_t capture_capacity{0U};       // 缓冲能放多少条
     };
 
     /** 统计与诊断，调试器可读（只有运行 step() 的任务写）。 */
@@ -360,6 +367,16 @@ class FoldGimbal final
         return report_;
     }
 
+    /** 单关节激励与录制：调试器直接写它们的控制块，测试与软件在环经这里。 */
+    [[nodiscard]] JointExcitation &excitation() noexcept
+    {
+        return excitation_;
+    }
+    [[nodiscard]] record::Recorder<CaptureSample> &capture() noexcept
+    {
+        return capture_;
+    }
+
     /** 可调参数组：组合根登记用，测试也经它改参数。 */
     [[nodiscard]] param::Group<Tunable> &parameters() noexcept
     {
@@ -400,12 +417,19 @@ class FoldGimbal final
     [[nodiscard]] bool command_torque() noexcept;
     void enter_running(const Derived &derived) noexcept;
     void run(hal::os::Microseconds now, const Derived &derived) noexcept;
+    /** 单关节激励：返回 true 表示这一拍由它接管（力矩已经写下去）。 */
+    [[nodiscard]] bool run_excitation(const Derived &derived) noexcept;
+    /** 四个关节闭环到 posture_output_ 里的关节目标，加重力前馈与总限幅，写给关节。 */
+    void drive(const Derived &derived) noexcept;
+    void capture_sample(const Derived &derived) noexcept;
     void disable(DisableReason reason) noexcept;
     void finish(hal::os::Microseconds now, const Derived &derived) noexcept;
     void apply_parameters() noexcept;
 
     Config config_{};
     Report report_{};
+    JointExcitation excitation_{};
+    record::Recorder<CaptureSample> capture_{};
     std::array<AxisLoop, JOINT_COUNT> loops_{};
     std::array<JointLqrEso, JOINT_COUNT> lqr_{};
     std::array<float, JOINT_COUNT> compensation_{};
@@ -428,6 +452,8 @@ class FoldGimbal final
     hal::os::Microseconds command_received_us_{0U};
     float dt_seconds_{0.001F};
     bool has_attitude_{false};
+    bool new_attitude_{false};
+    bool excited_{false}; // 上一拍由单关节激励接管
     bool has_command_{false};
     bool deploy_{false}; // 最后一次收到的展开请求（指令超时也保持，不因丢包收起）
 

@@ -126,7 +126,8 @@ struct Rig
                        float joint = 0.0F,
                        float joint_rate = 0.0F,
                        bool joint_valid = true,
-                       bool spin_permitted = true)
+                       bool spin_permitted = true,
+                       bool chassis_inhibited = false)
     {
         topics::gimbal::State message{};
         message.yaw_target_rad = yaw;
@@ -135,6 +136,7 @@ struct Rig
         message.yaw_joint_rate = joint_rate;
         message.yaw_joint_valid = joint_valid;
         message.spin_permitted = spin_permitted;
+        message.chassis_inhibited = chassis_inhibited;
         message.timestamp_us = hal::os::now_us();
         publishers_.state.publish(message);
     }
@@ -774,6 +776,15 @@ int scenario_chassis_disabled(Publishers &publishers)
     assert(!rig.arbiter.report().yaw_joint_valid);
 
     // 关节恢复：可以走了
+    rig.publish_state(0.0F, 0.0F, 0.7F, 1.0F);
+    rig.step_drive(1.0F, 0.0F);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::FOLLOW);
+
+    // 云台在做单关节激励：底盘停，θ 照填；做完恢复
+    rig.publish_state(0.0F, 0.0F, 0.7F, 1.0F, true, true, true);
+    rig.step_drive(1.0F, 0.0F);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::DISABLED);
+    assert(rig.last_chassis().vx == 0.0F && rig.arbiter.report().yaw_joint_valid);
     rig.publish_state(0.0F, 0.0F, 0.7F, 1.0F);
     rig.step_drive(1.0F, 0.0F);
     assert(rig.last_chassis().mode == topics::command::ChassisMode::FOLLOW);

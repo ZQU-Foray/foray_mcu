@@ -210,6 +210,7 @@ target_link_libraries(app_bringup PUBLIC
 # app_gimbal：云台能力。按 imu.attitude 稳住指向、跟踪 PC 目标；只用关节 Joint，不认识电机品牌。
 # axis_loop 是单轴串级的控制律（纯计算），由 gimbal.cpp 使用，也单独做宿主测试。
 # yaw_split 是大小 yaw 的分配（纯计算）：跟随窗口、大 yaw 目标曲线、小 yaw 补偿，两种双 yaw 云台共用。
+# joint_excitation 是单关节激励（纯计算）与录制的样本，标定、辨识用，两种双 yaw 云台共用。
 # fold_posture 是折叠云台的姿态管理（纯计算）：折叠两态、小陀螺联锁，大小 yaw 交给 yaw_split。
 # gimbal 是两轴云台（台架），fold_gimbal 是四关节的折叠云台（步兵），dual_yaw_gimbal 是三关节的双 yaw 云台
 # （哨兵），由组合根选一个。
@@ -224,6 +225,8 @@ app_library(app_gimbal
     gimbal/fold_posture.hpp
     gimbal/gimbal.cpp
     gimbal/gimbal.hpp
+    gimbal/joint_excitation.cpp
+    gimbal/joint_excitation.hpp
     gimbal/joint_lqr_eso.cpp
     gimbal/joint_lqr_eso.hpp
     gimbal/yaw_split.cpp

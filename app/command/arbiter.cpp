@@ -425,7 +425,7 @@ void Arbiter::publish_chassis(hal::os::Microseconds now) noexcept
         command.yaw_joint_rate = gimbal_state_message_.yaw_joint_rate;
     }
     const bool pc_direct = parameters_.input_policy == InputPolicy::PC_DIRECT;
-    if (run_ && !pc_direct && joint_valid)
+    if (run_ && !pc_direct && joint_valid && !gimbal_state_message_.chassis_inhibited)
     {
         const ChassisDrive &drive = parameters_.chassis;
         // 小陀螺要云台许可（折叠云台只在展开锁止后许可），不许可时按 FREE、FOLLOW 的顺序取

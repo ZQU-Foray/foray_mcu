@@ -65,6 +65,10 @@ constexpr std::array<hal::gpio::Pin *, 3> POWER_RAILS{&board::POWER_24V_0, &boar
 actuator::PowerOutputs g_power_outputs;
 imu::Imu g_imu;
 gimbal::DualYawGimbal g_gimbal;
+// 云台录制的存储：1 kHz 录 2 s，196608 B，放 AXI SRAM（DTCM 放不下）；启动时不清零，云台只读自己写过的部分
+constexpr std::size_t GIMBAL_CAPTURE_CAPACITY{2048U};
+__attribute__((section(".axi_bss"))) std::array<gimbal::DualYawGimbal::CaptureSample, GIMBAL_CAPTURE_CAPACITY>
+    g_gimbal_capture;
 // 云台参数：params.hpp 的取值加上整车模型生成的几何（gimbal_model.hpp）
 constexpr gimbal::DualYawGimbal::Parameters GIMBAL_PARAMETERS = []
 {
@@ -181,7 +185,8 @@ bool boot_init(void)
            g_can_1.init() && g_dji_can_1.init() &&
            g_safety_gate.init(
                actuator::SafetyGate::Config{GIMBAL_JOINTS.data(), GIMBAL_JOINTS.size(), params::SAFETY}) &&
-           g_gimbal.init(gimbal::DualYawGimbal::Config{GIMBAL_JOINTS, GIMBAL_PARAMETERS}) &&
+           g_gimbal.init(gimbal::DualYawGimbal::Config{
+               GIMBAL_JOINTS, GIMBAL_PARAMETERS, g_gimbal_capture.data(), g_gimbal_capture.size()}) &&
            g_remote.init(params::REMOTE) && g_command.init(params::COMMAND) && g_pc_link.init(params::PC_LINK) &&
            g_board_link.init(board_link::GimbalNode::Config{&board::UART_LINK, params::BOARD_LINK}) &&
            g_param.init(param::Registry::Config{&board::NVS_PARAM}) &&

@@ -15,6 +15,7 @@ namespace
 constexpr float DEFAULT_DT_SECONDS{0.001F};
 constexpr float MAXIMUM_DT_US{100000.0F}; // 相邻两份姿态相差超过 100 ms 就不当 dt 用
 constexpr float GRAVITY_M_PER_S2{9.80665F};
+constexpr float UNLIMITED_RAD{1.0e6F}; // 大 yaw 没有限位
 // pitch 被范围钳住的判据：钳完的目标与请求差这么多以上
 constexpr float CLAMP_TOLERANCE_RAD{1.0e-4F};
 
@@ -123,6 +124,10 @@ bool DualYawGimbal::init(const Config &config) noexcept
     enable_failure_count_ = 0U;
     // 参数组先填成 params.hpp 的值，调试器一打开就看到当前值
     parameters_.init(p.tunable);
+    excitation_.reset();
+    capture_.init(config.capture_buffer, config.capture_capacity);
+    new_attitude_ = false;
+    excited_ = false;
     state_publisher_ = topics::gimbal::state.claim_publisher();
     if (!state_publisher_)
     {
@@ -141,6 +146,7 @@ void DualYawGimbal::step(hal::os::Microseconds now) noexcept
         return;
     }
     const bool new_attitude = read_inputs(now);
+    new_attitude_ = new_attitude;
     if (new_attitude)
     {
         // 在线调参：每份新姿态都处理一次，不管当前是什么模式（没出力时改最安全，也要当场看到生效或被拒）
@@ -450,6 +456,10 @@ void DualYawGimbal::run(hal::os::Microseconds now, const Derived &derived) noexc
         disable(DisableReason::MEASUREMENT_INVALID);
         return;
     }
+    if (run_excitation(derived))
+    {
+        return;
+    }
     apply_target(current_command_mode(now), derived);
 
     // ---- 大小 yaw ----
@@ -478,6 +488,13 @@ void DualYawGimbal::run(hal::os::Microseconds now, const Derived &derived) noexc
 
     const std::array<float, JOINT_COUNT> target_angle{yaw_output.big_yaw_rad, yaw_output.small_yaw_rad, pitch_joint};
     const std::array<float, JOINT_COUNT> target_rate{yaw_output.big_yaw_rate, yaw_output.small_yaw_rate, pitch_rate};
+    drive(target_angle, target_rate, derived);
+}
+
+void DualYawGimbal::drive(const std::array<float, JOINT_COUNT> &target_angle,
+                          const std::array<float, JOINT_COUNT> &target_rate,
+                          const Derived &derived) noexcept
+{
     joint_target_rad_ = target_angle;
 
     // ---- 重力前馈 ----
@@ -513,6 +530,66 @@ void DualYawGimbal::run(hal::os::Microseconds now, const Derived &derived) noexc
         compensation_[joint] = output.diagnostics.compensation_newton_meter;
     }
     (void)command_torque();
+}
+
+bool DualYawGimbal::run_excitation(const Derived &derived) noexcept
+{
+    JointExcitation::Input input{};
+    for (std::size_t joint = 0U; joint < JOINT_COUNT; ++joint)
+    {
+        input.angle_rad[joint] = derived.angle_rad[joint];
+        input.rate[joint] = derived.rate[joint];
+        input.torque_limit_newton_meter[joint] = config_.parameters.torque_limit_newton_meter[joint];
+    }
+    const auto range = [](const Range &r) { return JointRange{r.minimum_rad, r.maximum_rad}; };
+    input.range = {{{-UNLIMITED_RAD, UNLIMITED_RAD},
+                    range(config_.parameters.small_yaw_range),
+                    range(config_.parameters.pitch_range),
+                    {}}};
+    input.joint_count = JOINT_COUNT;
+    input.chassis_disabled = chassis_mode_ == topics::command::ChassisMode::DISABLED;
+    input.dt_seconds = dt_seconds_;
+    const JointExcitation::Output output = excitation_.step(input);
+    if (output.action == JointExcitation::Action::PASS)
+    {
+        if (excited_)
+        {
+            // 激励结束：从当时的角度重新开始，不跳回激励之前的瞄准目标
+            excited_ = false;
+            enter_running(derived);
+        }
+        return false;
+    }
+    excited_ = true;
+    // 瞄准目标跟着枪管走，仲裁看到的是当前指向
+    yaw_target_rad_ = derived.barrel_yaw_rad;
+    pitch_target_rad_ = derived.barrel_pitch_rad;
+    yaw_rate_feedforward_ = 0.0F;
+    pitch_rate_feedforward_ = 0.0F;
+    follow_bound_rad_ = math::PI;
+    if (output.action == JointExcitation::Action::LIMP)
+    {
+        gravity_.fill(0.0F);
+        compensation_.fill(0.0F);
+        for (std::size_t joint = 0U; joint < JOINT_COUNT; ++joint)
+        {
+            torque_[joint] = output.torque_newton_meter[joint];
+            joint_target_rad_[joint] = derived.angle_rad[joint];
+            loops_[joint].reset();
+            lqr_[joint].reset();
+        }
+        (void)command_torque();
+        return true;
+    }
+    std::array<float, JOINT_COUNT> target_angle{};
+    std::array<float, JOINT_COUNT> target_rate{};
+    for (std::size_t joint = 0U; joint < JOINT_COUNT; ++joint)
+    {
+        target_angle[joint] = output.angle_rad[joint];
+        target_rate[joint] = output.rate[joint];
+    }
+    drive(target_angle, target_rate, derived);
+    return true;
 }
 
 bool DualYawGimbal::command_torque() noexcept
@@ -557,6 +634,12 @@ void DualYawGimbal::disable(DisableReason reason) noexcept
 void DualYawGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexcept
 {
     const bool running = mode_ == Mode::RUNNING;
+    if (!running)
+    {
+        excitation_.idle();
+        excited_ = false;
+    }
+    const bool engaged = excitation_.engaged();
     if (!running && derived.valid)
     {
         // 不出力时目标跟着测量走：仲裁算接管范围用的是当前指向，一使能也从这里开始
@@ -568,7 +651,7 @@ void DualYawGimbal::finish(hal::os::Microseconds now, const Derived &derived) no
         joint_target_rad_ = derived.angle_rad;
     }
     // 没有折叠：正在出力就可以小陀螺
-    spin_permitted_ = running;
+    spin_permitted_ = running && !engaged;
 
     const device::JointState &big_yaw = config_.joints[BIG_YAW]->state();
     topics::gimbal::State state{};
@@ -583,6 +666,7 @@ void DualYawGimbal::finish(hal::os::Microseconds now, const Derived &derived) no
     state.yaw_joint_rate = big_yaw.velocity_rad_per_second;
     state.yaw_joint_valid = big_yaw.online && big_yaw.feedback_valid && big_yaw.position_absolute;
     state.spin_permitted = spin_permitted_;
+    state.chassis_inhibited = engaged;
     state.timestamp_us = now;
     state_publisher_.publish(state);
 
@@ -621,6 +705,31 @@ void DualYawGimbal::finish(hal::os::Microseconds now, const Derived &derived) no
         report_.enabled[joint] = joint_state.enabled;
     }
     report_.enable_failure_count = enable_failure_count_;
+    if (new_attitude_)
+    {
+        capture_sample(derived);
+    }
+}
+
+void DualYawGimbal::capture_sample(const Derived &derived) noexcept
+{
+    CaptureSample sample{};
+    sample.time_us = attitude_timestamp_us_;
+    sample.mode = static_cast<std::uint32_t>(mode_);
+    sample.excitation = static_cast<std::uint32_t>(excitation_.report().result);
+    sample.barrel_pitch_rad = derived.barrel_pitch_rad;
+    sample.tilt_rad = derived.tilt_rad;
+    sample.chassis_yaw_rate = derived.chassis_yaw_rate;
+    sample.angle_rad = derived.angle_rad;
+    sample.rate = derived.rate;
+    sample.target_rad = report_.joint_target_rad;
+    sample.torque = torque_;
+    sample.gravity = gravity_;
+    for (std::size_t joint = 0U; joint < JOINT_COUNT; ++joint)
+    {
+        sample.feedback_torque[joint] = config_.joints[joint]->state().torque_newton_meter;
+    }
+    capture_.push(sample);
 }
 
 void DualYawGimbal::apply_parameters() noexcept

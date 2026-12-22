@@ -15,6 +15,7 @@ namespace
 constexpr float DEFAULT_DT_SECONDS{0.001F};
 constexpr float MAXIMUM_DT_US{100000.0F}; // 相邻两份姿态相差超过 100 ms 就不当 dt 用
 constexpr float GRAVITY_M_PER_S2{9.80665F};
+constexpr float UNLIMITED_RAD{1.0e6F}; // 大 yaw 没有限位
 // pitch 被形态范围钳住的判据：姿态管理给的目标与请求差这么多以上
 constexpr float CLAMP_TOLERANCE_RAD{1.0e-4F};
 
@@ -155,6 +156,10 @@ bool FoldGimbal::init(const Config &config) noexcept
     enable_failure_count_ = 0U;
     // 参数组先填成 params.hpp 的值，调试器一打开就看到当前值
     parameters_.init(p.tunable);
+    excitation_.reset();
+    capture_.init(config.capture_buffer, config.capture_capacity);
+    new_attitude_ = false;
+    excited_ = false;
     state_publisher_ = topics::gimbal::state.claim_publisher();
     if (!state_publisher_)
     {
@@ -173,6 +178,7 @@ void FoldGimbal::step(hal::os::Microseconds now) noexcept
         return;
     }
     const bool new_attitude = read_inputs(now);
+    new_attitude_ = new_attitude;
     if (new_attitude)
     {
         // 在线调参：每份新姿态都处理一次，不管当前是什么模式（没出力时改最安全，也要当场看到生效或被拒）
@@ -492,6 +498,10 @@ void FoldGimbal::run(hal::os::Microseconds now, const Derived &derived) noexcept
         disable(DisableReason::POSTURE_FAILED);
         return;
     }
+    if (run_excitation(derived))
+    {
+        return;
+    }
     apply_target(current_command_mode(now), derived);
 
     FoldPosture::Request request{};
@@ -517,6 +527,11 @@ void FoldGimbal::run(hal::os::Microseconds now, const Derived &derived) noexcept
         }
     }
 
+    drive(derived);
+}
+
+void FoldGimbal::drive(const Derived &derived) noexcept
+{
     // 重力前馈：链的第三级是折叠角，折叠电机的力矩 = 折叠关节力矩 × 传动比（d折叠/d电机）
     gravity_.fill(0.0F);
     const std::array<float, JOINT_COUNT> chain_angle{derived.posture.angle_rad[FoldPosture::BIG_YAW],
@@ -556,6 +571,73 @@ void FoldGimbal::run(hal::os::Microseconds now, const Derived &derived) noexcept
         compensation_[joint] = output.diagnostics.compensation_newton_meter;
     }
     (void)command_torque();
+}
+
+bool FoldGimbal::run_excitation(const Derived &derived) noexcept
+{
+    JointExcitation::Input input{};
+    for (std::size_t joint = 0U; joint < JOINT_COUNT; ++joint)
+    {
+        input.angle_rad[joint] = derived.posture.angle_rad[joint];
+        input.rate[joint] = derived.posture.rate[joint];
+        input.torque_limit_newton_meter[joint] = config_.parameters.torque_limit_newton_meter[joint];
+    }
+    const FoldPosture::Parameters &posture = config_.parameters.posture;
+    const bool deployed = posture_output_.fold == FoldPosture::Fold::DEPLOYED;
+    const auto range = [](const FoldPosture::Range &r) { return JointRange{r.minimum_rad, r.maximum_rad}; };
+    input.range = {{{-UNLIMITED_RAD, UNLIMITED_RAD},
+                    range(deployed ? posture.small_yaw_deployed : posture.small_yaw_stowed),
+                    {posture.stowed_motor_rad, posture.deployed_motor_rad},
+                    range(deployed ? posture.pitch_deployed : posture.pitch_stowed)}};
+    input.joint_count = JOINT_COUNT;
+    input.chassis_disabled = chassis_mode_ == topics::command::ChassisMode::DISABLED;
+    input.dt_seconds = dt_seconds_;
+    const JointExcitation::Output output = excitation_.step(input);
+    if (output.action == JointExcitation::Action::PASS)
+    {
+        if (excited_)
+        {
+            // 激励结束：从当时的角度重新开始，不跳回激励之前的瞄准目标
+            excited_ = false;
+            enter_running(derived);
+        }
+        return false;
+    }
+    excited_ = true;
+    // 瞄准目标跟着枪管走，仲裁看到的是当前指向
+    yaw_target_rad_ = derived.barrel_yaw_rad;
+    pitch_target_rad_ = derived.barrel_pitch_rad;
+    yaw_rate_feedforward_ = 0.0F;
+    pitch_rate_feedforward_ = 0.0F;
+    posture_output_.aiming = false;
+    posture_output_.follow_bound_rad = math::PI;
+    float fold = 0.0F;
+    float ratio = 0.0F;
+    if (four_bar_.output(derived.posture.angle_rad[FoldPosture::FOLD_MOTOR], fold, ratio))
+    {
+        posture_output_.fold_rad = fold;
+        posture_output_.fold_ratio = ratio;
+    }
+    if (output.action == JointExcitation::Action::LIMP)
+    {
+        gravity_.fill(0.0F);
+        compensation_.fill(0.0F);
+        for (std::size_t joint = 0U; joint < JOINT_COUNT; ++joint)
+        {
+            torque_[joint] = output.torque_newton_meter[joint];
+            posture_output_.joints[joint] = {derived.posture.angle_rad[joint], 0.0F};
+            loops_[joint].reset();
+            lqr_[joint].reset();
+        }
+        (void)command_torque();
+        return true;
+    }
+    for (std::size_t joint = 0U; joint < JOINT_COUNT; ++joint)
+    {
+        posture_output_.joints[joint] = {output.angle_rad[joint], output.rate[joint]};
+    }
+    drive(derived);
+    return true;
 }
 
 bool FoldGimbal::command_torque() noexcept
@@ -599,6 +681,12 @@ void FoldGimbal::disable(DisableReason reason) noexcept
 void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexcept
 {
     const bool running = mode_ == Mode::RUNNING;
+    if (!running)
+    {
+        excitation_.idle();
+        excited_ = false;
+    }
+    const bool engaged = excitation_.engaged();
     if (!running && derived.valid)
     {
         // 不出力时目标跟着测量走：仲裁算接管范围用的是当前指向，一使能也从这里开始
@@ -606,7 +694,7 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
         pitch_target_rad_ = derived.barrel_pitch_rad;
     }
     // 请求收起的那一拍姿态管理就离开了"展开、空闲"（开始收起或等底盘停转），不用再看展开请求
-    spin_permitted_ = running && posture_output_.fold == FoldPosture::Fold::DEPLOYED &&
+    spin_permitted_ = running && !engaged && posture_output_.fold == FoldPosture::Fold::DEPLOYED &&
                       posture_output_.stage == FoldPosture::Stage::IDLE;
 
     const device::JointState &big_yaw = config_.joints[FoldPosture::BIG_YAW]->state();
@@ -622,6 +710,7 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
     state.yaw_joint_rate = big_yaw.velocity_rad_per_second;
     state.yaw_joint_valid = big_yaw.online && big_yaw.feedback_valid && big_yaw.position_absolute;
     state.spin_permitted = spin_permitted_;
+    state.chassis_inhibited = engaged;
     state.timestamp_us = now;
     state_publisher_.publish(state);
 
@@ -666,6 +755,31 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
         report_.enabled[joint] = joint_state.enabled;
     }
     report_.enable_failure_count = enable_failure_count_;
+    if (new_attitude_)
+    {
+        capture_sample(derived);
+    }
+}
+
+void FoldGimbal::capture_sample(const Derived &derived) noexcept
+{
+    CaptureSample sample{};
+    sample.time_us = attitude_timestamp_us_;
+    sample.mode = static_cast<std::uint32_t>(mode_);
+    sample.excitation = static_cast<std::uint32_t>(excitation_.report().result);
+    sample.barrel_pitch_rad = derived.barrel_pitch_rad;
+    sample.tilt_rad = derived.tilt_rad;
+    sample.chassis_yaw_rate = derived.posture.chassis_yaw_rate;
+    sample.angle_rad = derived.posture.angle_rad;
+    sample.rate = derived.posture.rate;
+    sample.target_rad = report_.joint_target_rad;
+    sample.torque = torque_;
+    sample.gravity = gravity_;
+    for (std::size_t joint = 0U; joint < JOINT_COUNT; ++joint)
+    {
+        sample.feedback_torque[joint] = config_.joints[joint]->state().torque_newton_meter;
+    }
+    capture_.push(sample);
 }
 
 void FoldGimbal::apply_parameters() noexcept
