@@ -2,12 +2,14 @@
 """用真遥控器开仿真里的哨兵：遥控器 → 接收机 → DM-MC02 透传固件 → USB → 固件的 C++ 逻辑 → MuJoCo。
 
 C++（test_sentry_sil 的遥控模式）跑固件的 Remote、Arbiter、SafetyGate、DualYawGimbal、OmniChassis，
-通道标定与拨杆绑定是哨兵云台 profile 的快照。没有经过：板间链路、云台电机的 CAN 收发、板上的任务时序。
+通道标定与拨杆绑定是哨兵云台 profile 的快照。云台板、底盘板各一个进程，中间走固件的板间链路（board_pair.py），
+--no-link 换回一个进程、底盘直接收指令。没有经过：云台电机的 CAN 收发、板上的任务时序、485 的收发切换。
 
     python tool/robot_model/drive_sentry.py                      # 自动找 MC02 的串口，打开窗口
     python tool/robot_model/drive_sentry.py --replay capture.txt # 回放录下的字节（sbus_source.py 录）
     python tool/robot_model/drive_sentry.py --check              # 不开窗口、不用遥控器：按内置剧本核对方向与断开
     python tool/robot_model/drive_sentry.py --check --replay capture.txt  # 同上，用录下的字节
+    python tool/robot_model/drive_sentry.py --link-loss 0.05     # 板间链路丢 5% 的帧
 
 操作：总开关先关再开才放开安全门；左摇杆平移，右摇杆转云台，三档开关下档是小陀螺。
 默认加上关节摩擦、力矩延迟、量化与陀螺噪声（realism.py），--ideal 关掉。窗口里点 Reset 相当于整车断电重启。
@@ -23,8 +25,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import demo_sentry as sim
+import mujoco
 import numpy as np
 import realism as real
+from board_pair import BoardPair, Faults, Process
 from sbus_source import Live, Replay, Scripted
 
 STICKS = ("右x", "右y", "左x", "左y")
@@ -37,6 +41,8 @@ STOPS = {
     "small_yaw": (math.radians(-76.0), math.radians(76.0)),
     "pitch": (math.radians(-46.4), math.radians(12.2)),
 }
+LINK_LOCK_S = 0.06  # 板间链路断开后底盘锁住的期限：安全门 50 ms，加收发与任务的几拍
+LINK_FOLLOW_S = 0.01  # 链路正常时，底盘安全门比云台晚这么久以内
 MAXIMUM_LAG_S = 0.25  # 仿真落后真实时间超过这么多就跳过去，不追
 
 
@@ -68,12 +74,18 @@ class Status:
 
 class RemoteDemo(sim.Demo):
     def __init__(
-        self, sil_path: Path, law: str, realism: real.Realism | None, source: Replay
+        self,
+        sil_path: Path,
+        law: str,
+        realism: real.Realism | None,
+        source: Replay,
+        link: Faults | None = None,
+        chassis_imu: real.Realism | None = None,
     ) -> None:
-        self.options = f"{law} remote"
-        self.path = sil_path
         self.source = source
-        super().__init__(sil_path, self.options, realism=realism)
+        self.link = link  # None：不分板，底盘直接收指令
+        self.chassis_imu = chassis_imu  # 底盘板的 IMU 另有一份噪声
+        super().__init__(sil_path, law, realism=realism)
         for joint, stops in STOPS.items():
             index = self.model.joint(joint).id
             self.model.jnt_limited[index] = 1
@@ -82,10 +94,27 @@ class RemoteDemo(sim.Demo):
         self.status = Status.parse(self.sil.ask("remote"))
         self.next_status = 0.0
 
+    def start_sil(self) -> Process | BoardPair:
+        if self.link is not None:
+            return BoardPair(self.sil_path, self.law, self.link)
+        return sim.Sil(self.sil_path, f"{self.law} remote")
+
+    def read_chassis_imu(self) -> list[float]:
+        velocity = np.zeros(6)
+        mujoco.mj_objectVelocity(
+            self.model, self.data, mujoco.mjtObj.mjOBJ_XBODY, self.chassis, velocity, 1
+        )
+        attitude, gyro = self.data.xquat[self.chassis].copy(), velocity[:3].copy()
+        if self.chassis_imu is not None:
+            attitude, gyro = self.chassis_imu.imu(attitude, gyro)
+        return [*attitude, *gyro]
+
     def step(self, request: sim.Request | None = None) -> sim.Reply:
         if self.data.time < self.last_sim_time - 1e-9:
             self.sil.close()  # 窗口里点了 Reset：整车断电重启，要重新拨总开关
-            self.sil = sim.Sil(self.path, self.options)
+            self.sil = self.start_sil()
+            if self.chassis_imu is not None:
+                self.chassis_imu.reset()
             self.yaw_unwrapped = self.last_yaw = 0.0
             if self.realism is not None:
                 self.realism.reset()
@@ -93,6 +122,8 @@ class RemoteDemo(sim.Demo):
         data = self.source.take(self.t)
         if data:
             self.sil.ask("uart " + data.hex())
+        if isinstance(self.sil, BoardPair):
+            self.sil.chassis_imu = self.read_chassis_imu()
         self.last_sim_time = self.data.time
         reply = super().step(IDLE)
         if self.t >= self.next_status:
@@ -167,7 +198,10 @@ class Hold:
 
 
 def check(demo: RemoteDemo, seconds: float) -> int:
-    """回放一遍，核对：推杆方向与物理运动一致；锁住时七个关节都不出力；断开、恢复与重新确认。"""
+    """回放一遍，核对：推杆方向与物理运动一致；锁住的关节不出力；断开、恢复与重新确认。
+
+    分板时还核对：链路正常时两块板的安全门同步，链路断开后底盘按时锁住、接回来不自己放开。
+    """
     demo.status_dt = 0.0  # 每拍都取：力矩与安全门要按同一拍比
     failures: list[str] = []
     counts = {name: [0, 0] for name in STICKS}
@@ -176,6 +210,9 @@ def check(demo: RemoteDemo, seconds: float) -> int:
     armed = False  # 锁住之后总开关有没有回到过关
     started = time.perf_counter()
     peak_locked = 0.0
+    cuts = demo.link.cuts if demo.link is not None else []
+    apart = 0.0  # 两个安全门从什么时候起不一致；0 是一致
+    link_lock: float | None = None  # 链路断开后多久底盘锁住
     while demo.t < seconds:
         reply = demo.step()
         s = demo.status
@@ -189,12 +226,21 @@ def check(demo: RemoteDemo, seconds: float) -> int:
             was = now
         if s.connected and s.switches[0] == 3:
             armed = True
-        if s.gates[0] != s.gates[1]:
+        if s.gates[0] == s.gates[1]:
+            apart = 0.0
+        elif not apart:
+            apart = demo.t
+            started_cut = [a for a, _ in cuts if a <= demo.t]
+            if started_cut and link_lock is None and not s.gates[1]:
+                link_lock = demo.t - started_cut[0]
+                apart = math.inf  # 断线造成的：直到重新确认都不一致，是对的
+        elif demo.t - apart > (LINK_FOLLOW_S if demo.link is not None else 0.0):
             failures.append(f"{demo.t:.2f} s：两个安全门不一致")
-        if not any(s.gates):
-            peak_locked = max(
-                peak_locked, *map(abs, reply.torque), *map(abs, reply.wheel_torque)
-            )
+            apart = math.inf  # 只报一次
+        if not s.gates[0]:
+            peak_locked = max(peak_locked, *map(abs, reply.torque))
+        if not s.gates[1]:
+            peak_locked = max(peak_locked, *map(abs, reply.wheel_torque))
         pushed = [i for i, v in enumerate(s.sticks) if abs(v) > 0.02]
         full = pushed[0] if len(pushed) == 1 and abs(s.sticks[pushed[0]]) > 0.9 else -1
         if hold is not None and (full != hold.stick or not all(s.gates)):
@@ -207,6 +253,16 @@ def check(demo: RemoteDemo, seconds: float) -> int:
             hold = Hold(full, sign, demo.t, demo.velocity(), yaw, pitch)
     if peak_locked > 0.0:
         failures.append(f"安全门锁住时还有 {peak_locked:.3f} N·m 的力矩")
+    if cuts:
+        if link_lock is None or link_lock > LINK_LOCK_S:
+            failures.append(f"板间链路断开后底盘没有按时锁住：{link_lock}")
+        else:
+            print(f"板间链路断开后 {link_lock * 1000:.0f} ms 底盘锁住")
+    if isinstance(demo.sil, BoardPair):
+        for name, board in zip(("云台板", "底盘板"), demo.sil.boards()):
+            print(name, board)
+            if not demo.link.loss and not cuts and (board.timeouts or board.gaps):
+                failures.append(f"{name}：链路正常却有超时或跳号")
     speed = demo.t / (time.perf_counter() - started)
     print(
         f"收 {demo.status.frames} 帧，拒收 {demo.status.rejected}；{speed:.1f} 倍实时"
@@ -256,6 +312,12 @@ def main() -> int:
     parser.add_argument(
         "--law", choices=("P", "L"), default="P", help="轮速 PID 或 LADRC"
     )
+    parser.add_argument(
+        "--no-link", action="store_true", help="不分板：底盘直接收仲裁的指令"
+    )
+    parser.add_argument(
+        "--link-loss", type=float, default=0.0, help="板间链路每帧丢掉的概率"
+    )
     real.add_arguments(parser)
     args = parser.parse_args()
     path = sim.find_sil(args.sil)
@@ -264,9 +326,17 @@ def main() -> int:
         if args.replay
         else Scripted() if args.check else Live(args.port)
     )
+    link = None if args.no_link else Faults(loss=args.link_loss, seed=args.seed)
+    if link is not None and isinstance(source, Scripted):
+        link.cuts.append(source.cut)
     try:
         demo = RemoteDemo(
-            path, args.law, real.create("sentry", args.ideal, args.seed), source
+            path,
+            args.law,
+            real.create("sentry", args.ideal, args.seed),
+            source,
+            link,
+            real.create("sentry", args.ideal, args.seed + 1),
         )
         try:
             if args.check:

@@ -66,7 +66,8 @@ FRAME_S = 0.014
 class Scripted(Replay):
     """没有遥控器时的操作剧本，合成与现在的接收机同样格式的帧（帧尾是 1–15 循环的序号）。
 
-    上电时总开关已经开着 → 关、开 → 四根摇杆逐个推到两端 → 三档下档 → 推着左摇杆断开 1 s → 恢复 → 重新关、开。
+    上电时总开关已经开着 → 关、开 → 四根摇杆逐个推到两端 → 三档下档 → 推着左摇杆断开 1 s → 恢复 → 重新关、开
+    → 推着左摇杆时板间链路断 0.5 s（cut，只在分板仿真里有）→ 恢复 → 重新关、开。
     """
 
     def __init__(self) -> None:
@@ -80,6 +81,9 @@ class Scripted(Replay):
         steps += [(4.0, {**on, THREE_WAY: LOW}), (3.0, on)]
         steps += [(1.0, {**on, LEFT_Y: LOW}), (1.0, None), (2.0, on)]
         steps += [(0.5, {}), (2.0, on)]
+        cut = sum(seconds for seconds, _ in steps) + 1.0
+        self.cut = (cut, cut + 0.5)
+        steps += [(2.0, {**on, LEFT_Y: LOW}), (1.5, on), (0.5, {}), (2.0, on)]
         self.chunks = deque()
         t = 0.0
         for seconds, changed in steps:

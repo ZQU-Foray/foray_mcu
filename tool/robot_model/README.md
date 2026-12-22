@@ -188,6 +188,7 @@ python tool/robot_model/plot_chassis.py build/force-run/sensors-A1-G0.npz --star
 | `export_sentry_gimbal.py` | 链（大 yaw → 小 yaw → pitch）与三个关节的等效惯量，加 MuJoCo 的 16 组对照数据，写 `test/host/unit/kinematics/sentry_gimbal_model.hpp` 与固件用的 `config/profiles/sentry_gimbal_dm_mc02/gimbal_model.hpp` |
 | `demo_sentry.py` | 软件在环演示。MuJoCo 算物理，`test_sentry_sil` 跑固件的三关节云台 `DualYawGimbal`、底盘 `OmniChassis` 与一路 `DjiMotor` |
 | `drive_sentry.py` | 用真遥控器开仿真里的哨兵：`test_sentry_sil` 的遥控模式多跑固件的 `Remote`、`Arbiter`、两个 `SafetyGate`；`--check` 不开窗口、按内置剧本核对 |
+| `board_pair.py` | 把哨兵的云台板、底盘板放在两个 `test_sentry_sil` 进程里，中间只传板间链路的字节；可以丢帧、坏字节、断线、单独重启一块板 |
 | `sbus_source.py` | 遥控字节的来源：DM-MC02 透传固件的 USB 串口、录下的文件、内置剧本 |
 | `ident_gimbal.py` | 云台辨识的盲测：随机改掉惯量、摩擦、质心，加延迟与量化，只用上车那套激励与拟合找回来（`--robot sentry\|infantry --seed N`；要多装 scipy） |
 | `realism.py` | 非理想项：关节摩擦、力矩延迟、编码器与转速量化、陀螺噪声，数值与来源写在文件开头；两车演示、遥控仿真默认加（`--ideal` 关掉），盲测也用它 |
@@ -230,13 +231,15 @@ python tool/robot_model/demo_sentry.py --check   # 不开窗口跑检查；去�
 python tool/robot_model/drive_sentry.py --check   # 先不用遥控器核对一遍
 python tool/robot_model/drive_sentry.py           # 自动找 MC02 的串口，打开窗口
 python tool/robot_model/drive_sentry.py --ideal   # 关掉摩擦、延迟、量化与噪声
+python tool/robot_model/drive_sentry.py --link-loss 0.05   # 板间链路丢 5% 的帧；--no-link 不分板
 ```
 
 - 操作：总开关先关再开，安全门才放开；左摇杆平移（推到底 0.5 m/s）、右摇杆转云台、三档开关下档是小陀螺。终端每 0.5 s 打一行遥控、安全门、底盘速度与枪管指向。窗口里点 Reset 相当于整车断电重启。
 - 通道标定与拨杆绑定是 `sentry_gimbal_dm_mc02` 的快照（`export_chassis.py` 生成，profile 改了要重新导出并编译）。
 - 固件靠帧间空闲认帧边界，所以读串口在单独的进程里打时间戳，仿真晚 30 ms 按原来的间隔取；卡顿时攒下的旧字节丢掉。
 - 小 yaw、pitch 的撞块角度在加载时补上（`sentry.xml` 里没有限位）。
-- **没有经过**：板间链路（底盘直接订阅仲裁发布的消息）、云台电机的 CAN 收发、板上的任务时序。云台力矩上限是仿真的 7 N·m，不是 profile 的 3 N·m。加 `--ideal` 时关节没有库仑摩擦，锁住后车会滑行、云台会慢慢漂。
+- **板间链路**：默认云台板、底盘板各一个进程，跑固件的 `GimbalNode`、`ChassisNode`，按 1 Mbps 算到达时刻。断线后 51 ms 底盘锁住、云台照常，接回来要重新拨总开关。没有模拟半双工冲突、收发切换、两块板的时钟偏差。
+- **没有经过**：云台电机的 CAN 收发、板上的任务时序。云台力矩上限是仿真的 7 N·m，不是 profile 的 3 N·m。加 `--ideal` 时关节没有库仑摩擦，锁住后车会滑行、云台会慢慢漂。
 
 ### 待核对（哨兵）
 

@@ -28,7 +28,6 @@ from __future__ import annotations
 import argparse
 import math
 import os
-import subprocess
 import sys
 import tempfile
 import time
@@ -38,6 +37,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 import realism as real
+from board_pair import Process
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -148,37 +148,11 @@ def find_sil(explicit: str | None) -> Path:
     )
 
 
-class Sil:
+class Sil(Process):
     """C++ 程序：一行请求，一行回答。"""
 
     def __init__(self, path: Path, law: str) -> None:
-        self.process = subprocess.Popen(
-            [str(path)],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            text=True,
-            bufsize=1,
-        )
-        reply = self.ask(f"init {law}")
-        if reply != f"ok {INPUT_FIELDS}":
-            self.close()
-            raise SystemExit(f"SIL 协议不匹配，请重新编译 test_sentry_sil：{reply}")
-
-    def ask(self, line: str) -> str:
-        assert self.process.stdin is not None and self.process.stdout is not None
-        self.process.stdin.write(line + "\n")
-        self.process.stdin.flush()
-        reply = self.process.stdout.readline().strip()
-        if not reply or reply.startswith("error"):
-            raise SystemExit(f"C++ 回答出错：{reply!r}")
-        return reply
-
-    def close(self) -> None:
-        if self.process.poll() is None:
-            assert self.process.stdin is not None
-            self.process.stdin.write("quit\n")
-            self.process.stdin.flush()
-            self.process.wait(timeout=5)
+        super().__init__(path, law, f"ok {INPUT_FIELDS}")
 
 
 @dataclass
@@ -230,7 +204,8 @@ class Demo:
             else mujoco.MjModel.from_xml_path(str(OUT / "sentry.xml"))
         )
         self.data = mujoco.MjData(self.model)
-        self.sil = Sil(sil_path, law)
+        self.sil_path, self.law = sil_path, law
+        self.sil = self.start_sil()
         self._positions = {
             j: self.model.jnt_qposadr[self.model.joint(j).id]
             for j in (*GIMBAL, *WHEELS)
@@ -255,6 +230,9 @@ class Demo:
         if realism is not None:
             realism.attach(self.model)
         mujoco.mj_forward(self.model, self.data)
+
+    def start_sil(self) -> Process:
+        return Sil(self.sil_path, self.law)
 
     def q(self, joint: str) -> float:
         return float(self.data.qpos[self._positions[joint]])

@@ -9,22 +9,30 @@
 // - 底盘：一路模拟 CAN → DjiMotor → OmniChassis → 控制帧 → 轮力矩，指令 500 Hz，控制 1 kHz。
 //
 // 协议（空格分隔的文本，一问一答）：
-//   init P|L [remote]
+//   init P|L [remote|gimbal|chassis]
 //                  → ok 输入字段数     P：轮速 PID（profile 默认）；L：轮用固件的 LADRC（profile 的初值）
-//                                      remote：遥控模式，见下
+//                                      remote：遥控模式；gimbal、chassis：分板，见下
 //   step <STEP_FIELDS 个数> → 云台报告、底盘指令与状态、三个云台关节与四个轮的力矩（N·m）
 //   uart 十六进制  → ok                遥控模式：接收机串口收到的原始字节，下一次 step 之前生效
 //   remote         → 遥控、仲裁、安全门的状态，字段见 write_remote()
+//   board          → 分板时本板的安全门与链路计数，字段见 write_board()
 //   reset          → ok                仿真复位：相当于实车重新使能（关节撤销一拍再放开）。遥控模式没有，要重启本程序
 //   excite、excitation、capture、samples → 单关节激励与录制，见 excitation_commands.hpp
 //   quit           → 退出
 // 遥控模式：step 里的指令字段（前 8 个）不用，指令由固件的 Remote（5 ms 一轮）→ Arbiter 从串口字节算出来，
 // 云台与底盘各有一个 SafetyGate，任务里的先后与组合根相同。通道标定与拨杆绑定是哨兵云台 profile 的快照。
-// 没有板间链路：底盘直接订阅仲裁发布的 safety.stop 与 command.chassis。
+// remote 没有板间链路：底盘直接订阅仲裁发布的 safety.stop 与 command.chassis。
+// 分板（tool/robot_model/board_pair.py 起两个进程）：gimbal 跑 Remote、Arbiter、DualYawGimbal、SafetyGate、GimbalNode，
+// chassis 跑 ChassisNode、SafetyGate、OmniChassis、Status，两边只交换 RS485 上的字节。step 一行末尾可以带
+// " link 十六进制"（这一拍收到的字节），回答末尾是 " link 十六进制"（这一拍发出的字节）；另一块板的字段填 0。
+// chassis 的姿态、角速度输入是底盘板自己的 IMU。分板没有 reset。
 // 字段顺序见下面的 StepInput、写出处。云台参数是仿真的初值，增益在仿真里整定；测试不能依赖 config，
 // 与 config/profiles/sentry_gimbal_dm_mc02/params.hpp 手工保持一致（力矩上限除外：台架先用 3 N·m，仿真用 7）。
 #include "actuator/safety_gate.hpp"
+#include "board_link/chassis_node.hpp"
+#include "board_link/gimbal_node.hpp"
 #include "chassis/chassis.hpp"
+#include "chassis/status.hpp"
 #include "command/arbiter.hpp"
 #include "driver/motor/joint.hpp"
 #include "gimbal/dual_yaw_gimbal.hpp"
@@ -58,6 +66,10 @@ using topics::command::ChassisMode;
 constexpr hal::os::Microseconds DT_US{1000U};
 constexpr int REMOTE_PERIOD_TICKS{5};                      // 组合根里 remote 任务的周期
 constexpr actuator::SafetyGate::Parameters SAFETY{50000U}; // 两块板的 profile 都是 50 ms
+// 板间链路，与两块板的 profile 手工保持一致：2 ms 一帧指令、等应答 4 ms、20 ms 判离线，输入 20 ms 过期；
+// 底盘 50 ms 判离线，chassis.state 20 ms 过期
+constexpr board_link::GimbalNode::Parameters GIMBAL_LINK{{2000U, 4000U, 20000U}, 20000U};
+constexpr board_link::ChassisNode::Parameters CHASSIS_LINK{{50000U}, 20000U};
 constexpr std::size_t JOINTS{DualYawGimbal::JOINT_COUNT};
 
 // 三个云台关节都是 DM-J4310 经同步带 48T:48T（1:1），峰值 7 N·m
@@ -136,18 +148,58 @@ class Sil
         char law[4]{};
         char input[16]{};
         const int fields = std::sscanf(options, "%3s %15s", law, input);
-        remote_mode_ = fields == 2 && std::strcmp(input, "remote") == 0;
-        if (fields < 1 || (fields == 2 && !remote_mode_) || (std::strcmp(law, "P") != 0 && std::strcmp(law, "L") != 0))
+        if (fields < 1 || (std::strcmp(law, "P") != 0 && std::strcmp(law, "L") != 0))
         {
             return false;
+        }
+        if (fields == 2)
+        {
+            if (std::strcmp(input, "gimbal") == 0)
+            {
+                board_ = Board::GIMBAL;
+            }
+            else if (std::strcmp(input, "chassis") == 0)
+            {
+                board_ = Board::CHASSIS;
+            }
+            else if (std::strcmp(input, "remote") != 0)
+            {
+                return false;
+            }
+            remote_mode_ = board_ != Board::CHASSIS;
         }
         mock::reset();
         mock::set_now_us(DT_US);
         attitude_ = topics::imu::attitude.claim_publisher();
-        if (!attitude_ || !(remote_mode_ ? init_remote() : init_script()))
+        if (!attitude_)
         {
             return false;
         }
+        switch (board_)
+        {
+        case Board::GIMBAL:
+            return init_remote() && init_gimbal() &&
+                   gimbal_link_.init(board_link::GimbalNode::Config{&link_uart_, GIMBAL_LINK});
+        case Board::CHASSIS:
+            return init_chassis(law) && status_.init(chassis::Status::Config{axes_, {}, &chassis_.report(), 0U}) &&
+                   chassis_link_.init(board_link::ChassisNode::Config{&link_uart_, CHASSIS_LINK});
+        case Board::WHOLE:
+            break;
+        }
+        if (!(remote_mode_ ? init_remote() : init_script()) || !init_gimbal() || !init_chassis(law))
+        {
+            return false;
+        }
+        if (!remote_mode_)
+        {
+            safety_.publish({true, 0U, DT_US});
+            gate_.step(DT_US);
+        }
+        return true;
+    }
+
+    bool init_gimbal()
+    {
         for (std::size_t joint = 0U; joint < JOINTS; ++joint)
         {
             device::JointLink::Binding binding{};
@@ -161,10 +213,13 @@ class Sil
             device::JointLink::set_available(joints_[joint], true);
             gimbal_axes_[joint] = &joints_[joint];
         }
-        if (!gimbal_.init(DualYawGimbal::Config{gimbal_axes_, gimbal_parameters(), samples_.data(), samples_.size()}))
-        {
-            return false;
-        }
+        return gimbal_.init(
+                   DualYawGimbal::Config{gimbal_axes_, gimbal_parameters(), samples_.data(), samples_.size()}) &&
+               (!remote_mode_ || gimbal_gate_.init({gimbal_axes_.data(), gimbal_axes_.size(), SAFETY}));
+    }
+
+    bool init_chassis(const char *law)
+    {
         chassis::OmniChassis::Config config{};
         config.parameters = sentry_chassis::CHASSIS;
         config.parameters.tunable.vehicle.enabled = 1U; // 只在仿真里打开整车模式
@@ -180,64 +235,45 @@ class Sil
             return false;
         }
         axes_ = config.wheels; // 安全门存的是指针数组的地址，要放在成员里
-        if (!gate_.init({axes_.data(), axes_.size(), SAFETY}))
-        {
-            return false;
-        }
-        if (remote_mode_)
-        {
-            return gimbal_gate_.init({gimbal_axes_.data(), gimbal_axes_.size(), SAFETY});
-        }
-        safety_.publish({true, 0U, DT_US});
-        gate_.step(DT_US);
-        return true;
+        return gate_.init({axes_.data(), axes_.size(), SAFETY});
     }
 
     /** 仿真复位（MuJoCo 窗口的 Reset）：相当于实车重新使能。遥控模式返回 false。 */
     bool request_reset()
     {
-        reset_ = !remote_mode_;
+        reset_ = !remote_mode_ && board_ == Board::WHOLE;
         return reset_;
     }
 
     /** 接收机串口收到的字节（十六进制）。 */
     bool receive_uart(const char *hex)
     {
-        unsigned value = 0U;
-        int used = 0;
-        while (remote_mode_ && std::sscanf(hex, " %2x%n", &value, &used) == 1)
-        {
-            const auto byte = static_cast<std::uint8_t>(value);
-            if (uart_.inject(&byte, 1U) != 1U)
-            {
-                return false; // 替身的接收队列满了
-            }
-            hex += used;
-        }
-        return remote_mode_ && (*hex == '\n' || *hex == '\0');
+        return remote_mode_ && inject(uart_, hex);
+    }
+
+    /** 板间链路串口这一拍收到的字节（十六进制，可以为空）。只在分板时有。 */
+    bool receive_link(const char *hex)
+    {
+        return board_ != Board::WHOLE && inject(link_uart_, hex);
     }
 
     bool step(const StepInput &in)
     {
+        switch (board_)
+        {
+        case Board::GIMBAL:
+            return step_gimbal_board(in);
+        case Board::CHASSIS:
+            return step_chassis_board(in);
+        case Board::WHOLE:
+            break;
+        }
         const hal::os::Microseconds now = hal::os::now_us();
         // 复位：关节撤销一拍（像安全门锁一下），云台回 DISABLED，下一拍按当时的测量重新使能
         const bool available = !reset_;
         reset_ = false;
-        for (std::size_t joint = 0U; joint < JOINTS; ++joint)
-        {
-            device::Joint &j = joints_[joint];
-            device::JointLink::set_available(j, available);
-            device::JointLink::set_status(j, true, device::JointLink::enable_requested(j), false, 0U);
-            device::JointLink::publish(j, device::MotorFeedback{in.angle[joint], in.rate[joint], 0.0F, 0.0F, now});
-        }
-
-        topics::imu::Attitude attitude{};
-        attitude.quaternion = in.attitude;
-        attitude.gyro_rad_per_sec = in.gyro;
-        attitude.timestamp_us = now;
-        attitude.state = topics::imu::State::READY;
-        attitude.valid = true;
-        attitude_.publish(attitude);
+        publish_joints(in, available, now);
+        publish_attitude(in, now);
 
         if (remote_mode_)
         {
@@ -253,11 +289,7 @@ class Sil
         {
             gimbal_gate_.step(now);
         }
-        valid_ = gimbal_.report().mode == DualYawGimbal::Mode::RUNNING;
-        for (std::size_t joint = 0U; joint < JOINTS; ++joint)
-        {
-            torque_[joint] = device::JointLink::command(joints_[joint], now).torque_newton_meter;
-        }
+        read_gimbal(now);
 
         if (!wheels_.receive(in.wheel_angle, in.wheel_rate, !available))
         {
@@ -355,11 +387,151 @@ class Sil
         {
             std::printf(" %.7g", static_cast<double>(report.axes[i].disturbance)); // 轮 ESO 的 f̂（PID 时为 0）
         }
+        if (board_ != Board::WHOLE)
+        {
+            std::printf(" link ");
+            for (std::size_t i = 0U; i < link_length_; ++i)
+            {
+                std::printf("%02X", static_cast<unsigned>(link_bytes_[i]));
+            }
+        }
         std::printf("\n");
         std::fflush(stdout);
     }
 
+    /**
+     * 分板时本板的安全门与链路：安全门放开、链路在线、收下的有效帧、发出的帧、等应答超时、跳号、
+     * 帧校验或内容不合格、最长往返（us，只有云台板有）。
+     */
+    [[nodiscard]] bool write_board() const
+    {
+        if (board_ == Board::WHOLE)
+        {
+            return false;
+        }
+        const board_link::GimbalEnd::Report &g = gimbal_link_.report().link;
+        const board_link::ChassisEnd::Report &c = chassis_link_.report().link;
+        const bool gimbal = board_ == Board::GIMBAL;
+        const actuator::SafetyGate &gate = gimbal ? gimbal_gate_ : gate_;
+        const auto &frame = gimbal ? g.frame : c.frame;
+        std::printf(
+            "%d %d %u %u %u %u %u %u\n",
+            gate.report().state == actuator::SafetyGate::State::RELEASED ? 1 : 0,
+            (gimbal ? g.online : c.online) ? 1 : 0,
+            static_cast<unsigned>(gimbal ? g.replies : c.commands),
+            static_cast<unsigned>(gimbal ? g.sent : c.replies),
+            static_cast<unsigned>(gimbal ? g.timeouts : 0U),
+            static_cast<unsigned>(gimbal ? g.sequence_gaps : c.sequence_gaps),
+            static_cast<unsigned>(frame.rejected_crc + frame.rejected_length + (gimbal ? g.rejected : c.rejected)),
+            static_cast<unsigned>(g.rtt_max_us));
+        std::fflush(stdout);
+        return true;
+    }
+
   private:
+    /** 本进程扮哪块板。WHOLE：两块板的能力在一个进程里，底盘直接订阅仲裁的消息，不经链路。 */
+    enum class Board
+    {
+        WHOLE,
+        GIMBAL,
+        CHASSIS
+    };
+
+    static bool inject(mock::uart::Port &port, const char *hex)
+    {
+        unsigned value = 0U;
+        int used = 0;
+        while (std::sscanf(hex, " %2x%n", &value, &used) == 1)
+        {
+            const auto byte = static_cast<std::uint8_t>(value);
+            if (port.inject(&byte, 1U) != 1U)
+            {
+                return false; // 替身的接收队列满了
+            }
+            hex += used;
+        }
+        return *hex == '\n' || *hex == '\0';
+    }
+
+    void publish_joints(const StepInput &in, bool available, hal::os::Microseconds now)
+    {
+        for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+        {
+            device::Joint &j = joints_[joint];
+            device::JointLink::set_available(j, available);
+            device::JointLink::set_status(j, true, device::JointLink::enable_requested(j), false, 0U);
+            device::JointLink::publish(j, device::MotorFeedback{in.angle[joint], in.rate[joint], 0.0F, 0.0F, now});
+        }
+    }
+
+    void publish_attitude(const StepInput &in, hal::os::Microseconds now)
+    {
+        topics::imu::Attitude attitude{};
+        attitude.quaternion = in.attitude;
+        attitude.gyro_rad_per_sec = in.gyro;
+        attitude.timestamp_us = now;
+        attitude.state = topics::imu::State::READY;
+        attitude.valid = true;
+        attitude_.publish(attitude);
+    }
+
+    void read_gimbal(hal::os::Microseconds now)
+    {
+        valid_ = gimbal_.report().mode == DualYawGimbal::Mode::RUNNING;
+        for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+        {
+            torque_[joint] = device::JointLink::command(joints_[joint], now).torque_newton_meter;
+        }
+    }
+
+    /** 云台板的一拍，次序同 sentry_gimbal_dm_mc02 的任务表。 */
+    bool step_gimbal_board(const StepInput &in)
+    {
+        const hal::os::Microseconds now = hal::os::now_us();
+        publish_joints(in, true, now);
+        publish_attitude(in, now);
+        step_remote(now);
+        gimbal_.step(now);
+        gimbal_gate_.step(now);
+        read_gimbal(now);
+        gimbal_link_.step(now);
+        finish_link();
+        mock::advance_us(DT_US);
+        return true;
+    }
+
+    /** 底盘板的一拍，次序同 sentry_chassis_dm_mc01 的任务表；姿态是底盘板自己的 IMU。 */
+    bool step_chassis_board(const StepInput &in)
+    {
+        const hal::os::Microseconds now = hal::os::now_us();
+        publish_attitude(in, now);
+        if (!wheels_.receive(in.wheel_angle, in.wheel_rate, false))
+        {
+            return false;
+        }
+        chassis_.step(now);
+        status_.step(now);
+        gate_.step(now);
+        if (!wheels_.transmit(now, wheel_torque_))
+        {
+            return false;
+        }
+        chassis_link_.step(now);
+        finish_link();
+        mock::advance_us(DT_US);
+        return true;
+    }
+
+    /** 取走这一拍发出的链路字节。一帧约 0.35 ms，下一拍之前发得完。 */
+    void finish_link()
+    {
+        link_length_ = 0U;
+        if (link_uart_.write_pending() && link_uart_.complete_write())
+        {
+            link_length_ = link_uart_.take_written(link_bytes_.data(), link_bytes_.size());
+        }
+    }
+
     bool init_script()
     {
         command_ = topics::command::gimbal.claim_publisher();
@@ -429,12 +601,19 @@ class Sil
         publish_chassis_ = !available || !publish_chassis_;
     }
 
+    Board board_{Board::WHOLE};
     bool remote_mode_{false};
     int remote_tick_{0};
     mock::uart::Port uart_{};
     remote::Remote remote_{uart_};
     command::Arbiter arbiter_{};
     actuator::SafetyGate gimbal_gate_{};
+    mock::uart::Port link_uart_{};
+    board_link::GimbalNode gimbal_link_{};
+    board_link::ChassisNode chassis_link_{};
+    chassis::Status status_{};
+    std::array<std::uint8_t, hal::uart::MAX_WRITE_LENGTH> link_bytes_{};
+    std::size_t link_length_{0U};
     topic::Subscriber<topics::command::Chassis> chassis_monitor_{topics::command::chassis};
     std::array<device::Joint *, JOINTS> gimbal_axes_{};
     std::array<device::Joint *, chassis::OmniChassis::WHEEL_COUNT> axes_{};
@@ -516,6 +695,15 @@ int main()
             }
             continue;
         }
+        if (std::strncmp(line, "board", 5U) == 0)
+        {
+            if (!sil.write_board())
+            {
+                std::printf("error 没有分板\n");
+                std::fflush(stdout);
+            }
+            continue;
+        }
         if (sil::handle_excitation(line, sil.gimbal()))
         {
             continue;
@@ -531,6 +719,13 @@ int main()
             }
             StepInput input{};
             std::memcpy(&input, values.data(), sizeof(input));
+            const char *link = std::strstr(line, " link ");
+            if (link != nullptr && !sil.receive_link(link + 6))
+            {
+                std::printf("error link 只在分板时用，后面是十六进制字节\n");
+                std::fflush(stdout);
+                continue;
+            }
             if (!sil.step(input))
             {
                 std::puts("error 底盘 CAN 收发失败");
