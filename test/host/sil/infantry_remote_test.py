@@ -43,10 +43,12 @@ CHASSIS_TORQUE = slice(21, 29)
 
 
 class Rig:
-    def __init__(self, options):
+    def __init__(self, options, setup=()):
         self.process = subprocess.Popen(
             [sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
         )
+        for line in setup:
+            assert self.ask(f"setup {line}") == "ok"
         assert self.ask(f"init {options}") == f"ok {FIELDS}"
         self.channels = [CENTER] * 16
         for channel, value in REST.items():
@@ -172,6 +174,20 @@ def main():
         rig.arm()
     assert rig.status[2] == 0  # 一帧都没有拒收
     assert rig.ask("reset").startswith("error")
+    rig.close()
+
+    # 云台零点没标定（给了电机侧的占位参数、没给 calibrated）：放开安全门后云台不出力，
+    # 大 yaw 角不可信，底盘也不跟随（指令 DISABLED，八个关节不出力）
+    rig = Rig("PL truth remote", ("gimbal 1 0 0 1 0 0 1 0 1.34 1 0 -0.65",))
+    rig.joints = [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+    ]  # 大 yaw 电机角 1 rad，固件按占位零点当成关节角 1 rad
+    rig.arm()
+    assert rig.row[VALID] == 0 and rig.row[MODE] == DISABLED
+    assert not any(rig.row[8:12]) and not any(rig.row[CHASSIS_TORQUE])
     rig.close()
 
     # 剧本模式不接受串口字节；力控分配组不能进遥控模式

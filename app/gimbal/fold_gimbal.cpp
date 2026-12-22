@@ -712,7 +712,9 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
     state.pitch_target_rad = pitch_target_rad_;
     state.yaw_joint_rad = big_yaw.position_rad;
     state.yaw_joint_rate = big_yaw.velocity_rad_per_second;
-    state.yaw_joint_valid = big_yaw.online && big_yaw.feedback_valid && big_yaw.position_absolute;
+    // 零点没标定时关节角是按占位零点算的：底盘拿它跟随会转向错误的"前方"，所以报不可信，底盘保持 DISABLED
+    state.yaw_joint_valid =
+        config_.parameters.joints_calibrated && big_yaw.online && big_yaw.feedback_valid && big_yaw.position_absolute;
     state.spin_permitted = spin_permitted_;
     state.chassis_inhibited = engaged;
     state.timestamp_us = now;

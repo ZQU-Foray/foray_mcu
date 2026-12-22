@@ -24,10 +24,12 @@ def encode(channels, sequence, flags=0):
 
 
 class Rig:
-    def __init__(self, options):
+    def __init__(self, options, setup=()):
         self.process = subprocess.Popen(
             [sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
         )
+        for line in setup:
+            assert self.ask(f"setup {line}") == "ok"
         assert self.ask(f"init {options}") == "ok 29"
         self.channels = [CENTER] * 16
         for channel, value in REST.items():
@@ -131,6 +133,17 @@ def main():
     assert rig.run(100).row[1] == FREE
     rig.channels[CHASSIS] = UP
     assert rig.run(100).row[1] == FOLLOW
+    rig.close()
+
+    # 云台零点没标定（给了电机侧的占位参数、没给 calibrated）：放开安全门后云台不出力，
+    # 大 yaw 角不可信，底盘也不跟随（指令 DISABLED，轮不出力）
+    rig = Rig("P remote", ("gimbal 1 0 0 1 0 0 1 0 -0.3",))
+    rig.channels[RUN] = DOWN
+    rig.run(200)
+    rig.channels[RUN] = UP
+    assert rig.run(300).released()
+    assert rig.row[0] == 0 and rig.row[1] == DISABLED
+    assert not any(rig.row[4:7]) and not any(rig.row[15:19])
     rig.close()
 
     # 剧本模式不接受串口字节

@@ -3,11 +3,12 @@
 
 // 两种多关节云台共用的场景：反馈帧经 mock CAN 进真的 DjiMotor，看最后发到总线上的电流。
 // 断流：大疆协议的电调没有使能确认，断了反馈时 available、enabled 仍为真，只有 online、feedback_valid 会变。
-// 未标定：参数里的方向与零点还是占位时，关节都在线、安全门放开也不出力。
+// 未标定：参数里的方向与零点还是占位时，关节都在线、安全门放开也不出力，大 yaw 角报不可信（底盘不跟随）。
 #include "driver/can_bus/can_bus.hpp"
 #include "driver/motor/dji/dji_models.hpp"
 #include "mock_hal.hpp"
 #include "mock_os.hpp"
+#include "topics/gimbal.hpp"
 #include "topics/imu.hpp"
 #include "utils/math/basic_math.hpp"
 
@@ -120,6 +121,8 @@ int run_feedback_loss(topic::Publisher<topics::imu::Attitude> &attitude,
     static Rig rig{attitude};
     assert(rig.init(parameters));
     const auto &report = rig.gimbal.report();
+    topic::Subscriber<topics::gimbal::State> state{topics::gimbal::state};
+    topics::gimbal::State message{};
 
     rig.alive[Rig::JOINTS - 1U] = false;
     for (int tick = 0; tick < 300; ++tick)
@@ -137,6 +140,7 @@ int run_feedback_loss(topic::Publisher<topics::imu::Attitude> &attitude,
             rig.tick();
         }
         assert(rig.running() && rig.output);
+        assert(state.update(message) && message.yaw_joint_valid); // 已标定、在线：大 yaw 角可信
         // 从接回来时的角度重新开始，不追断开之前的目标
         for (std::size_t joint = 0U; joint < Rig::JOINTS; ++joint)
         {
@@ -183,11 +187,14 @@ int run_uncalibrated(topic::Publisher<topics::imu::Attitude> &attitude, typename
     {
         rig.angle[joint] = 2.0F + 0.5F * static_cast<float>(joint);
     }
+    topic::Subscriber<topics::gimbal::State> state{topics::gimbal::state};
     for (int tick = 0; tick < 1000; ++tick)
     {
         rig.tick();
         assert(!rig.running() && !rig.output);
         assert(report.last_disable_reason == Reason::UNCALIBRATED);
+        topics::gimbal::State message{};
+        assert(state.update(message) && !message.yaw_joint_valid);
     }
     return 0;
 }
