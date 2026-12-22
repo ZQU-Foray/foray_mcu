@@ -194,6 +194,60 @@ void test_deploy_and_spin()
     assert(out.chassis == ChassisMode::FREE);
 }
 
+/** 折叠电机的测量固定在 motor（其余关节理想跟随）跑 ticks 拍，返回最后一拍批准的底盘模式。 */
+ChassisMode
+hold_fold(FoldPosture &posture, FoldPosture::Measurement &m, float motor, int ticks, FoldPosture::Output &out)
+{
+    for (int tick = 0; tick < ticks; ++tick)
+    {
+        m.angle_rad[FoldPosture::FOLD_MOTOR] = motor;
+        m.rate[FoldPosture::FOLD_MOTOR] = 0.0F;
+        assert(posture.step(request(true, ChassisMode::SPIN), m, DT, out));
+        follow(m, out);
+    }
+    return out.chassis;
+}
+
+// 展开锁止按实测确认：重新使能要重新确认，偏离超过两倍容差并持续 settle_time 才撤销，回来后再确认
+void test_lock()
+{
+    const float tolerance = parameters().settle_tolerance_rad;            // 0.02
+    const int settle = static_cast<int>(parameters().settle_time_s / DT); // 100 拍
+    FoldPosture::Output out{};
+
+    // 重新使能时就在展开位：判成展开、空闲，但要保持 settle_time 才锁止、才批准小陀螺
+    FoldPosture posture = make();
+    FoldPosture::Measurement m = at(0, 0, DEPLOYED_MOTOR, -1.0F);
+    posture.reset(m);
+    assert(hold_fold(posture, m, DEPLOYED_MOTOR, settle - 5, out) == ChassisMode::FOLLOW);
+    assert(out.fold == Fold::DEPLOYED && out.stage == Stage::IDLE && !out.locked);
+    assert(hold_fold(posture, m, DEPLOYED_MOTOR, 10, out) == ChassisMode::SPIN && out.locked);
+
+    // 重新使能时偏了 1.5 倍容差（复位还判成展开，但到不了锁止的容差）：一直不批准
+    FoldPosture offset = make();
+    FoldPosture::Measurement n = at(0, 0, DEPLOYED_MOTOR - 1.5F * tolerance, -1.0F);
+    offset.reset(n);
+    assert(hold_fold(offset, n, DEPLOYED_MOTOR - 1.5F * tolerance, 1000, out) == ChassisMode::FOLLOW);
+    assert(out.fold == Fold::DEPLOYED && !out.locked);
+
+    // 锁止后：两倍容差以内的跟踪误差不撤销
+    assert(hold_fold(posture, m, DEPLOYED_MOTOR - 1.5F * tolerance, 1000, out) == ChassisMode::SPIN);
+    // 偏离超过两倍容差，短于 settle_time 不撤销；持续够了就撤销，退回跟随，但不自己收起
+    assert(hold_fold(posture, m, DEPLOYED_MOTOR - 0.1F, settle - 5, out) == ChassisMode::SPIN);
+    assert(hold_fold(posture, m, DEPLOYED_MOTOR, 10, out) == ChassisMode::SPIN);
+    assert(hold_fold(posture, m, DEPLOYED_MOTOR - 0.1F, settle + 2, out) == ChassisMode::FOLLOW);
+    assert(out.fold == Fold::DEPLOYED && out.stage == Stage::IDLE && !out.locked);
+    assert(near(out.joints[FoldPosture::FOLD_MOTOR].angle_rad, DEPLOYED_MOTOR)); // 折叠照旧保持在展开位
+    // 回到展开位：保持 settle_time 后重新锁止
+    assert(hold_fold(posture, m, DEPLOYED_MOTOR, settle - 5, out) == ChassisMode::FOLLOW);
+    assert(hold_fold(posture, m, DEPLOYED_MOTOR, 10, out) == ChassisMode::SPIN);
+
+    // 请求收起的那一拍撤销锁止（底盘没在转，这一拍就从等停转进到准备）
+    m.angle_rad[FoldPosture::FOLD_MOTOR] = DEPLOYED_MOTOR;
+    assert(posture.step(request(false, ChassisMode::SPIN), m, DT, out));
+    assert(!out.locked && out.chassis == ChassisMode::FOLLOW && out.fold == Fold::STOWING);
+}
+
 void test_stow_waits_for_spin()
 {
     FoldPosture posture = make();
@@ -317,8 +371,11 @@ void test_window_ratchet()
     FoldPosture::Measurement m = at(2.0F, 0, DEPLOYED_MOTOR, -1.0F);
     posture.reset(m);
     FoldPosture::Output out{};
-    // 小陀螺中 θ = 2.0 rad
-    assert(posture.step(request(true, ChassisMode::SPIN, 2.0F), m, DT, out));
+    // 小陀螺中 θ = 2.0 rad（复位后先保持 settle_time 确认展开锁止）
+    for (int tick = 0; tick <= static_cast<int>(parameters().settle_time_s / DT); ++tick)
+    {
+        assert(posture.step(request(true, ChassisMode::SPIN, 2.0F), m, DT, out));
+    }
     assert(out.chassis == ChassisMode::SPIN);
 
     // 退出小陀螺：允许范围从 2.0 起，不把大 yaw 拽回窗口
@@ -403,7 +460,11 @@ void test_big_yaw_continuous()
     m.chassis_yaw_rad = 20.0F + 0.1F;
     posture.reset(m);
     FoldPosture::Output out{};
-    assert(posture.step(request(true, ChassisMode::SPIN, 0.05F), m, DT, out));
+    // 复位后先保持 settle_time 确认展开锁止（关节不动），之后才是小陀螺
+    for (int tick = 0; tick <= static_cast<int>(parameters().settle_time_s / DT); ++tick)
+    {
+        assert(posture.step(request(true, ChassisMode::SPIN, 0.05F), m, DT, out));
+    }
     assert(out.chassis == ChassisMode::SPIN);
     // 目标在测量值附近（只走不到半圈），不会把累计的圈数倒转回去
     settle(posture, m, request(true, ChassisMode::SPIN, 0.05F), out);
@@ -476,6 +537,7 @@ int main()
     test_parameters();
     test_reset();
     test_deploy_and_spin();
+    test_lock();
     test_stow_waits_for_spin();
     test_reverse_midway();
     test_follow_window();

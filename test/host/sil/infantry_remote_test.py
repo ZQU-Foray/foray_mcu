@@ -106,6 +106,66 @@ class Rig:
         self.process.communicate("quit\n", timeout=5)
 
 
+def hold_fold(rig, motor, ticks, pitch=None):
+    """每拍把折叠电机的反馈固定在 motor（其余关节照常理想跟随），返回第一次进入 SPIN 的拍号。"""
+    first = None
+    for tick in range(ticks):
+        rig.joints[2] = motor
+        if pitch is not None:
+            rig.joints[3] = pitch
+        rig.run(1)
+        if first is None and rig.row[MODE] == SPIN:
+            first = tick
+    return first
+
+
+def toggle_spin(rig, motor, pitch=None):
+    """底盘拨杆从小陀螺档拨开再拨回来（重新请求）。"""
+    rig.channels[CHASSIS] = UP
+    hold_fold(rig, motor, 50, pitch)
+    rig.channels[CHASSIS] = DOWN
+
+
+def fold_lock():
+    """折叠的锁止要按实时测量确认：重新使能、偏离展开位都不能直接批准小陀螺（Codex 复审的 A、B 两条）。"""
+    deployed = 2.6616
+    # A：重新使能时已经请求了展开与小陀螺
+    for motor in (2.61, deployed):
+        rig = Rig("PL truth remote")
+        rig.channels[FOURTH] = UP
+        rig.channels[CHASSIS] = DOWN
+        rig.channels[RUN] = DOWN
+        rig.joints = [0.0, 0.0, motor, -1.06]
+        rig.run(150)
+        rig.channels[RUN] = UP
+        # 2.61 离展开位 0.052 rad，确认不了锁止；展开位上也不接着上电前就拨着的小陀螺
+        assert hold_fold(rig, motor, 400, -1.06) is None, motor
+        toggle_spin(rig, motor, -1.06)
+        first = hold_fold(rig, motor, 400, -1.06)
+        assert (first is None) == (motor != deployed), (motor, first)
+        rig.close()
+
+    # B：正常展开之后折叠偏离
+    rig = Rig("PL truth remote")
+    rig.arm()
+    rig.channels[FOURTH] = UP
+    rig.run(2500)
+    assert rig.row[FOLD] == DEPLOYED and rig.row[MODE] == FOLLOW
+    hold_fold(rig, 2.40, 300)
+    rig.channels[CHASSIS] = DOWN
+    assert hold_fold(rig, 2.40, 400) is None  # 偏离时新的小陀螺请求不批准
+    rig.channels[CHASSIS] = UP
+    hold_fold(rig, deployed, 300)  # 回到展开位，重新确认锁止
+    rig.channels[CHASSIS] = DOWN
+    assert hold_fold(rig, deployed, 300) is not None
+    hold_fold(rig, 2.40, 400)  # 自转中偏离：退出小陀螺
+    assert rig.row[MODE] == FOLLOW
+    assert hold_fold(rig, deployed, 500) is None  # 回到展开位也不自己重新开始
+    toggle_spin(rig, deployed)
+    assert hold_fold(rig, deployed, 400) is not None
+    rig.close()
+
+
 def main():
     rig = Rig("PL truth remote")
     # 上电时运行拨杆已经在上档：连上了也不放开，要拨回下档再拨上
@@ -175,6 +235,8 @@ def main():
     assert rig.status[2] == 0  # 一帧都没有拒收
     assert rig.ask("reset").startswith("error")
     rig.close()
+
+    fold_lock()
 
     # 云台零点没标定（给了电机侧的占位参数、没给 calibrated）：放开安全门后云台不出力，
     # 大 yaw 角不可信，底盘也不跟随（指令 DISABLED，八个关节不出力）

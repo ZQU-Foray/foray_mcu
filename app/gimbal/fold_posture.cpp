@@ -101,6 +101,10 @@ void FoldPosture::reset(const Measurement &measurement) noexcept
     const float near = 2.0F * parameters_.settle_tolerance_rad;
     profile_rate_ = 0.0F;
     settle_elapsed_s_ = 0.0F;
+    // 停在展开位附近只表示"从这里接着保持"，锁止要按实测重新确认（见 update_lock）
+    locked_ = false;
+    lock_elapsed_s_ = 0.0F;
+    unlock_elapsed_s_ = 0.0F;
     yaw_.reset(measurement.angle_rad[BIG_YAW]);
     float fold = 0.0F;
     float ratio = 0.0F;
@@ -145,6 +149,39 @@ FoldPosture::Range FoldPosture::pitch_range() const noexcept
 FoldPosture::Range FoldPosture::small_yaw_range() const noexcept
 {
     return fold_ == Fold::DEPLOYED ? parameters_.small_yaw_deployed : parameters_.small_yaw_stowed;
+}
+
+void FoldPosture::update_lock(const float motor, const float dt) noexcept
+{
+    if (fold_ != Fold::DEPLOYED || stage_ != Stage::IDLE)
+    {
+        locked_ = false;
+        lock_elapsed_s_ = 0.0F;
+        unlock_elapsed_s_ = 0.0F;
+        return;
+    }
+    const float error = std::fabs(motor - parameters_.deployed_motor_rad);
+    const float tolerance = parameters_.settle_tolerance_rad;
+    if (locked_)
+    {
+        // 一般的跟踪误差不撤销：超过两倍容差、持续到位保持那么久才撤销
+        unlock_elapsed_s_ = error > 2.0F * tolerance ? unlock_elapsed_s_ + dt : 0.0F;
+        if (unlock_elapsed_s_ >= parameters_.settle_time_s)
+        {
+            locked_ = false;
+            lock_elapsed_s_ = 0.0F;
+            unlock_elapsed_s_ = 0.0F;
+        }
+    }
+    else
+    {
+        lock_elapsed_s_ = error <= tolerance ? lock_elapsed_s_ + dt : 0.0F;
+        if (lock_elapsed_s_ >= parameters_.settle_time_s)
+        {
+            locked_ = true;
+            unlock_elapsed_s_ = 0.0F;
+        }
+    }
 }
 
 void FoldPosture::start_transition(const Fold fold) noexcept
@@ -313,13 +350,18 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
         {
             fold_ = fold_ == Fold::DEPLOYING ? Fold::DEPLOYED : Fold::STOWED;
             stage_ = Stage::IDLE;
+            // 到位保持就是锁止确认：展开完成的这一拍起许可
+            locked_ = fold_ == Fold::DEPLOYED;
+            lock_elapsed_s_ = 0.0F;
+            unlock_elapsed_s_ = 0.0F;
         }
         break;
     }
+    update_lock(measurement.angle_rad[FOLD_MOTOR], dt);
 
     // ---- 底盘模式：小陀螺只在展开锁止后批准 ----
     ChassisMode chassis = request.chassis;
-    if (chassis == ChassisMode::SPIN && !(fold_ == Fold::DEPLOYED && stage_ == Stage::IDLE && request.deploy))
+    if (chassis == ChassisMode::SPIN && !(locked_ && request.deploy))
     {
         chassis = ChassisMode::FOLLOW;
     }
@@ -378,6 +420,7 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
     output.fold_ratio = ratio;
     output.follow_bound_rad = yaw_output.follow_bound_rad;
     output.aiming = aiming;
+    output.locked = locked_;
     return true;
 }
 

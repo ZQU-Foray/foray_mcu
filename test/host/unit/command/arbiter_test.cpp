@@ -724,8 +724,11 @@ int scenario_spin_interlock(Publishers &publishers)
     rig.step_drive(0.0F, 0.0F, true, false, true, true, true);
     assert(rig.last_command().deploy);
     assert(rig.last_chassis().mode == topics::command::ChassisMode::FOLLOW);
-    // 展开锁止后云台许可：小陀螺
+    // 展开锁止后云台许可：小陀螺档一直拨着的不算，要拨开再拨回来
     rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, true);
+    rig.step_drive(0.0F, 0.0F, true, false, true, true, true);
+    assert(rig.last_chassis().mode == topics::command::ChassisMode::FOLLOW);
+    rig.step_drive(0.0F, 0.0F, false, false, true, true, true);
     rig.step_drive(0.0F, 0.0F, true, false, true, true, true);
     assert(rig.last_chassis().mode == topics::command::ChassisMode::SPIN);
     assert(near(rig.last_chassis().wz, SPIN_RATE));
@@ -734,6 +737,40 @@ int scenario_spin_interlock(Publishers &publishers)
     rig.step_drive(0.0F, 0.0F, true, false, true, true, false);
     assert(rig.last_chassis().mode == topics::command::ChassisMode::FOLLOW);
     assert(!rig.last_command().deploy);
+    return 0;
+}
+
+// 小陀螺被拒绝或被撤回之后，要拨开再拨回来才重新批准：云台恢复许可时不自己重新开始自转
+int scenario_spin_latch(Publishers &publishers)
+{
+    using topics::command::ChassisMode;
+    Rig rig{publishers};
+    assert(rig.init());
+    rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, true);
+    rig.step_drive(0.0F, 0.0F, true);
+    assert(rig.last_chassis().mode == ChassisMode::SPIN); // 许可时拨上：批准
+    // 云台撤回许可（折叠失去锁止）：退回跟随；恢复许可时还拨着也不重新开始
+    rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, false);
+    rig.step_drive(0.0F, 0.0F, true);
+    assert(rig.last_chassis().mode == ChassisMode::FOLLOW);
+    rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, true);
+    for (int tick = 0; tick < 10; ++tick)
+    {
+        rig.step_drive(0.0F, 0.0F, true);
+        assert(rig.last_chassis().mode == ChassisMode::FOLLOW);
+    }
+    rig.step_drive(0.0F, 0.0F, false);
+    assert(rig.last_chassis().mode == ChassisMode::FOLLOW);
+    rig.step_drive(0.0F, 0.0F, true);
+    assert(rig.last_chassis().mode == ChassisMode::SPIN);
+    // 运行拨杆拨下再拨上：小陀螺档一直拨着的不接着转
+    rig.step_drive(0.0F, 0.0F, true, false, false);
+    assert(rig.last_chassis().mode == ChassisMode::DISABLED);
+    rig.step_drive(0.0F, 0.0F, true, false, true);
+    assert(rig.last_chassis().mode == ChassisMode::FOLLOW);
+    rig.step_drive(0.0F, 0.0F, false);
+    rig.step_drive(0.0F, 0.0F, true);
+    assert(rig.last_chassis().mode == ChassisMode::SPIN);
     return 0;
 }
 
@@ -955,7 +992,7 @@ int main(int argc, char **argv)
             "用法：%s run_baseline|pc_direct_arm|pc_direct_engage|pc_direct_estop|failsafe|input_timeout|auto_aim|"
             "no_engage|pc_invalid|manual|engage_range|"
             "engage_wrap|engage_jump|toggle|toggle_initial|manual_clamp|idle|extrapolate|chassis_drive|"
-            "chassis_modes|spin_interlock|chassis_clamp|chassis_disabled|chassis_pc_direct|chassis_lock|"
+            "chassis_modes|spin_interlock|spin_latch|chassis_clamp|chassis_disabled|chassis_pc_direct|chassis_lock|"
             "engage_without_fire|reject\n",
             argv[0]);
         return 2;
@@ -1052,6 +1089,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "chassis_disabled") == 0)
     {
         return scenario_chassis_disabled(publishers);
+    }
+    if (std::strcmp(scenario, "spin_latch") == 0)
+    {
+        return scenario_spin_latch(publishers);
     }
     if (std::strcmp(scenario, "chassis_lock") == 0)
     {

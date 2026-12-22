@@ -697,9 +697,8 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
         yaw_target_rad_ = derived.barrel_yaw_rad;
         pitch_target_rad_ = derived.barrel_pitch_rad;
     }
-    // 请求收起的那一拍姿态管理就离开了"展开、空闲"（开始收起或等底盘停转），不用再看展开请求
-    spin_permitted_ = running && !engaged && posture_output_.fold == FoldPosture::Fold::DEPLOYED &&
-                      posture_output_.stage == FoldPosture::Stage::IDLE;
+    // 展开锁止按实测确认（姿态管理）；请求收起的那一拍就离开了"展开、空闲"，锁止随即撤销，不用再看展开请求
+    spin_permitted_ = running && !engaged && posture_output_.locked;
 
     const device::JointState &big_yaw = config_.joints[FoldPosture::BIG_YAW]->state();
     topics::gimbal::State state{};

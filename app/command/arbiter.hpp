@@ -181,7 +181,7 @@ struct Report
  * - 底盘指令：不在运行、CHASSIS_LOCK 成立（只开云台）、PC 直控（只给云台台架用）、没收到过 `gimbal.state`
  *   或关节角不可信 → DISABLED
  *   （不知道云台朝哪，就不知道"前"是哪个方向）；其余按 SPIN → FREE → FOLLOW 的顺序取模式（SPIN 还要
- *   `gimbal.state.spin_permitted`：折叠云台收起时不许小陀螺），
+ *   `gimbal.state.spin_permitted`：折叠云台收起时不许小陀螺；被拒绝或撤回过的请求要拨开再拨回来），
  *   速度来自 `ChassisDrive` 的两根摇杆，SPIN 的 wz 是 `spin_rate`，FOLLOW 与 FREE 的 wz 为 0。
  *   θ、θ̇ 取 `gimbal.state` 的 yaw 关节（θ 回绕到 (−π, π]），DISABLED 时也照填。
  *
@@ -231,6 +231,7 @@ class Arbiter final
     bool run_known_{false};
     bool run_last_{false};
     bool engaged_{false};
+    bool spin_blocked_{false}; // 小陀螺请求被拒绝或撤回过，要先松开
     bool was_running_{false};
     bool resync_bindings_{false}; // 刚上电或刚重连：这一拍只记下各绑定按没按，不让 TOGGLE 翻转
     hal::os::Microseconds init_us_{0U}; // PC_DIRECT 从这个时刻起算自动确认的延迟

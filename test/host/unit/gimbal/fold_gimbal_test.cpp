@@ -342,10 +342,13 @@ int scenario_spin_permitted(Publishers &publishers)
     rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, false);
     rig.run(1);
     assert(!report.spin_permitted);
-    // 安全门锁住（关节不可用）：不出力，不许可
+    // 马上又请求展开（折叠还没离开展开位）：锁止要重新确认，到位保持 0.1 s 之后才许可
     rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, true);
     rig.run(5);
+    assert(!report.spin_permitted);
+    rig.run(110);
     assert(report.spin_permitted);
+    // 安全门锁住（关节不可用）：不出力，不许可
     for (device::Joint &joint : rig.joints)
     {
         joint.set_inhibited(true);
