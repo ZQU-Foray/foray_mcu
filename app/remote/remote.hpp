@@ -27,6 +27,9 @@ inline constexpr std::uint8_t NO_CHANNEL{0xFFU};
  * 失控保护帧或超过 `frame_timeout_us` 没有正常帧时 `connected` 为假，摇杆与拨杆保持上一份正常值
  * （失控帧里的值是接收机预设的，不可信）。
  *
+ * 帧边界靠帧间空闲认：某一轮 step() 没读到字节就算线路空过（见 `protocol::SbusParser`）。所以周期要大于一个
+ * 字节的时间、小于帧间空闲（14 ms 一帧的接收机约 11 ms），上电后第一次空闲之前的字节都不用。
+ *
  * 上电后按固定周期（如 5 ms）调用 step()。能力零 RTOS，UART 端口由组合根在构造时注入。
  */
 class Remote final
