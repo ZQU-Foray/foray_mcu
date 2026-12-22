@@ -190,6 +190,7 @@ python tool/robot_model/plot_chassis.py build/force-run/sensors-A1-G0.npz --star
 | `drive_sentry.py` | 用真遥控器开仿真里的哨兵：`test_sentry_sil` 的遥控模式多跑固件的 `Remote`、`Arbiter`、两个 `SafetyGate`；`--check` 不开窗口、按内置剧本核对 |
 | `board_pair.py` | 把哨兵的云台板、底盘板放在两个 `test_sentry_sil` 进程里，中间只传板间链路的字节；可以丢帧、坏字节、断线、单独重启一块板 |
 | `sbus_source.py` | 遥控字节的来源：DM-MC02 透传固件的 USB 串口、录下的文件、内置剧本 |
+| `blind_sentry.py` | 哨兵的完整盲测：藏起方向、零点、电调 ID、惯量、摩擦、质心，只用现场工具标定、辨识、回填，再用遥控剧本开起来（`--seed N`；`--skip-calibration` 是不标定的对照，应当不通过） |
 | `ident_gimbal.py` | 云台辨识的盲测：随机改掉惯量、摩擦、质心，加延迟与量化，只用上车那套激励与拟合找回来（`--robot sentry\|infantry --seed N`；要多装 scipy） |
 | `realism.py` | 非理想项：关节摩擦、力矩延迟、编码器与转速量化、陀螺噪声，数值与来源写在文件开头；两车演示、遥控仿真默认加（`--ideal` 关掉），盲测也用它 |
 | `sentry/cad_export/` | SolidWorks 导出（**不入库**），从负责人电脑上的导出目录复制 |
@@ -239,7 +240,8 @@ python tool/robot_model/drive_sentry.py --link-loss 0.05   # 板间链路丢 5% 
 - 固件靠帧间空闲认帧边界，所以读串口在单独的进程里打时间戳，仿真晚 30 ms 按原来的间隔取；卡顿时攒下的旧字节丢掉。
 - 小 yaw、pitch 的撞块角度在加载时补上（`sentry.xml` 里没有限位）。
 - **板间链路**：默认云台板、底盘板各一个进程，跑固件的 `GimbalNode`、`ChassisNode`，按 1 Mbps 算到达时刻。断线后 51 ms 底盘锁住、云台照常，接回来要重新拨总开关。没有模拟半双工冲突、收发切换、两块板的时钟偏差。
-- **没有经过**：云台电机的 CAN 收发、板上的任务时序。云台力矩上限是仿真的 7 N·m，不是 profile 的 3 N·m。加 `--ideal` 时关节没有库仑摩擦，锁住后车会滑行、云台会慢慢漂。
+- **云台参数**：遥控与分板用固件 profile 的快照（默认 PID、力矩上限 3 N·m，`export_chassis.py` 生成），分板时三个关节也走模拟 CAN 与 `DjiMotor`。`demo_sentry.py` 仍用仿真整定的 LQR 与 7 N·m。
+- **没有经过**：板上的任务时序、达妙一拖四的真实行为。加 `--ideal` 时关节没有库仑摩擦，锁住后车会滑行、云台会慢慢漂。
 
 ### 待核对（哨兵）
 

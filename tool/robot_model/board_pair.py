@@ -29,7 +29,9 @@ CHASSIS_GATE = 14  # remote 回答里底盘安全门的位置
 class Process:
     """一个仿真进程：一行请求，一行回答。"""
 
-    def __init__(self, path: Path, options: str, expected: str) -> None:
+    def __init__(
+        self, path: Path, options: str, expected: str, setup: tuple[str, ...] = ()
+    ) -> None:
         self.process = subprocess.Popen(
             [str(path)],
             stdin=subprocess.PIPE,
@@ -37,6 +39,8 @@ class Process:
             text=True,
             bufsize=1,
         )
+        for line in setup:
+            self.ask(f"setup {line}")
         reply = self.ask(f"init {options}")
         if reply != expected:
             self.close()
@@ -104,7 +108,15 @@ class Wire:
 
 
 class BoardPair:
-    def __init__(self, path: Path, law: str, faults: Faults | None = None) -> None:
+    def __init__(
+        self,
+        path: Path,
+        law: str,
+        faults: Faults | None = None,
+        setup: dict[str, tuple[str, ...]] | None = None,
+    ) -> None:
+        """setup：gimbal、chassis 各自的固件参数（test_sentry_sil 的 setup 命令），相当于烧录时的 params.hpp。"""
+        self.setup = setup or {}
         self.faults = faults or Faults()
         self.random = random.Random(self.faults.seed)
         self.path, self.law = path, law
@@ -116,7 +128,9 @@ class BoardPair:
         self.chassis_imu: list[float] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
     def _start(self, board: str) -> Process:
-        return Process(self.path, f"{self.law} {board}", f"ok {FIELDS}")
+        return Process(
+            self.path, f"{self.law} {board}", f"ok {FIELDS}", self.setup.get(board, ())
+        )
 
     def restart(self, board: str) -> None:
         """一块板掉电重启（gimbal 或 chassis），另一块照常；重启不占时间，是最难发现的情形。"""

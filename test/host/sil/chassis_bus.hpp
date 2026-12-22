@@ -14,17 +14,36 @@
 namespace infantry_chassis
 {
 
-// 一路 CAN 的四台电调。仿真只扮演电调端，主控端沿用固件驱动与关节换算。
-class ChassisBus
+/** 电机实际怎么装的：输入第 i 个电机的电调 ID、方向、零位。 */
+template <std::size_t Count>
+struct Assembly
+{
+    std::array<std::uint8_t, Count> ids{};
+    std::array<device::JointMechanics, Count> mechanics{};
+};
+
+// 一路 CAN 的几台电调（不超过一个控制帧）。仿真只扮演电调端，主控端沿用固件驱动与关节换算。
+// 不给 assembly 时按固件参数装配，输入输出是关节坐标；给了就按它换算，用来仿真"固件参数与实车不符"。
+template <std::size_t Count>
+class EscBus
 {
   public:
-    static constexpr std::size_t COUNT{protocol::DjiEsc::DEVICES_PER_FRAME};
+    static constexpr std::size_t COUNT{Count};
+    static_assert(COUNT <= protocol::DjiEsc::DEVICES_PER_FRAME, "一路总线只模拟一个控制帧");
     using Values = std::array<float, COUNT>;
 
-    ChassisBus(const device::DjiMotor::Model &model,
-               const std::array<std::uint8_t, COUNT> &ids,
-               const std::array<device::JointMechanics, COUNT> &mechanics)
-        : config_{make_config(model, ids, mechanics)}, driver_{bus_, config_}
+    EscBus(const device::DjiMotor::Model &model,
+           const std::array<std::uint8_t, COUNT> &ids,
+           const std::array<device::JointMechanics, COUNT> &mechanics)
+        : EscBus{model, ids, mechanics, Assembly<COUNT>{ids, mechanics}}
+    {
+    }
+
+    EscBus(const device::DjiMotor::Model &model,
+           const std::array<std::uint8_t, COUNT> &ids,
+           const std::array<device::JointMechanics, COUNT> &mechanics,
+           const Assembly<COUNT> &assembly)
+        : assembly_{assembly}, config_{make_config(model, ids, mechanics)}, driver_{bus_, config_}
     {
     }
 
@@ -33,7 +52,7 @@ class ChassisBus
         for (std::size_t i = 0; i < COUNT; ++i)
         {
             joints[i] = &joints_[i];
-            if (config_.motors[i].device_id > COUNT)
+            if (config_.motors[i].device_id > protocol::DjiEsc::DEVICES_PER_FRAME)
             {
                 return false;
             }
@@ -41,12 +60,17 @@ class ChassisBus
         return bus_.init() && driver_.init();
     }
 
+    [[nodiscard]] const device::Joint &joint(std::size_t index) const
+    {
+        return joints_[index];
+    }
+
     bool receive(const Values &angle, const Values &rate, bool reset)
     {
         for (std::size_t i = 0; i < COUNT; ++i)
         {
             const auto &motor = config_.motors[i];
-            const auto &m = motor.mechanics;
+            const auto &m = assembly_.mechanics[i];
             // MuJoCo 是关节坐标，反馈帧用转子坐标。先还原装配方向、零位，再过原生减速箱。
             const float ratio = static_cast<float>(m.direction) * m.gear_ratio;
             const float turns = motor.model.gear_ratio / (2.0F * math::PI);
@@ -57,7 +81,7 @@ class ChassisBus
             const auto speed = static_cast<std::uint16_t>(std::lround(std::clamp(rpm, -32768.0F, 32767.0F)));
             // 理想电流环：反馈上一拍发出的电流，复位清零。温度固定为 30 ℃。
             const std::uint16_t current = reset ? 0U : current_[i];
-            const auto id = motor.model.profile.dialect.feedback_identifier_base + motor.device_id;
+            const auto id = motor.model.profile.dialect.feedback_identifier_base + assembly_.ids[i];
             if (!can_.inject(id,
                              {static_cast<std::uint8_t>(raw >> 8),
                               static_cast<std::uint8_t>(raw),
@@ -92,11 +116,11 @@ class ChassisBus
             {
                 return false;
             }
-            const std::size_t slot = 2U * (motor.device_id - 1U);
+            const std::size_t slot = 2U * (assembly_.ids[i] - 1U);
             current_[i] = static_cast<std::uint16_t>((frame.data[slot] << 8U) | frame.data[slot + 1U]);
             const float ratio = protocol::DjiEsc::control_ratio(static_cast<std::int16_t>(current_[i]), spec);
-            torque[i] = ratio * motor.model.maximum_torque_newton_meter() * motor.mechanics.gear_ratio *
-                        static_cast<float>(motor.mechanics.direction);
+            torque[i] = ratio * motor.model.maximum_torque_newton_meter() * assembly_.mechanics[i].gear_ratio *
+                        static_cast<float>(assembly_.mechanics[i].direction);
         }
         return true;
     }
@@ -115,6 +139,7 @@ class ChassisBus
         return config;
     }
 
+    Assembly<COUNT> assembly_;
     mock::can::Bus can_{};
     device::CanBus bus_{can_};
     std::array<device::Joint, COUNT> joints_{};
@@ -122,6 +147,8 @@ class ChassisBus
     device::DjiMotor::Config config_;
     device::DjiMotor driver_;
 };
+
+using ChassisBus = EscBus<4U>;
 
 } // namespace infantry_chassis
 

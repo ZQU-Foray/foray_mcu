@@ -1,4 +1,4 @@
-"""导出底盘的电机与控制参数、哨兵的遥控标定与仲裁绑定快照，宿主测试不用链接产品配置。"""
+"""导出底盘的电机与控制参数、哨兵云台的参数、遥控标定与仲裁绑定快照，宿主测试不用链接产品配置。"""
 
 import argparse
 from pathlib import Path
@@ -23,6 +23,15 @@ ROBOTS = {
         "inline constexpr std::array<std::uint8_t, 4> WHEEL_ESC_ID",
         "inline constexpr chassis::OmniChassis::Parameters CHASSIS",
         ("chassis/chassis.hpp",),
+    ),
+    "sentry_gimbal": (
+        "config/profiles/sentry_gimbal_dm_mc02/params.hpp",
+        "test/host/sil/sentry_gimbal_params.hpp",
+        "sentry_gimbal_profile",
+        "哨兵云台",
+        "inline constexpr std::array<std::uint8_t, 3> GIMBAL_ESC_ID",
+        "inline constexpr gimbal::DualYawGimbal::Parameters GIMBAL",
+        ("driver/motor/joint.hpp", "gimbal/dual_yaw_gimbal.hpp"),
     ),
     "sentry_operator": (
         "config/profiles/sentry_gimbal_dm_mc02/params.hpp",

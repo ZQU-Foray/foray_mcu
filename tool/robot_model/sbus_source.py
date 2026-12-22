@@ -90,12 +90,12 @@ class Scripted(Replay):
             end = t + seconds
             while t < end:
                 if changed is not None:
-                    self.chunks.append((t, self._frame(changed, len(self.chunks))))
+                    self.chunks.append((t, self.frame(changed, len(self.chunks))))
                 t += FRAME_S
         self.duration = t
 
     @staticmethod
-    def _frame(changed: dict[int, int], index: int) -> bytes:
+    def frame(changed: dict[int, int], index: int) -> bytes:
         channels = [CENTER] * 16
         channels[RUN] = channels[SPRING] = LOW
         for channel, value in changed.items():

@@ -3,7 +3,8 @@
 
 C++（test_sentry_sil 的遥控模式）跑固件的 Remote、Arbiter、SafetyGate、DualYawGimbal、OmniChassis，
 通道标定与拨杆绑定是哨兵云台 profile 的快照。云台板、底盘板各一个进程，中间走固件的板间链路（board_pair.py），
---no-link 换回一个进程、底盘直接收指令。没有经过：云台电机的 CAN 收发、板上的任务时序、485 的收发切换。
+--no-link 换回一个进程、底盘直接收指令。云台三个关节走模拟 CAN 与
+DjiMotor，参数是 profile 的默认（PID、3 N·m）。没有经过：达妙一拖四的真实行为、板上的任务时序、485 的收发切换。
 
     python tool/robot_model/drive_sentry.py                      # 自动找 MC02 的串口，打开窗口
     python tool/robot_model/drive_sentry.py --replay capture.txt # 回放录下的字节（sbus_source.py 录）
@@ -72,6 +73,32 @@ class Status:
         )
 
 
+@dataclass
+class Assembly:
+    """实车是怎么装的：固件不知道，要靠标定找回来。电机角 = 零点 + 方向 × 关节角（各关节都是 1:1）。
+
+    wheels[k] 是电调 ID k + 1 实际装在哪个车轮上。
+    """
+
+    direction: dict[str, int]
+    zero: dict[str, float]
+    wheels: tuple[str, ...]
+
+    def motor(self, joints, values: list[float]) -> list[float]:
+        """关节坐标的角度、角速度 → 电机坐标；车轮按电调 ID 排。"""
+        count = len(joints)
+        angle, rate = dict(zip(joints, values)), dict(zip(joints, values[count:]))
+        order = self.wheels if joints[0] in self.wheels else joints
+        return [self.zero[j] + self.direction[j] * angle[j] for j in order] + [
+            self.direction[j] * rate[j] for j in order
+        ]
+
+    def joint(self, slot: str, torque: float) -> tuple[str, float]:
+        """第几路电机的力矩 → 实际转的关节与关节侧力矩。"""
+        name = self.wheels[sim.WHEELS.index(slot)] if slot in sim.WHEELS else slot
+        return name, self.direction[name] * torque
+
+
 class RemoteDemo(sim.Demo):
     def __init__(
         self,
@@ -81,11 +108,16 @@ class RemoteDemo(sim.Demo):
         source: Replay,
         link: Faults | None = None,
         chassis_imu: real.Realism | None = None,
+        model: mujoco.MjModel | None = None,
+        assembly: Assembly | None = None,
+        setup: dict[str, tuple[str, ...]] | None = None,
     ) -> None:
+        self.assembly = assembly  # None：实车与固件参数一致
+        self.setup = setup
         self.source = source
         self.link = link  # None：不分板，底盘直接收指令
         self.chassis_imu = chassis_imu  # 底盘板的 IMU 另有一份噪声
-        super().__init__(sil_path, law, realism=realism)
+        super().__init__(sil_path, law, model=model, realism=realism)
         for joint, stops in STOPS.items():
             index = self.model.joint(joint).id
             self.model.jnt_limited[index] = 1
@@ -96,8 +128,18 @@ class RemoteDemo(sim.Demo):
 
     def start_sil(self) -> Process | BoardPair:
         if self.link is not None:
-            return BoardPair(self.sil_path, self.law, self.link)
+            return BoardPair(self.sil_path, self.law, self.link, self.setup)
         return sim.Sil(self.sil_path, f"{self.law} remote")
+
+    def sense(self, joints) -> list[float]:
+        values = super().sense(joints)
+        return values if self.assembly is None else self.assembly.motor(joints, values)
+
+    def drive(self, joint: str, actuator: str, torque: float) -> None:
+        if self.assembly is not None:
+            joint, torque = self.assembly.joint(joint, torque)
+            actuator = joint
+        super().drive(joint, actuator, torque)
 
     def read_chassis_imu(self) -> list[float]:
         velocity = np.zeros(6)

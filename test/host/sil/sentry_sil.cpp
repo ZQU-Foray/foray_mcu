@@ -15,6 +15,10 @@
 //   step <STEP_FIELDS 个数> → 云台报告、底盘指令与状态、三个云台关节与四个轮的力矩（N·m）
 //   uart 十六进制  → ok                遥控模式：接收机串口收到的原始字节，下一次 step 之前生效
 //   remote         → 遥控、仲裁、安全门的状态，字段见 write_remote()
+//   setup 参数     → ok                init 之前用：换掉固件里的方向、零位、电调 ID、枪管质心，见 Sil::setup()
+//   joints         → 分板时本板各关节的在线、角度、力矩，见 write_joints()
+//   manual 四个力矩 → ok               底盘板（setup manual 之后）：各轮直接给力矩
+//   chassis_capture → ok、chassis_samples → 录制   底盘的 1 kHz 录制，见 write_chassis_capture()
 //   board          → 分板时本板的安全门与链路计数，字段见 write_board()
 //   reset          → ok                仿真复位：相当于实车重新使能（关节撤销一拍再放开）。遥控模式没有，要重启本程序
 //   excite、excitation、capture、samples → 单关节激励与录制，见 excitation_commands.hpp
@@ -26,8 +30,9 @@
 // chassis 跑 ChassisNode、SafetyGate、OmniChassis、Status，两边只交换 RS485 上的字节。step 一行末尾可以带
 // " link 十六进制"（这一拍收到的字节），回答末尾是 " link 十六进制"（这一拍发出的字节）；另一块板的字段填 0。
 // chassis 的姿态、角速度输入是底盘板自己的 IMU。分板没有 reset。
-// 字段顺序见下面的 StepInput、写出处。云台参数是仿真的初值，增益在仿真里整定；测试不能依赖 config，
-// 与 config/profiles/sentry_gimbal_dm_mc02/params.hpp 手工保持一致（力矩上限除外：台架先用 3 N·m，仿真用 7）。
+// 云台板的三个关节也走模拟 CAN 与 DjiMotor；单进程时直接接到仿真的电机上。
+// 字段顺序见下面的 StepInput、写出处。云台参数：遥控与分板用哨兵云台 profile 的快照（默认 PID、力矩上限 3 N·m）；
+// 剧本模式用仿真整定的增益与 7 N·m，手工与 profile 对照。
 #include "actuator/safety_gate.hpp"
 #include "board_link/chassis_node.hpp"
 #include "board_link/gimbal_node.hpp"
@@ -42,6 +47,7 @@
 #include "sil/chassis_bus.hpp"
 #include "sil/excitation_commands.hpp"
 #include "sil/sentry_chassis_params.hpp"
+#include "sil/sentry_gimbal_params.hpp"
 #include "sil/sentry_operator_params.hpp"
 #include "topics/command.hpp"
 #include "topics/gimbal.hpp"
@@ -55,12 +61,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 
 namespace
 {
 
 using gimbal::DualYawGimbal;
 using infantry_chassis::ChassisBus; // 一路 CAN 的四台大疆电调，与步兵共用
+using GimbalBus = infantry_chassis::EscBus<DualYawGimbal::JOINT_COUNT>;
 using topics::command::ChassisMode;
 
 constexpr hal::os::Microseconds DT_US{1000U};
@@ -77,6 +85,16 @@ constexpr float J4310_PEAK_NEWTON_METER{7.0F};
 constexpr std::array<float, JOINTS> TORQUE_LIMIT{
     J4310_PEAK_NEWTON_METER, J4310_PEAK_NEWTON_METER, J4310_PEAK_NEWTON_METER};
 
+/** 遥控与分板：固件 profile 的云台参数，组合根同样把几何填进去。 */
+DualYawGimbal::Parameters profile_gimbal_parameters()
+{
+    DualYawGimbal::Parameters p = sentry_gimbal_profile::GIMBAL;
+    p.chain = sentry_gimbal::chain();
+    p.inertia = sentry_gimbal::INERTIA;
+    return p;
+}
+
+/** 剧本模式：仿真整定的增益，力矩上限按电机峰值。 */
 DualYawGimbal::Parameters gimbal_parameters()
 {
     DualYawGimbal::Parameters p{};
@@ -170,6 +188,7 @@ class Sil
         }
         mock::reset();
         mock::set_now_us(DT_US);
+        make_buses();
         attitude_ = topics::imu::attitude.claim_publisher();
         if (!attitude_)
         {
@@ -200,7 +219,7 @@ class Sil
 
     bool init_gimbal()
     {
-        for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+        for (std::size_t joint = 0U; board_ == Board::WHOLE && joint < JOINTS; ++joint)
         {
             device::JointLink::Binding binding{};
             binding.modes = device::JointLink::TORQUE_ONLY;
@@ -213,8 +232,17 @@ class Sil
             device::JointLink::set_available(joints_[joint], true);
             gimbal_axes_[joint] = &joints_[joint];
         }
-        return gimbal_.init(
-                   DualYawGimbal::Config{gimbal_axes_, gimbal_parameters(), samples_.data(), samples_.size()}) &&
+        if (board_ == Board::GIMBAL && !gimbal_bus_->init(gimbal_axes_))
+        {
+            return false;
+        }
+        DualYawGimbal::Parameters parameters = remote_mode_ ? profile_gimbal_parameters() : gimbal_parameters();
+        if (barrel_center_)
+        {
+            parameters.chain.links[DualYawGimbal::PITCH].center_of_mass.x = (*barrel_center_)[0];
+            parameters.chain.links[DualYawGimbal::PITCH].center_of_mass.z = (*barrel_center_)[1];
+        }
+        return gimbal_.init(DualYawGimbal::Config{gimbal_axes_, parameters, samples_.data(), samples_.size()}) &&
                (!remote_mode_ || gimbal_gate_.init({gimbal_axes_.data(), gimbal_axes_.size(), SAFETY}));
     }
 
@@ -222,7 +250,9 @@ class Sil
     {
         chassis::OmniChassis::Config config{};
         config.parameters = sentry_chassis::CHASSIS;
-        config.parameters.tunable.vehicle.enabled = 1U; // 只在仿真里打开整车模式
+        config.parameters.tunable.vehicle.enabled = manual_ ? 0U : 1U; // 只在仿真里打开整车模式
+        config.capture_buffer = chassis_samples_.data();
+        config.capture_capacity = chassis_samples_.size();
         if (std::strcmp(law, "L") == 0)
         {
             for (chassis::WheelLadrc &wheel : config.parameters.tunable.wheel)
@@ -230,7 +260,7 @@ class Sil
                 wheel.law = static_cast<std::uint32_t>(chassis::WheelLaw::LADRC);
             }
         }
-        if (!wheels_.init(config.wheels) || !chassis_.init(config))
+        if (!wheels_->init(config.wheels) || !chassis_.init(config))
         {
             return false;
         }
@@ -291,7 +321,7 @@ class Sil
         }
         read_gimbal(now);
 
-        if (!wheels_.receive(in.wheel_angle, in.wheel_rate, !available))
+        if (!wheels_->receive(in.wheel_angle, in.wheel_rate, !available))
         {
             return false;
         }
@@ -306,7 +336,7 @@ class Sil
         }
         gate_.step(now);
         chassis_.step(now);
-        if (!wheels_.transmit(now, wheel_torque_))
+        if (!wheels_->transmit(now, wheel_torque_))
         {
             return false;
         }
@@ -428,7 +458,154 @@ class Sil
         return true;
     }
 
+    /**
+     * init 之前的 setup 命令：代替"改 params.hpp、重新烧录"。
+     * gimbal|wheel 给了就换成电机坐标：step 里那几个关节的角度、角速度、力矩是电机输出轴的，方向与零位由调用方管；
+     * wheel 的输入按电调 ID 1–4 排，第一个数是这个车轮的电调 ID。
+     */
+    bool setup(const char *text)
+    {
+        if (std::strncmp(text, "manual", 6U) == 0)
+        {
+            manual_ = true; // 整车模式同 profile 关着，只接受 manual 命令
+            return true;
+        }
+        if (std::strncmp(text, "barrel ", 7U) == 0)
+        {
+            std::array<float, 2> center{};
+            if (std::sscanf(text + 7, "%f %f", &center[0], &center[1]) != 2)
+            {
+                return false;
+            }
+            barrel_center_ = center;
+            return true;
+        }
+        if (std::strncmp(text, "gimbal ", 7U) == 0)
+        {
+            gimbal_motor_side_ = true;
+            const char *cursor = text + 7;
+            for (device::JointMechanics &m : gimbal_mechanics_)
+            {
+                int used = 0;
+                if (std::sscanf(cursor, "%d %f %f%n", &m.direction, &m.zero_offset_rad, &m.travel_center_rad, &used) !=
+                    3)
+                {
+                    return false;
+                }
+                cursor += used;
+            }
+            return true;
+        }
+        if (std::strncmp(text, "wheel ", 6U) == 0)
+        {
+            wheel_motor_side_ = true;
+            const char *cursor = text + 6;
+            for (std::size_t i = 0U; i < wheel_ids_.size(); ++i)
+            {
+                unsigned id = 0U;
+                int used = 0;
+                if (std::sscanf(cursor, "%u %d%n", &id, &wheel_mechanics_[i].direction, &used) != 2)
+                {
+                    return false;
+                }
+                wheel_ids_[i] = static_cast<std::uint8_t>(id);
+                cursor += used;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /** 分板时本板各关节：在线、固件换算出的关节角、下发的力矩（关节侧）。对应调试器读关节对象。 */
+    [[nodiscard]] bool write_joints() const
+    {
+        if (board_ == Board::WHOLE)
+        {
+            return false;
+        }
+        const bool gimbal = board_ == Board::GIMBAL;
+        for (std::size_t i = 0U; i < (gimbal ? JOINTS : ChassisBus::COUNT); ++i)
+        {
+            const device::JointState &state = (gimbal ? gimbal_bus_->joint(i) : wheels_->joint(i)).state();
+            const float torque =
+                gimbal ? gimbal_.report().torque_newton_meter[i] : chassis_.report().axes[i].output_newton_meter;
+            std::printf("%s%d %.9g %.7g",
+                        i == 0U ? "" : " ",
+                        state.online ? 1 : 0,
+                        static_cast<double>(state.position_rad),
+                        static_cast<double>(torque));
+        }
+        std::printf("\n");
+        std::fflush(stdout);
+        return true;
+    }
+
+    /** 底盘的逐关节力矩：同调试器写 g_chassis.command_（enable = 1、全部 TORQUE）。 */
+    bool request_manual(const char *text)
+    {
+        chassis::OmniChassis::Command c{};
+        c.sequence = ++manual_sequence_;
+        c.enable = 1U;
+        const int fields = std::sscanf(text, "%f %f %f %f", &c.target[0], &c.target[1], &c.target[2], &c.target[3]);
+        if (board_ != Board::CHASSIS || !manual_ || fields != 4)
+        {
+            return false;
+        }
+        chassis_.request_command(c);
+        return true;
+    }
+
+    bool request_chassis_capture()
+    {
+        chassis_.capture().request(static_cast<std::uint32_t>(chassis_samples_.size()), 1U);
+        return board_ == Board::CHASSIS;
+    }
+
+    /** 底盘录制：条数，然后逐条 time_us 与各轮的 target、position、velocity、output。 */
+    [[nodiscard]] bool write_chassis_capture()
+    {
+        if (board_ != Board::CHASSIS)
+        {
+            return false;
+        }
+        const std::uint32_t count = chassis_.capture().control().count;
+        std::printf("%u", static_cast<unsigned>(count));
+        for (std::uint32_t k = 0U; k < count; ++k)
+        {
+            const auto &sample = chassis_samples_[k];
+            std::printf(" %u", static_cast<unsigned>(sample.time_us));
+            for (const auto &row : {sample.target, sample.position, sample.velocity, sample.output})
+            {
+                for (float value : row)
+                {
+                    std::printf(" %.9g", static_cast<double>(value));
+                }
+            }
+        }
+        std::printf("\n");
+        std::fflush(stdout);
+        return true;
+    }
+
   private:
+    void make_buses()
+    {
+        infantry_chassis::Assembly<JOINTS> gimbal{sentry_gimbal_profile::GIMBAL_ESC_ID, gimbal_mechanics_};
+        infantry_chassis::Assembly<ChassisBus::COUNT> wheels{wheel_ids_, wheel_mechanics_};
+        if (gimbal_motor_side_)
+        {
+            gimbal.mechanics.fill(device::JointMechanics{});
+        }
+        if (wheel_motor_side_)
+        {
+            wheels.ids = {1U, 2U, 3U, 4U};
+            wheels.mechanics.fill(device::JointMechanics{});
+        }
+        gimbal_bus_.emplace(
+            device::dji::DM4310_ONE_TO_FOUR, sentry_gimbal_profile::GIMBAL_ESC_ID, gimbal_mechanics_, gimbal);
+        wheels_.emplace(device::dji::M3508_268_17, wheel_ids_, wheel_mechanics_, wheels);
+    }
+
     /** 本进程扮哪块板。WHOLE：两块板的能力在一个进程里，底盘直接订阅仲裁的消息，不经链路。 */
     enum class Board
     {
@@ -488,12 +665,19 @@ class Sil
     bool step_gimbal_board(const StepInput &in)
     {
         const hal::os::Microseconds now = hal::os::now_us();
-        publish_joints(in, true, now);
         publish_attitude(in, now);
+        if (!gimbal_bus_->receive(in.angle, in.rate, false))
+        {
+            return false;
+        }
         step_remote(now);
         gimbal_.step(now);
         gimbal_gate_.step(now);
-        read_gimbal(now);
+        valid_ = gimbal_.report().mode == DualYawGimbal::Mode::RUNNING;
+        if (!gimbal_bus_->transmit(now, torque_))
+        {
+            return false;
+        }
         gimbal_link_.step(now);
         finish_link();
         mock::advance_us(DT_US);
@@ -505,14 +689,14 @@ class Sil
     {
         const hal::os::Microseconds now = hal::os::now_us();
         publish_attitude(in, now);
-        if (!wheels_.receive(in.wheel_angle, in.wheel_rate, false))
+        if (!wheels_->receive(in.wheel_angle, in.wheel_rate, false))
         {
             return false;
         }
         chassis_.step(now);
         status_.step(now);
         gate_.step(now);
-        if (!wheels_.transmit(now, wheel_torque_))
+        if (!wheels_->transmit(now, wheel_torque_))
         {
             return false;
         }
@@ -628,7 +812,18 @@ class Sil
     topic::Publisher<topics::command::Chassis> chassis_command_{};
     topic::Subscriber<topics::gimbal::State> state_{topics::gimbal::state};
     std::array<float, JOINTS> torque_{};
-    ChassisBus wheels_{device::dji::M3508_268_17, sentry_chassis::WHEEL_ESC_ID, sentry_chassis::WHEEL_MECHANICS};
+    // 固件参数，setup 命令可以改；改过的那一组按电机坐标交换数据
+    std::array<device::JointMechanics, JOINTS> gimbal_mechanics_{sentry_gimbal_profile::GIMBAL_MECHANICS};
+    std::array<device::JointMechanics, ChassisBus::COUNT> wheel_mechanics_{sentry_chassis::WHEEL_MECHANICS};
+    std::array<std::uint8_t, ChassisBus::COUNT> wheel_ids_{sentry_chassis::WHEEL_ESC_ID};
+    bool gimbal_motor_side_{false};
+    bool wheel_motor_side_{false};
+    bool manual_{false};
+    std::optional<std::array<float, 2>> barrel_center_{};
+    std::optional<GimbalBus> gimbal_bus_{};
+    std::optional<ChassisBus> wheels_{};
+    std::array<chassis::OmniChassis::CaptureSample, 1024U> chassis_samples_{};
+    std::uint32_t manual_sequence_{0U};
     chassis::OmniChassis chassis_{};
     ChassisBus::Values wheel_torque_{};
     bool publish_chassis_{true};
@@ -654,6 +849,12 @@ std::size_t parse(const char *text, float *values, std::size_t capacity)
         cursor = end;
     }
     return count;
+}
+
+void answer(bool valid)
+{
+    std::printf(valid ? "ok\n" : "error 命令的参数或时机不对\n");
+    std::fflush(stdout);
 }
 
 } // namespace
@@ -692,6 +893,37 @@ int main()
             {
                 std::printf("error 不是遥控模式\n");
                 std::fflush(stdout);
+            }
+            continue;
+        }
+        if (std::strncmp(line, "setup ", 6U) == 0)
+        {
+            answer(sil.setup(line + 6));
+            continue;
+        }
+        if (std::strncmp(line, "manual ", 7U) == 0)
+        {
+            answer(sil.request_manual(line + 7));
+            continue;
+        }
+        if (std::strncmp(line, "chassis_capture", 15U) == 0)
+        {
+            answer(sil.request_chassis_capture());
+            continue;
+        }
+        if (std::strncmp(line, "chassis_samples", 15U) == 0)
+        {
+            if (!sil.write_chassis_capture())
+            {
+                answer(false);
+            }
+            continue;
+        }
+        if (std::strncmp(line, "joints", 6U) == 0)
+        {
+            if (!sil.write_joints())
+            {
+                answer(false);
             }
             continue;
         }

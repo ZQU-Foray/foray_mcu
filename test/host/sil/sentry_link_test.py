@@ -25,8 +25,9 @@ PATH = Path(sys.argv[1])
 
 
 class Rig:
-    def __init__(self, faults=None):
-        self.pair = BoardPair(PATH, "P", faults)
+    def __init__(self, faults=None, setup=None):
+        self.pair = BoardPair(PATH, "P", faults, setup)
+        self.motor = [0, 0, 0]  # 云台三个电机的角度
         self.channels = [CENTER] * 16
         self.channels[RUN] = self.channels[SPRING] = LOW
         self.frames = 0
@@ -38,7 +39,7 @@ class Rig:
                 frame = encode(self.channels, self.frames % 15 + 1)
                 assert self.pair.ask("uart " + frame.hex()) == "ok"
                 self.frames += 1
-            fields = [0] * 8 + [1, 0, 0, 0] + [0] * 17
+            fields = [0] * 8 + [1, 0, 0, 0, 0, 0, 0] + self.motor + [0] * 11
             reply = self.pair.ask("step " + " ".join(map(str, fields)))
             self.row = list(map(float, reply.split()))
             assert len(self.row) == 23 and all(map(math.isfinite, self.row))
@@ -135,6 +136,35 @@ def restart():
             rig.pair.close()
 
 
+def assembly():
+    # 实车装配与固件默认不同：setup 给对了方向、零位、电调 ID，关节角与力矩方向就对
+    gimbal = [(-1, 2.0), (1, 6.0), (-1, 0.1)]
+    wheels = [(3, -1), (1, 1), (4, -1), (2, 1)]  # 左上、左下、右下、右上的电调 ID、方向
+    pose = [0.3, -0.5, -0.6]
+    setup = {
+        "gimbal": (
+            "gimbal "
+            + " ".join(f"{d} {z} {-0.3 * (k == 2)}" for k, (d, z) in enumerate(gimbal)),
+        ),
+        "chassis": ("wheel " + " ".join(f"{i} {d}" for i, d in wheels), "manual"),
+    }
+    rig = Rig(setup=setup)
+    rig.motor = [z + d * q for (d, z), q in zip(gimbal, pose)]
+    rig.run(100)
+    joints = list(map(float, rig.pair.gimbal.ask("joints").split()))
+    assert joints[0::3] == [1, 1, 1]
+    assert all(abs(a - b) < 1e-3 for a, b in zip(joints[1::3], pose))
+    rig.arm()
+    for index, (esc_id, direction) in enumerate(wheels):
+        torque = [1.0 * (k == index) for k in range(4)]
+        assert rig.pair.chassis.ask("manual " + " ".join(map(str, torque))) == "ok"
+        rig.run(5)
+        # 输出按电调 ID 排、是电机侧的方向
+        sent = [direction * (k == esc_id - 1) for k in range(4)]
+        assert all(abs(a - b) < 1e-3 for a, b in zip(rig.row[15:19], sent))
+    rig.pair.close()
+
+
 def misuse():
     whole = Process(PATH, "P remote", "ok 29")
     whole.send("board")
@@ -142,5 +172,5 @@ def misuse():
     whole.close()
 
 
-for scenario in (normal, cut, noisy, restart, misuse):
+for scenario in (normal, cut, noisy, restart, assembly, misuse):
     scenario()
