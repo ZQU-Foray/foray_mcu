@@ -19,6 +19,8 @@
 | `spiral_plate.py` | 舵向蚊香板的扭转刚度（中面截面的平面应力有限元） |
 | `build_infantry.py` | 生成 `infantry/infantry.urdf`、`infantry.xml`（MuJoCo）、`model.json`、`mass_table.csv`，以及减面网格 `infantry/meshes/` |
 | `demo_infantry.py` | 软件在环演示。MuJoCo 算物理，`test_infantry_sil` 跑固件的四关节云台 `FoldGimbal`、底盘 `SwerveChassis` 与两路 `DjiMotor`。Python 给操作请求，传递测量和力矩 |
+| `drive_infantry.py` | 用真遥控器开仿真里的步兵：`test_infantry_sil` 的遥控模式跑固件的 `Remote`、`Arbiter`、两个 `SafetyGate`，默认分板走板间链路；`--check` 不开窗口、按内置剧本（含展开、小陀螺、收起）核对，做法同 `drive_sentry.py` |
+| `blind_infantry.py` | 步兵的完整盲测：藏起云台四个关节的方向与零点、四轮四舵的电调 ID 与方向、舵零位、惯量、摩擦、质心，只用现场工具标定、辨识、回填，再用遥控剧本开起来（`--seed N`；`--skip-calibration` 是不标定的对照，应当不通过） |
 | `compare_chassis.py` | 按反馈、场景和控制组批量启动独立的 SIL 进程，记录状态、分配、ESO、轮地接触、滑移和功率 |
 | `plot_chassis.py` | 从单次力控试验记录生成同一时间窗的速度、合力与四轮力矩曲线 |
 | `export_chassis.py` | 从底盘 profile 导出电调 ID、机械标定和控制参数到 `test/host/sil/infantry_chassis_params.hpp`、`sentry_chassis_params.hpp`，`--robot infantry/sentry/all`（默认 all），`--check` 只检查同步 |
@@ -88,6 +90,13 @@ python tool/robot_model/demo_infantry.py            # 默认在 %TEMP%\foray_hos
 - 指令通过 topic 每 2 ms 更新，未模拟 RS485 传输、总线排队与丢帧。仲裁仅模拟小陀螺联锁，云台 IMU 取刚体真值。电调下一拍反馈下发的电流，温度固定 30 ℃。模型的执行器仍按 MJCF 限幅，轮地摩擦待实测校准。关节摩擦、力矩延迟、量化与 IMU 噪声由 `realism.py` 加（`compare_chassis.py` 不加，与已有报告可比）。
 - CMake 找到 Python 3 时，CTest 检查参数同步、八轴速度扰动、对位、指令周期、失能和复位。无需安装 MuJoCo。
 - `--check` 另需网格与 MuJoCo。先从静止分别直行、横移和自转，读取车体原点在车体系的速度，检查进入 RUN 后第 3 秒均值。再跑两个 40 s 循环，检查八轴出力、复位撤力和恢复、云台折叠与联锁。第一个循环 10–12 s 取云台系前进速度，14–21 s 取底盘自转角速度。复合动作只检查方向和量级（请求的 50%–150%），不能据此判定实车跟踪精度。
+
+### 遥控、分板与完整盲测（2026-12-22，与哨兵对齐）
+
+- `test_infantry_sil` 多了 `remote`、`gimbal`、`chassis` 三种模式（`init PL truth remote` 等），协议与 `test_sentry_sil` 相同：遥控模式与分板只接受 P、PL、L 三组控制律，云台参数、通道标定与拨杆绑定是步兵云台 profile 的快照（`export_chassis.py` 导出 `infantry_gimbal_params.hpp`、`infantry_operator_params.hpp`）。分板时四个云台关节走模拟 CAN 与 DjiMotor（一拖四），底盘板多跑 `Status`。
+- 宿主测试 `infantry_sil_remote`、`infantry_sil_link` 不要 MuJoCo：前者核对拨杆、摇杆方向、运行拨杆中档、收起时拒绝小陀螺、展开后小陀螺与不跟随、三种断开；后者核对链路断开、丢帧坏字节、单板重启、装配与电调 ID。
+- `drive_infantry.py`：遥控器 → 透传板 → `test_infantry_sil` → MuJoCo，用法同 `drive_sentry.py`。模型补上了小 yaw、折叠电机、pitch 的撞块（取 profile 的机构范围）。
+- `blind_infantry.py`：步骤同哨兵。底盘先摆正舵、逐个转舵，再逐个往前转轮；辨识车轮时把舵扶正，舵不辨识。
 
 ### 加上非理想项之后（2026-12-21）
 

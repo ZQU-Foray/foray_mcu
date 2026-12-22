@@ -38,6 +38,52 @@ VALIDATION = {
 }
 
 
+def fold_table(joints: tuple[str, ...], index: int) -> dict | None:
+    """折叠电机的等效惯量随角度变：固件用的惯量表（测试里那份，与 profile 由同一个脚本导出）。"""
+    if joints[index] != "fold":
+        return None
+    header = Path(__file__).resolve().parents[2] / (
+        "test/host/unit/kinematics/infantry_gimbal_model.hpp"
+    )
+    text = header.read_text(encoding="utf-8")
+    body = re.search(
+        r"INERTIA_MOTOR_RAD\{(.*?)\};.*?INERTIA\{\{(.*?)\}\};", text, re.DOTALL
+    )
+    assert body is not None
+    number = r"-?\d+\.?\d*(?:e-?\d+)?(?=F)"
+    angles = [float(x) for x in re.findall(number, body.group(1))]
+    values = np.array([float(x) for x in re.findall(number, body.group(2))])
+    rows = values.reshape(len(angles), len(joints))
+    return {"angle_rad": angles, "inertia": rows[:, index].tolist()}
+
+
+def joint_inertia(model: mujoco.MjModel, data: mujoco.MjData, name: str) -> float:
+    """其余关节锁住时这个关节的等效惯量；折叠电机带着四连杆，按约束求从动关节的速度比。"""
+    full = np.zeros((model.nv, model.nv))
+    mujoco.mj_fullM(model, data, full)
+    dof = model.jnt_dofadr[model.joint(name).id]
+    velocity = np.zeros(model.nv)
+    velocity[dof] = 1.0
+    if name == "fold_motor":
+        passive = [
+            model.jnt_dofadr[model.joint(j).id] for j in ("fold", "fold_coupler")
+        ]
+        # 连杆销钉：曲柄端与折叠臂端是同一点，两个刚体在那一点的速度相等
+        equality = model.equality("four_bar").id
+        pins = model.eq_obj1id[equality], model.eq_obj2id[equality]
+        rotation = data.xmat[pins[0]].reshape(3, 3)
+        anchor = data.xpos[pins[0]] + rotation @ model.eq_data[equality, :3]
+        sides = [np.zeros((3, model.nv)) for _ in pins]
+        for side, body in zip(sides, pins):
+            mujoco.mj_jac(model, data, side, None, anchor, body)
+        jacobian = sides[0] - sides[1]
+        solution, *_ = np.linalg.lstsq(
+            jacobian[:, passive], -jacobian[:, dof], rcond=None
+        )
+        velocity[passive] = solution
+    return float(velocity @ full @ velocity)
+
+
 class Bench:
     """底盘锁死的整车：惯量、质心、摩擦改成真值，其余非理想项取 realism.py 的默认。"""
 
@@ -66,22 +112,7 @@ class Bench:
         self.truth = [self.inertia(model, self.demo.data, j) for j in self.names]
 
     def table(self, index: int) -> dict | None:
-        """折叠电机的等效惯量随角度变：固件用的惯量表（测试里那份，与 profile 由同一个脚本导出）。"""
-        if self.joints[index] != "fold":
-            return None
-        header = Path(__file__).resolve().parents[2] / (
-            "test/host/unit/kinematics/infantry_gimbal_model.hpp"
-        )
-        text = header.read_text(encoding="utf-8")
-        body = re.search(
-            r"INERTIA_MOTOR_RAD\{(.*?)\};.*?INERTIA\{\{(.*?)\}\};", text, re.DOTALL
-        )
-        assert body is not None
-        number = r"-?\d+\.?\d*(?:e-?\d+)?(?=F)"
-        angles = [float(x) for x in re.findall(number, body.group(1))]
-        values = np.array([float(x) for x in re.findall(number, body.group(2))])
-        rows = values.reshape(len(angles), len(self.joints))
-        return {"angle_rad": angles, "inertia": rows[:, index].tolist()}
+        return fold_table(self.joints, index)
 
     def perturb(self, model: mujoco.MjModel, rng: np.random.Generator) -> None:
         """真值：摩擦 0.05–0.25 N·m，惯量加 5%–35%，枪管质心挪几毫米到十几毫米。"""
@@ -102,30 +133,7 @@ class Bench:
         )
 
     def inertia(self, model: mujoco.MjModel, data: mujoco.MjData, name: str) -> float:
-        """其余关节锁住时这个关节的等效惯量；折叠电机带着四连杆，按约束求从动关节的速度比。"""
-        full = np.zeros((model.nv, model.nv))
-        mujoco.mj_fullM(model, data, full)
-        dof = model.jnt_dofadr[model.joint(name).id]
-        velocity = np.zeros(model.nv)
-        velocity[dof] = 1.0
-        if name == "fold_motor":
-            passive = [
-                model.jnt_dofadr[model.joint(j).id] for j in ("fold", "fold_coupler")
-            ]
-            # 连杆销钉：曲柄端与折叠臂端是同一点，两个刚体在那一点的速度相等
-            equality = model.equality("four_bar").id
-            pins = model.eq_obj1id[equality], model.eq_obj2id[equality]
-            rotation = data.xmat[pins[0]].reshape(3, 3)
-            anchor = data.xpos[pins[0]] + rotation @ model.eq_data[equality, :3]
-            sides = [np.zeros((3, model.nv)) for _ in pins]
-            for side, body in zip(sides, pins):
-                mujoco.mj_jac(model, data, side, None, anchor, body)
-            jacobian = sides[0] - sides[1]
-            solution, *_ = np.linalg.lstsq(
-                jacobian[:, passive], -jacobian[:, dof], rcond=None
-            )
-            velocity[passive] = solution
-        return float(velocity @ full @ velocity)
+        return joint_inertia(model, data, name)
 
     def run(self, seconds: float) -> None:
         for _ in range(round(seconds * 1000)):
