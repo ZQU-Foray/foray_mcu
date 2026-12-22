@@ -4,10 +4,14 @@
 
 记录由同目录的 .tcl 经 OpenOCD 产生：bytes、dir、drive 运行时暂停云台固件、直接往 FDCAN1 写 0x3FE 控制帧；
 rec 只读，固件照常运行。每行 "<编号>:<角度>,<转速原始值>,<电流原始值>,<温度>,<状态>[:<累计帧数>]"。
+accel、accel2 是空转加速：一台电机给一个指令保持 20 ms 或 60 ms，再发零电流滑行；"F" 行是被测电机按到达顺序的每一帧
+（每 1 ms 一帧，帧序号当时钟），格式 "F <段> <RXTS，未开启恒为 0> <角度> <转速原始值> <电流原始值> <状态>"。
 """
 
 from itertools import pairwise
 from pathlib import Path
+
+import numpy as np
 
 HERE = Path(__file__).resolve().parent
 COUNTS = 8192
@@ -105,8 +109,61 @@ def hand_turn():
         )
 
 
+# 调试助手"参数设置"页里各台的转子惯量（转子侧，kg·m²）；折到输出轴乘减速比 10 的平方
+ROTOR_INERTIA = {1: 2.69387e-5, 2: 2.34921e-5, 3: 2.47252e-5, 4: 2.59173e-5}
+
+
+def frames(name):
+    seg = {}
+    for line in (HERE / name).read_text(encoding="utf-8").splitlines():
+        if line.startswith("F "):
+            p = line.split()
+            seg.setdefault(p[1], []).append((int(p[3]), int(p[4]), int(p[5])))
+    return seg
+
+
+def angle_rad(samples):
+    out = [0]
+    for a, b in pairwise(samples):
+        out.append(out[-1] + wrap(b[0] - a[0]))
+    return np.array(out) * 2.0 * np.pi / COUNTS
+
+
+def acceleration(t, theta, part):
+    return 2.0 * np.polyfit(t[part], theta[part], 2)[0]
+
+
+def torque_scale():
+    """力矩 = 输出轴惯量 × (加速段角加速度 − 滑行段角加速度)：滑行段只有摩擦，相减扣掉摩擦。
+    只算了转子惯量（不含齿轮），所以是下限。"""
+    print("== 空转加速（accel.txt、accel2.txt）：力矩是下限")
+    for name, windows in (
+        ("accel.txt", ((8, None),)),
+        ("accel2.txt", ((8, 25), (25, 42), (42, None))),
+    ):
+        for key, on in frames(name).items():
+            if not key.endswith(":on"):
+                continue
+            motor, command = int(key[1]), int(key.split(":")[1])
+            coast = frames(name)[key.replace(":on", ":coast")]
+            samples = on + coast
+            t = np.arange(len(samples)) * 1e-3
+            theta = angle_rad(samples)
+            down = acceleration(t, theta, slice(len(on) + 12, len(on) + 72))
+            inertia = ROTOR_INERTIA[motor] * 100.0
+            for lo, hi in windows:
+                part = slice(lo, hi if hi else len(on))
+                torque = inertia * (acceleration(t, theta, part) - down)
+                current = np.mean([s[2] for s in samples[part]])
+                print(
+                    f"  {name:10s} 电机 {motor} 指令 {command:+5d} 第 {lo}–{hi or len(on)} 帧："
+                    f"力矩 {torque:+.3f} N·m（每计数 {abs(torque / command) * 1000:.2f} mN·m），反馈电流均值 {current:+.0f}"
+                )
+
+
 if __name__ == "__main__":
     byte_order()
     big_endian_pulse()
     direction_and_timeout()
     hand_turn()
+    torque_scale()
