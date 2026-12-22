@@ -12,6 +12,7 @@
 //   init P|A0|A1|B0|B1|PL|L truth|sensors → ok 输入字段数
 //   step <STEP_FIELDS 个数> → 云台报告、底盘指令与状态、四轮与四舵力矩（N·m）
 //   reset                               → ok            仿真复位：相当于实车重新使能（关节撤销一拍再放开），斜坡清零
+//   excite、excitation、capture、samples    → 单关节激励与录制，见 excitation_commands.hpp
 //   quit                                → 退出
 // 字段顺序见下面的 StepInput、写出处。云台参数是仿真的初值：机构范围待设计者核对，增益在仿真里整定；
 // 测试不能依赖 config，参数与 config/profiles/infantry_gimbal_dm_mc02/params.hpp 手工保持一致（力矩上限除外：
@@ -22,6 +23,7 @@
 #include "gimbal/fold_gimbal.hpp"
 #include "mock_os.hpp"
 #include "sil/chassis_bus.hpp"
+#include "sil/excitation_commands.hpp"
 #include "sil/force_control.hpp"
 #include "sil/infantry_chassis_params.hpp"
 #include "topics/command.hpp"
@@ -199,7 +201,7 @@ class Sil
             device::JointLink::set_available(joints_[joint], true);
             pointers[joint] = &joints_[joint];
         }
-        if (!gimbal_.init(FoldGimbal::Config{pointers, gimbal_parameters()}))
+        if (!gimbal_.init(FoldGimbal::Config{pointers, gimbal_parameters(), samples_.data(), samples_.size()}))
         {
             return false;
         }
@@ -277,6 +279,10 @@ class Sil
         if (mode == ChassisMode::SPIN && !spin_permitted)
         {
             mode = ChassisMode::FOLLOW;
+        }
+        if (state.chassis_inhibited)
+        {
+            mode = ChassisMode::DISABLED; // 云台在做单关节激励
         }
         mode_ = mode;
         topics::command::Gimbal command{};
@@ -366,6 +372,11 @@ class Sil
         return true;
     }
 
+    [[nodiscard]] FoldGimbal &gimbal() noexcept
+    {
+        return gimbal_;
+    }
+
     void write() const
     {
         const FoldGimbal::Report &o = gimbal_.report();
@@ -451,6 +462,7 @@ class Sil
     actuator::SafetyGate gate_{};
     std::uint32_t arm_{1U};
     FoldGimbal gimbal_{};
+    std::array<FoldGimbal::CaptureSample, 2048U> samples_{};
     std::array<device::Joint, JOINTS> joints_{};
     topic::Publisher<topics::imu::Attitude> attitude_{};
     topic::Publisher<topics::command::Gimbal> command_{};
@@ -510,6 +522,10 @@ int main()
             sil.request_reset();
             std::printf("ok\n");
             std::fflush(stdout);
+            continue;
+        }
+        if (sil::handle_excitation(line, sil.gimbal()))
+        {
             continue;
         }
         if (std::strncmp(line, "step", 4U) == 0)

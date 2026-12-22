@@ -50,16 +50,16 @@ class JointExcitation final
     enum class Result : std::uint32_t
     {
         NONE = 0U,
-        WAITING = 1U,          // 收下了，等底盘停止出力
-        ACTIVE = 2U,           // 正在走波形
-        COMPLETED = 3U,        // 走完
-        STOPPED = 4U,          // 收到停止指令或 limp 变了
-        REJECTED = 5U,         // 指令无效（关节号、非有限值、超出范围、与 limp 不配）
-        NOT_RUNNING = 6U,      // 发来时云台没在出力
-        CHASSIS_ACTIVE = 7U,   // 底盘一直没停
-        RATE_EXCEEDED = 8U,    // 超过 abort_rate
-        TRAVEL_EXCEEDED = 9U,  // 离起点超过 abort_travel，或出了允许范围
-        INTERRUPTED = 10U      // 云台中途退出出力状态
+        WAITING = 1U,         // 收下了，等底盘停止出力
+        ACTIVE = 2U,          // 正在走波形
+        COMPLETED = 3U,       // 走完
+        STOPPED = 4U,         // 收到停止指令或 limp 变了
+        REJECTED = 5U,        // 指令无效（关节号、非有限值、超出范围、与 limp 不配）
+        NOT_RUNNING = 6U,     // 发来时云台没在出力
+        CHASSIS_ACTIVE = 7U,  // 底盘一直没停
+        RATE_EXCEEDED = 8U,   // 超过 abort_rate
+        TRAVEL_EXCEEDED = 9U, // 离起点超过 abort_travel，或出了允许范围
+        INTERRUPTED = 10U     // 云台中途退出出力状态
     };
 
     /** 调试器写：改完字段把 sequence 加 1。limp 随时生效，不看 sequence。 */
@@ -157,17 +157,17 @@ class JointExcitation final
 template <std::size_t JointCount>
 struct JointCaptureSample
 {
-    hal::os::Microseconds time_us;    // 这份姿态的采样时刻
-    std::uint32_t mode;               // 云台 Mode 的数值
-    std::uint32_t excitation;         // JointExcitation::Result 的数值
-    float barrel_pitch_rad;           // 枪管世界系俯仰，低头为正
-    float tilt_rad;                   // 大 yaw 系沿枪管方向的倾角
-    float chassis_yaw_rate;           // rad/s，底盘被反作用力带动时不为 0
+    hal::os::Microseconds time_us; // 这份姿态的采样时刻
+    std::uint32_t mode;            // 云台 Mode 的数值
+    std::uint32_t excitation;      // JointExcitation::Result 的数值
+    float barrel_pitch_rad;        // 枪管世界系俯仰，低头为正
+    float tilt_rad;                // 大 yaw 系沿枪管方向的倾角
+    float chassis_yaw_rate;        // rad/s，底盘被反作用力带动时不为 0
     std::array<float, JointCount> angle_rad;
-    std::array<float, JointCount> rate;       // 电机反馈的角速度
+    std::array<float, JointCount> rate; // 电机反馈的角速度
     std::array<float, JointCount> target_rad;
-    std::array<float, JointCount> torque;     // 下发的总力矩（含重力前馈），N·m
-    std::array<float, JointCount> gravity;    // 其中的重力前馈（模型算的）
+    std::array<float, JointCount> torque;          // 下发的总力矩（含重力前馈），N·m
+    std::array<float, JointCount> gravity;         // 其中的重力前馈（模型算的）
     std::array<float, JointCount> feedback_torque; // 电机反馈的力矩
 };
 

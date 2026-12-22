@@ -174,8 +174,8 @@ void JointExcitation::idle() noexcept
     if (command_.sequence != report_.applied_sequence)
     {
         report_.applied_sequence = command_.sequence;
-        report_.result = command_.waveform == static_cast<std::uint32_t>(Waveform::NONE) ? Result::STOPPED
-                                                                                         : Result::NOT_RUNNING;
+        report_.result =
+            command_.waveform == static_cast<std::uint32_t>(Waveform::NONE) ? Result::STOPPED : Result::NOT_RUNNING;
     }
     report_.limp = command_.limp;
 }

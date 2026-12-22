@@ -16,6 +16,7 @@
 //   uart 十六进制  → ok                遥控模式：接收机串口收到的原始字节，下一次 step 之前生效
 //   remote         → 遥控、仲裁、安全门的状态，字段见 write_remote()
 //   reset          → ok                仿真复位：相当于实车重新使能（关节撤销一拍再放开）。遥控模式没有，要重启本程序
+//   excite、excitation、capture、samples → 单关节激励与录制，见 excitation_commands.hpp
 //   quit           → 退出
 // 遥控模式：step 里的指令字段（前 8 个）不用，指令由固件的 Remote（5 ms 一轮）→ Arbiter 从串口字节算出来，
 // 云台与底盘各有一个 SafetyGate，任务里的先后与组合根相同。通道标定与拨杆绑定是哨兵云台 profile 的快照。
@@ -31,6 +32,7 @@
 #include "mock_os.hpp"
 #include "remote/remote.hpp"
 #include "sil/chassis_bus.hpp"
+#include "sil/excitation_commands.hpp"
 #include "sil/sentry_chassis_params.hpp"
 #include "sil/sentry_operator_params.hpp"
 #include "topics/command.hpp"
@@ -160,7 +162,7 @@ class Sil
             device::JointLink::set_available(joints_[joint], true);
             gimbal_axes_[joint] = &joints_[joint];
         }
-        if (!gimbal_.init(DualYawGimbal::Config{gimbal_axes_, gimbal_parameters()}))
+        if (!gimbal_.init(DualYawGimbal::Config{gimbal_axes_, gimbal_parameters(), samples_.data(), samples_.size()}))
         {
             return false;
         }
@@ -317,6 +319,11 @@ class Sil
         return true;
     }
 
+    [[nodiscard]] DualYawGimbal &gimbal() noexcept
+    {
+        return gimbal_;
+    }
+
     void write() const
     {
         const DualYawGimbal::Report &o = gimbal_.report();
@@ -400,6 +407,10 @@ class Sil
         {
             mode = ChassisMode::FOLLOW;
         }
+        if (state.chassis_inhibited)
+        {
+            mode = ChassisMode::DISABLED; // 云台在做单关节激励
+        }
         mode_ = mode;
         topics::command::Gimbal command{};
         command.mode = topics::command::GimbalMode::ABSOLUTE;
@@ -438,6 +449,7 @@ class Sil
     actuator::SafetyGate gate_{};
     std::uint32_t arm_{1U};
     DualYawGimbal gimbal_{};
+    std::array<DualYawGimbal::CaptureSample, 2048U> samples_{};
     std::array<device::Joint, JOINTS> joints_{};
     topic::Publisher<topics::imu::Attitude> attitude_{};
     topic::Publisher<topics::command::Gimbal> command_{};
@@ -509,6 +521,10 @@ int main()
                 std::printf("error 不是遥控模式\n");
                 std::fflush(stdout);
             }
+            continue;
+        }
+        if (sil::handle_excitation(line, sil.gimbal()))
+        {
             continue;
         }
         if (std::strncmp(line, "step", 4U) == 0)
