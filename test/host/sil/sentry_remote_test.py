@@ -111,17 +111,9 @@ def main():
         rig.channels[RUN] = HIGH
         assert rig.run(200).released()
     assert rig.status[2] == 0  # 一帧都没有拒收
-    # 三档下档在固件里没有绑定
-    rig.channels[THREE_WAY] = LOW
-    assert rig.run(200).row[1] == FOLLOW
     assert rig.ask("reset").startswith("error")
-    rig.close()
-
-    # 只在仿真里：三档下档 → 小陀螺，回中 → 跟随
-    rig = Rig("P remote_spin")
-    rig.run(100)
-    rig.channels[RUN] = HIGH
-    assert rig.run(200).row[1] == FOLLOW
+    # 三档下档 → 小陀螺，回中 → 跟随
+    assert rig.row[1] == FOLLOW
     rig.channels[THREE_WAY] = LOW
     assert rig.run(500).row[1] == SPIN and rig.row[12] > 1.0
     rig.channels[THREE_WAY] = CENTER

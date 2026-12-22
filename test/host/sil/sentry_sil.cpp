@@ -9,9 +9,9 @@
 // - 底盘：一路模拟 CAN → DjiMotor → OmniChassis → 控制帧 → 轮力矩，指令 500 Hz，控制 1 kHz。
 //
 // 协议（空格分隔的文本，一问一答）：
-//   init P|L [remote|remote_spin]
+//   init P|L [remote]
 //                  → ok 输入字段数     P：轮速 PID（profile 默认）；L：轮用固件的 LADRC（profile 的初值）
-//                                      remote：遥控模式，见下；remote_spin：再把小陀螺绑到三档开关下档（只在仿真里）
+//                                      remote：遥控模式，见下
 //   step <STEP_FIELDS 个数> → 云台报告、底盘指令与状态、三个云台关节与四个轮的力矩（N·m）
 //   uart 十六进制  → ok                遥控模式：接收机串口收到的原始字节，下一次 step 之前生效
 //   remote         → 遥控、仲裁、安全门的状态，字段见 write_remote()
@@ -136,8 +136,7 @@ class Sil
         char law[4]{};
         char input[16]{};
         const int fields = std::sscanf(options, "%3s %15s", law, input);
-        const bool spin = fields == 2 && std::strcmp(input, "remote_spin") == 0;
-        remote_mode_ = spin || (fields == 2 && std::strcmp(input, "remote") == 0);
+        remote_mode_ = fields == 2 && std::strcmp(input, "remote") == 0;
         if (fields < 1 || (fields == 2 && !remote_mode_) || (std::strcmp(law, "P") != 0 && std::strcmp(law, "L") != 0))
         {
             return false;
@@ -145,7 +144,7 @@ class Sil
         mock::reset();
         mock::set_now_us(DT_US);
         attitude_ = topics::imu::attitude.claim_publisher();
-        if (!attitude_ || !(remote_mode_ ? init_remote(spin) : init_script()))
+        if (!attitude_ || !(remote_mode_ ? init_remote() : init_script()))
         {
             return false;
         }
@@ -369,15 +368,9 @@ class Sil
         return command_ && chassis_command_ && safety_;
     }
 
-    bool init_remote(bool spin)
+    bool init_remote()
     {
-        command::Parameters parameters = sentry_operator::COMMAND;
-        if (spin)
-        {
-            parameters.functions[static_cast<std::size_t>(command::Function::SPIN)][0] =
-                command::on_switch(command::Source::REMOTE, 1U, topics::SwitchPosition::DOWN);
-        }
-        return remote_.init(sentry_operator::REMOTE) && arbiter_.init(parameters);
+        return remote_.init(sentry_operator::REMOTE) && arbiter_.init(sentry_operator::COMMAND);
     }
 
     /** 遥控任务与云台任务里的仲裁。 */

@@ -262,12 +262,13 @@ inline constexpr command::Parameters COMMAND = []
     p.manual.maximum_rate = 6.0F;
 
     // 底盘：左摇杆 y 管前后、x 管左右。摇杆向右为正而 vy 向左为正，所以左右的满量程是负的。
-    // 台架值，上车（S2）再定：满量程与合速度上限 1.5 m/s，小陀螺 4 rad/s（约 0.6 圈/秒）
+    // 满量程与底盘 profile 的平移上限（maximum_speed_mps，0.5 m/s）一致：更大的话，摇杆推到一半车速就到顶。
+    // 提速时两处一起改。小陀螺 4 rad/s 是台架值，底盘现在限到 2 rad/s
     p.chassis.vx_stick = topics::STICK_LEFT_Y;
     p.chassis.vy_stick = topics::STICK_LEFT_X;
-    p.chassis.vx_full_scale = 1.5F;
-    p.chassis.vy_full_scale = -1.5F;
-    p.chassis.maximum_speed = 1.5F;
+    p.chassis.vx_full_scale = 0.5F;
+    p.chassis.vy_full_scale = -0.5F;
+    p.chassis.maximum_speed = 0.5F;
     p.chassis.spin_rate = 4.0F;
 
     p.engage_range_rad = 0.2F;   // PC 目标离瞄准方向超过 0.2 rad 就不接管
