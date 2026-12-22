@@ -170,6 +170,8 @@ python tool/robot_model/plot_chassis.py build/force-run/sensors-A1-G0.npz --star
 | `clearance_sentry.py` | 用 CAD 原始网格量小 yaw、pitch 的机械范围（零件干涉，不含线缆），`--small-yaw` 给小 yaw 的使用范围 |
 | `export_sentry_gimbal.py` | 链（大 yaw → 小 yaw → pitch）与三个关节的等效惯量，加 MuJoCo 的 16 组对照数据，写 `test/host/unit/kinematics/sentry_gimbal_model.hpp` 与固件用的 `config/profiles/sentry_gimbal_dm_mc02/gimbal_model.hpp` |
 | `demo_sentry.py` | 软件在环演示。MuJoCo 算物理，`test_sentry_sil` 跑固件的三关节云台 `DualYawGimbal`、底盘 `OmniChassis` 与一路 `DjiMotor` |
+| `drive_sentry.py` | 用真遥控器开仿真里的哨兵：`test_sentry_sil` 的遥控模式多跑固件的 `Remote`、`Arbiter`、两个 `SafetyGate`；`--check` 不开窗口、按内置剧本核对 |
+| `sbus_source.py` | 遥控字节的来源：DM-MC02 透传固件的 USB 串口、录下的文件、内置剧本 |
 | `sentry/cad_export/` | SolidWorks 导出（**不入库**），从负责人电脑上的导出目录复制 |
 
 ```sh
@@ -200,6 +202,22 @@ python tool/robot_model/demo_sentry.py --check   # 不开窗口跑检查；去�
 - `test_sentry_sil`：每 1 ms，Python 发瞄准请求、底盘模式、云台系速度、大 yaw 刚体的姿态与角速度（板载 IMU 与大 yaw 固连）、三个云台关节与四个轮的角度和角速度；C++ 跑 `DualYawGimbal`（大 yaw 被跟随窗口钳住、小 yaw 补偿、重力前馈按链算、默认 LQR + ESO，`FORAY_SIL_GIMBAL_LAW=pid` 换回 PID）与 `OmniChassis`（轮经 `DjiMotor` 与 Mock CAN，`init P` 轮速 PID、`init L` 轮 LADRC），回云台三个关节力矩与四个轮力矩。底盘参数来自 `sentry_chassis_dm_mc01` 的快照，SIL 在内存里打开整车模式；云台参数在 `sentry_sil.cpp` 开头，与固件 `sentry_gimbal_dm_mc02` 的 `params.hpp` 手工保持一致（力矩上限仿真 7 N·m、台架 3 N·m）。
 - CTest 的 `sentry_sil_protocol` 只用 Python 标准库：协议、使能与重力前馈的方向、前进时四个轮的方向、逐轮扰动、失能、复位后安全门锁住、L 与 P 的差别。
 - `demo_sentry.py --check`：先从静止直行、横移、自转，取进入 RUN 后第 3 秒的车体系速度均值；再跑两个 30 s 剧本（跟随时瞄准摆动、瞄准突然左转 1.5 rad 加平移、小陀螺加平移、退出小陀螺、慢摆点头），第二个循环小陀螺中途模拟一次 Reset。检查跟随窗口（目标不越出、只收不放）、稳态指向、推 pitch 头、复位撤力与恢复、速度与自转的量级。
+
+### 用遥控器开仿真
+
+遥控器 → 接收机 → DM-MC02（透传固件，把 SBUS 字节原样转到 USB）→ `drive_sentry.py` → `test_sentry_sil`（遥控模式）→ MuJoCo。
+
+```sh
+python tool/robot_model/drive_sentry.py --check   # 先不用遥控器核对一遍
+python tool/robot_model/drive_sentry.py           # 自动找 MC02 的串口，打开窗口
+python tool/robot_model/drive_sentry.py --spin    # 再把小陀螺绑到三档开关下档（只在仿真里，固件没有绑定）
+```
+
+- 操作：总开关先关再开，安全门才放开；左摇杆平移、右摇杆转云台。终端每 0.5 s 打一行遥控、安全门、底盘速度与枪管指向。窗口里点 Reset 相当于整车断电重启。
+- 通道标定与拨杆绑定是 `sentry_gimbal_dm_mc02` 的快照（`export_chassis.py` 生成，profile 改了要重新导出并编译）。
+- 固件靠帧间空闲认帧边界，所以读串口在单独的进程里打时间戳，仿真晚 30 ms 按原来的间隔取；卡顿时攒下的旧字节丢掉。
+- 小 yaw、pitch 的撞块角度在加载时补上（`sentry.xml` 里没有限位）。
+- **没有经过**：板间链路（底盘直接订阅仲裁发布的消息）、云台电机的 CAN 收发、板上的任务时序。云台力矩上限是仿真的 7 N·m，不是 profile 的 3 N·m。关节没有库仑摩擦，锁住后车会滑行、云台会慢慢漂。
 
 ### 待核对（哨兵）
 
