@@ -21,6 +21,7 @@
 |---|---|
 | [guide/上位机接入现状.md](guide/上位机接入现状.md) | 上位机接收 RoboLink v0.2 的最小接入说明 |
 | [guide/云台上板调参清单.md](guide/云台上板调参清单.md) | 云台上板调参的步骤与验收 |
+| [guide/整车标定与辨识流程.md](guide/整车标定与辨识流程.md) | 有实车以后：标方向与零点、核对力矩方向、辨识、回填、验收的顺序与命令 |
 | [guide/云台无遥控调试模式.md](guide/云台无遥控调试模式.md) | 无遥控 PC 直控的临时调试模式与**回退步骤**（比赛前必须回退，Decision-20261129-01） |
 | [guide/PCAN_USB-CAN调试DM电机.md](guide/PCAN_USB-CAN调试DM电机.md) | 用 PCAN-USB 兼容模块调试达妙电机 |
 

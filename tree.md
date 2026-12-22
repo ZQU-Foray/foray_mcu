@@ -39,7 +39,7 @@ foray_mcu/
 │   ├── power_meter/          电流计分电板 PowerMeter：USART1 私有协议 → power.measurement（4 轮功率/电压/电流、有效位、总功率；通道映射在 profile）（Decision-20261128-04）
 │   ├── board_link/           板间链路（RS485，USART2）：协议 v1 的消息与附加组、组轮换、云台端 GimbalEnd 与底盘端 ChassisEnd（收发，不接 topic；Decision-20261202-02）；接 topic 的两端 GimbalNode、ChassisNode（含调试器注入，Decision-20261203-04）
 │   ├── imu_link/             外挂陀螺仪链路（RS485，USART3，单向只收）：ImuLink 校验姿态帧、判活与序号，按安装方向换算到云台头系 → imu.head_attitude（Decision-20261221-01）
-│   ├── gimbal/               云台能力 Gimbal：IMU 闭环双轴串级、力矩模式、DISABLED/ENABLING/HOLD/TRACK、安全门（Decision-20261105-01）；axis_loop.hpp 是单轴控制律；fold_posture 是折叠云台的姿态管理（Decision-20261220-01），fold_gimbal 是步兵的四关节折叠云台能力（大 yaw、小 yaw、折叠、pitch，Decision-20261220-02），dual_yaw_gimbal 是哨兵的三关节云台能力（大 yaw、小 yaw、pitch），两者共用 yaw_split 的双 yaw 分配（Decision-20261221-02），每个关节在 AxisLoop 与 joint_lqr_eso（LQR + 一阶 ESO，b₀ 按折叠角查惯量表，Decision-20261220-05）之间在线可切；调试接口：录制与在线调参（Decision-20261106-01；G4 起是 record::Recorder 与 param::Group，Decision-20261205-02）
+│   ├── gimbal/               云台能力 Gimbal：IMU 闭环双轴串级、力矩模式、DISABLED/ENABLING/HOLD/TRACK、安全门（Decision-20261105-01）；axis_loop.hpp 是单轴控制律；fold_posture 是折叠云台的姿态管理（Decision-20261220-01），fold_gimbal 是步兵的四关节折叠云台能力（大 yaw、小 yaw、折叠、pitch，Decision-20261220-02），dual_yaw_gimbal 是哨兵的三关节云台能力（大 yaw、小 yaw、pitch），两者共用 yaw_split 的双 yaw 分配（Decision-20261221-02），每个关节在 AxisLoop 与 joint_lqr_eso（LQR + 一阶 ESO，b₀ 按折叠角查惯量表，Decision-20261220-05）之间在线可切；调试接口：录制与在线调参（Decision-20261106-01；G4 起是 record::Recorder 与 param::Group，Decision-20261205-02）；joint_excitation 是单关节激励与录制样本（标定、辨识用）
 │   ├── remote/               遥控能力 Remote：SBUS → 统一的操作输入 remote.input（Decision-20261105-03）
 │   ├── command/              仲裁 Arbiter：操作输入 → 功能（RUN/AUTO_AIM/FIRE/SPIN/FREE）与安全；发布 safety.stop、command.gimbal 与 command.chassis（Decision-20261105-03、Decision-20261203-03）
 │   ├── host_sim/             宿主下位机的组合点（host-sim preset）：main.cpp 组装 app/pc_link 与 platform/host_sim，可执行目标 firmware_sim 在根 CMakeLists（Decision-20261113-01）
@@ -71,9 +71,9 @@ foray_mcu/
 ├── test/data/imu_link/       外挂陀螺仪链路标准帧 golden_v1.txt（40 条，由 tool/imu_link/make_golden.py 生成）
 ├── test/data/chassis/        步兵底盘关节的架空辨识数据（舵、轮的力矩脉冲与舵的摩擦扫描，tool/control/identify_joint.py 用）
 ├── test/data/sbus/           SBUS 实测数据（2026-12-21，帧尾是循环序号的接收机；README 说明格式）
-├── tool/debug/               SWD 只读轮询、bringup 上板探测（bringup_probe.py）、板间 RS485 双板探测（L1 自检 link_check_probe.py、L3 两个节点 board_link_probe.py）、云台调参探测（gimbal_probe.py）、底盘关节的架空辨识采集（chassis_ident_probe.py）、DM-MC01 的 bringup 探测（dm_mc01_probe.py）、IMU 采集与加热日志解码（Python）
+├── tool/debug/               SWD 只读轮询、bringup 上板探测（bringup_probe.py）、板间 RS485 双板探测（L1 自检 link_check_probe.py、L3 两个节点 board_link_probe.py）、云台调参探测（gimbal_probe.py）、底盘关节的架空辨识采集（chassis_ident_probe.py）、DM-MC01 的 bringup 探测（dm_mc01_probe.py）、IMU 采集与加热日志解码（Python）；云台标定与激励采集（joint_calibrate.py、gimbal_ident_probe.py）
 ├── tool/robot_model/         步兵与哨兵的整车模型、参数导出、MuJoCo 软件在环演示、真遥控器开仿真和力控对照评测（见该目录 README.md）
-├── tool/control/             控制律的设计与辨识工具（lqr_design.py、identify_axis.py、identify_joint.py、models.py；Decision-20261106-01）
+├── tool/control/             控制律的设计与辨识工具（lqr_design.py、identify_axis.py、identify_joint.py、identify_gimbal.py、gimbal_capture.py、models.py；Decision-20261106-01）
 ├── tool/robolink/            上位机链路的 PC 端探测与标准帧生成（link_probe.py、make_golden.py）
 ├── tool/referee/             裁判系统标准帧生成与串口回放（make_golden.py、replay.py；Decision-20261126-01）
 ├── tool/board_link/          板间链路标准帧生成（make_golden.py；Decision-20261202-02）

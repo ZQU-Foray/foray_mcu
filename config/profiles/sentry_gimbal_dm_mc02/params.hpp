@@ -78,7 +78,7 @@ inline constexpr actuator::PowerOutputs::Parameters POWER_OUTPUTS = []
 // 云台电机：CAN1 上三台 DM-J4310，刷达妙一拖四固件（C620 协议：控制帧 0x200，反馈 0x200 + ID），与步兵相同。
 // ID：大 yaw 1、小 yaw 2、pitch 3（一个控制帧带三台）。三个关节都经同步带 48T:48T，传动比 1。
 // 关节角的约定（与整车模型一致）：大小 yaw 朝车头、枪管水平 = 0；yaw 左转为正，pitch 低头为正。
-// 方向与零点是占位，上车标定：在零位姿态读三个关节角填 zero_offset_rad，转一下看符号填 direction。
+// 方向与零点是占位，上车用 tool/debug/joint_calibrate.py 标，填 direction、zero_offset_rad、travel_center_rad。
 // 一拖四的量程、角度口径（输出轴还是转子）、停发是否停没有文档，实测清单（docs/ai/decisions/2026-12-19-达妙一拖四）
 // 做完之前不放开安全门。
 inline constexpr std::array<std::uint8_t, 3> GIMBAL_ESC_ID{1U, 2U, 3U};

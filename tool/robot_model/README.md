@@ -172,6 +172,7 @@ python tool/robot_model/plot_chassis.py build/force-run/sensors-A1-G0.npz --star
 | `demo_sentry.py` | 软件在环演示。MuJoCo 算物理，`test_sentry_sil` 跑固件的三关节云台 `DualYawGimbal`、底盘 `OmniChassis` 与一路 `DjiMotor` |
 | `drive_sentry.py` | 用真遥控器开仿真里的哨兵：`test_sentry_sil` 的遥控模式多跑固件的 `Remote`、`Arbiter`、两个 `SafetyGate`；`--check` 不开窗口、按内置剧本核对 |
 | `sbus_source.py` | 遥控字节的来源：DM-MC02 透传固件的 USB 串口、录下的文件、内置剧本 |
+| `ident_gimbal.py` | 云台辨识的盲测：随机改掉惯量、摩擦、质心，加延迟与量化，只用上车那套激励与拟合找回来（`--robot sentry\|infantry --seed N`；要多装 scipy） |
 | `sentry/cad_export/` | SolidWorks 导出（**不入库**），从负责人电脑上的导出目录复制 |
 
 ```sh

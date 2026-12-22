@@ -125,6 +125,21 @@ python tool/debug/chassis_ident_probe.py --elf build/win-chassis-debug/firmware_
 反馈时刻抖动 ±0.2 ms），要求 J ±15%、Fc ±0.03 N·m、c ±0.02 N·m、延迟 ±1 拍。
 开关激励（来回换向）试过：大部分时间在恒速段，减速段只有十几毫秒，J 估不准，所以只做脉冲。
 
+## identify_gimbal.py：云台单关节的摆动 → J、摩擦、重力
+
+哨兵、步兵两种多关节云台用；`tool/debug/gimbal_ident_probe.py` 采集，每个关节慢、快两段一起拟合：
+
+    τ[k−d] = J·ω̇ + B·ω + Fc·sign(ω) + 重力项
+
+pitch 的重力项是 C·cos θ + S·sin θ（θ 是枪管世界系俯仰），换成最后一个刚体的质心；折叠电机按固件的惯量表与
+重力前馈的形状拟合；大小 yaw 是一个常数。ω、ω̇ 由编码器求，力矩过同一个滤波窗口。延迟只作参考。
+CSV 的格式与激励的预设在 `gimbal_capture.py`，与仿真盲测 `tool/robot_model/ident_gimbal.py` 共用。
+
+```sh
+python tool/control/identify_gimbal.py build/ident/pitch_slow.csv build/ident/pitch_fast.csv
+python tool/control/identify_gimbal.py --selftest
+```
+
 ## 提交前
 
 ```sh
