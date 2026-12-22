@@ -76,7 +76,8 @@ class FoldGimbal final
         JOINT_DROPPED = 6U,     // 出力中有一路掉了
         ENABLE_TIMEOUT = 7U,    // ENABLING 超时没确认
         COMMAND_REJECTED = 8U,  // 力矩指令被关节拒绝
-        POSTURE_FAILED = 9U     // 测量非有限，姿态管理拒绝了这一拍
+        POSTURE_FAILED = 9U,    // 测量非有限，姿态管理拒绝了这一拍
+        JOINT_OFFLINE = 10U     // 有关节没收到过反馈，或反馈断了：角度不可信，不能闭环
     };
 
     /** 每个关节用哪种控制律（Tunable::law 的取值）。 */

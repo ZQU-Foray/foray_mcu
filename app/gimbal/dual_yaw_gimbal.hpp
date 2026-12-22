@@ -74,15 +74,16 @@ class DualYawGimbal final
     enum class DisableReason : std::uint8_t
     {
         NONE = 0U,
-        IMU_INVALID = 1U,        // 还没有姿态，或姿态解算无效
-        IMU_SETTLING = 2U,       // 上电取零偏中（yaw 零点未定）
-        IMU_STALE = 3U,          // 姿态超过 attitude_timeout_us 没更新
-        JOINT_UNAVAILABLE = 4U,  // 关节不可用：安全门锁住、驱动没就绪
-        JOINT_FAULT = 5U,        // 关节报故障
-        JOINT_DROPPED = 6U,      // 出力中有一路掉了
-        ENABLE_TIMEOUT = 7U,     // ENABLING 超时没确认
-        COMMAND_REJECTED = 8U,   // 力矩指令被关节拒绝
-        MEASUREMENT_INVALID = 9U // 换算出来的测量非有限
+        IMU_INVALID = 1U,         // 还没有姿态，或姿态解算无效
+        IMU_SETTLING = 2U,        // 上电取零偏中（yaw 零点未定）
+        IMU_STALE = 3U,           // 姿态超过 attitude_timeout_us 没更新
+        JOINT_UNAVAILABLE = 4U,   // 关节不可用：安全门锁住、驱动没就绪
+        JOINT_FAULT = 5U,         // 关节报故障
+        JOINT_DROPPED = 6U,       // 出力中有一路掉了
+        ENABLE_TIMEOUT = 7U,      // ENABLING 超时没确认
+        COMMAND_REJECTED = 8U,    // 力矩指令被关节拒绝
+        MEASUREMENT_INVALID = 9U, // 换算出来的测量非有限
+        JOINT_OFFLINE = 10U       // 有关节没收到过反馈，或反馈断了：角度不可信，不能闭环
     };
 
     /** 每个关节用哪种控制律（Tunable::law 的取值）。 */

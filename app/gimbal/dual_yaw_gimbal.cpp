@@ -313,7 +313,7 @@ DualYawGimbal::DisableReason DualYawGimbal::stop_reason(hal::os::Microseconds no
     {
         return DisableReason::IMU_STALE;
     }
-    // 按根因的优先级分三遍看：一台故障、另一台同时掉了，报故障
+    // 按根因的优先级一遍一遍看：一台故障、另一台同时掉了，报故障
     for (const device::Joint *joint : config_.joints)
     {
         if (joint->state().fault)
@@ -336,6 +336,16 @@ DualYawGimbal::DisableReason DualYawGimbal::stop_reason(hal::os::Microseconds no
             {
                 return DisableReason::JOINT_DROPPED; // 三个关节串在一起，掉一路就全撤
             }
+        }
+    }
+    // 大疆协议的电调没有使能确认，上面几项在反馈断了时都还成立：没有反馈时关节角是 0 或断之前的旧值，
+    // 拿它闭环会一直出力。没反馈就不使能，运行中断了整组撤力
+    for (const device::Joint *joint : config_.joints)
+    {
+        const device::JointState &state = joint->state();
+        if (!state.online || !state.feedback_valid)
+        {
+            return DisableReason::JOINT_OFFLINE;
         }
     }
     return DisableReason::NONE;

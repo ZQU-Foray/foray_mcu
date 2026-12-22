@@ -8,6 +8,7 @@
 #include "topics/command.hpp"
 #include "topics/gimbal.hpp"
 #include "topics/imu.hpp"
+#include "unit/gimbal/feedback_loss_scenario.hpp"
 #include "unit/kinematics/sentry_gimbal_model.hpp"
 #include "utils/math/basic_math.hpp"
 #include "utils/math/quaternion.hpp"
@@ -529,8 +530,9 @@ int main(int argc, char **argv)
     assert(publishers.attitude && publishers.command && publishers.chassis);
     if (argc != 2)
     {
-        std::fprintf(
-            stderr, "用法：%s enable|gravity|tilt|follow|spin_permitted|rate_limits|tuning|reject|lqr\n", argv[0]);
+        std::fprintf(stderr,
+                     "用法：%s enable|gravity|tilt|follow|spin_permitted|rate_limits|tuning|reject|lqr|feedback_loss\n",
+                     argv[0]);
         return 2;
     }
     const char *scenario = argv[1];
@@ -569,6 +571,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "lqr") == 0)
     {
         return scenario_lqr(publishers);
+    }
+    if (std::strcmp(scenario, "feedback_loss") == 0)
+    {
+        return gimbal_test::run_feedback_loss<DualYawGimbal>(publishers.attitude, parameters());
     }
     std::fprintf(stderr, "未知场景：%s\n", scenario);
     return 2;
