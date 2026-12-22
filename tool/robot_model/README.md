@@ -85,9 +85,25 @@ python tool/robot_model/demo_infantry.py            # 默认在 %TEMP%\foray_hos
 
 - 改了 `config/profiles/infantry_chassis_dm_mc02/params.hpp` 的底盘参数后运行 `python tool/robot_model/export_chassis.py`，重编 `test_infantry_sil`。宿主程序只包含生成的快照。仿真在内存里打开 `vehicle.enabled`，保留 profile 的 PID、限幅、轮径、舵轴位置、舵零位与方向。实车的在线调参和 Flash 快照不会自动带入。
 - 每 1 ms，Python 发四轮、四舵的角度和角速度，顺序都是左上、左下、右下、右上。`chassis_bus.hpp` 按装配方向与传动比还原转子读数，量化为 8192 格/圈和整数 rpm，经两路 Mock CAN 回送。固件驱动解码后，`SwerveChassis` 执行对位、指令整形和逆解。默认 P 使用轮速 PI 和舵向串级控制。力控组在发送前用力控输出替换暂存的 PID 命令。两路控制帧的电流指令按型号转矩常数换回关节力矩，Python 写给 MuJoCo。复位会禁止一拍出力，重新对位时车轮力矩应为零。
-- 指令通过 topic 每 2 ms 更新，未模拟 RS485 传输、总线排队与丢帧。仲裁仅模拟小陀螺联锁，云台 IMU 取刚体真值。电调假设电流立即跟随，下一拍反馈该电流，温度固定 30 ℃。模型的执行器仍按 MJCF 限幅，轮地摩擦和电机损耗待实测校准。
+- 指令通过 topic 每 2 ms 更新，未模拟 RS485 传输、总线排队与丢帧。仲裁仅模拟小陀螺联锁，云台 IMU 取刚体真值。电调下一拍反馈下发的电流，温度固定 30 ℃。模型的执行器仍按 MJCF 限幅，轮地摩擦待实测校准。关节摩擦、力矩延迟、量化与 IMU 噪声由 `realism.py` 加（`compare_chassis.py` 不加，与已有报告可比）。
 - CMake 找到 Python 3 时，CTest 检查参数同步、八轴速度扰动、对位、指令周期、失能和复位。无需安装 MuJoCo。
 - `--check` 另需网格与 MuJoCo。先从静止分别直行、横移和自转，读取车体原点在车体系的速度，检查进入 RUN 后第 3 秒均值。再跑两个 40 s 循环，检查八轴出力、复位撤力和恢复、云台折叠与联锁。第一个循环 10–12 s 取云台系前进速度，14–21 s 取底盘自转角速度。复合动作只检查方向和量级（请求的 50%–150%），不能据此判定实车跟踪精度。
+
+### 加上非理想项之后（2026-12-21）
+
+默认参数过不了 `--check`，这是真问题，不是仿真坏了：
+
+| 组 | 前进（请求 0.4 m/s） | 小陀螺（请求 2 rad/s） | `--check` |
+|---|---|---|---|
+| 哨兵 P（profile 默认） | 0.283 | 1.59 | 未过 |
+| 哨兵 L（轮 LADRC） | 0.397 | 1.99 | 通过 |
+| 步兵 P（profile 默认） | 0.207 | 1.47 | 未过 |
+| 步兵 PL（舵 LADRC） | 0.294 | 1.68 | 未过 |
+| 步兵 L（轮、舵 LADRC） | 0.398 | 1.99 | 通过 |
+
+原因是轮速 PID 的积分限幅只有 0.3 N·m，而架空实测的损耗在这个转速约 1 N·m，差的部分只能靠转速误差撑。
+临时把限幅放到 1.5 N·m：哨兵 P 0.396、1.97，步兵 PL 0.398、1.98，都通过；步兵 P 单轴通过、跟随时 0.222（舵向 PID 太软，
+原来就有的问题）。profile 还没改。
 
 ### 底盘控制对照（P、PL、L 与四个力控组）
 
@@ -173,6 +189,7 @@ python tool/robot_model/plot_chassis.py build/force-run/sensors-A1-G0.npz --star
 | `drive_sentry.py` | 用真遥控器开仿真里的哨兵：`test_sentry_sil` 的遥控模式多跑固件的 `Remote`、`Arbiter`、两个 `SafetyGate`；`--check` 不开窗口、按内置剧本核对 |
 | `sbus_source.py` | 遥控字节的来源：DM-MC02 透传固件的 USB 串口、录下的文件、内置剧本 |
 | `ident_gimbal.py` | 云台辨识的盲测：随机改掉惯量、摩擦、质心，加延迟与量化，只用上车那套激励与拟合找回来（`--robot sentry\|infantry --seed N`；要多装 scipy） |
+| `realism.py` | 非理想项：关节摩擦、力矩延迟、编码器与转速量化、陀螺噪声，数值与来源写在文件开头；两车演示、遥控仿真默认加（`--ideal` 关掉），盲测也用它 |
 | `sentry/cad_export/` | SolidWorks 导出（**不入库**），从负责人电脑上的导出目录复制 |
 
 ```sh
@@ -211,14 +228,14 @@ python tool/robot_model/demo_sentry.py --check   # 不开窗口跑检查；去�
 ```sh
 python tool/robot_model/drive_sentry.py --check   # 先不用遥控器核对一遍
 python tool/robot_model/drive_sentry.py           # 自动找 MC02 的串口，打开窗口
-python tool/robot_model/drive_sentry.py --spin    # 再把小陀螺绑到三档开关下档（只在仿真里，固件没有绑定）
+python tool/robot_model/drive_sentry.py --ideal   # 关掉摩擦、延迟、量化与噪声
 ```
 
-- 操作：总开关先关再开，安全门才放开；左摇杆平移、右摇杆转云台。终端每 0.5 s 打一行遥控、安全门、底盘速度与枪管指向。窗口里点 Reset 相当于整车断电重启。
+- 操作：总开关先关再开，安全门才放开；左摇杆平移（推到底 0.5 m/s）、右摇杆转云台、三档开关下档是小陀螺。终端每 0.5 s 打一行遥控、安全门、底盘速度与枪管指向。窗口里点 Reset 相当于整车断电重启。
 - 通道标定与拨杆绑定是 `sentry_gimbal_dm_mc02` 的快照（`export_chassis.py` 生成，profile 改了要重新导出并编译）。
 - 固件靠帧间空闲认帧边界，所以读串口在单独的进程里打时间戳，仿真晚 30 ms 按原来的间隔取；卡顿时攒下的旧字节丢掉。
 - 小 yaw、pitch 的撞块角度在加载时补上（`sentry.xml` 里没有限位）。
-- **没有经过**：板间链路（底盘直接订阅仲裁发布的消息）、云台电机的 CAN 收发、板上的任务时序。云台力矩上限是仿真的 7 N·m，不是 profile 的 3 N·m。关节没有库仑摩擦，锁住后车会滑行、云台会慢慢漂。
+- **没有经过**：板间链路（底盘直接订阅仲裁发布的消息）、云台电机的 CAN 收发、板上的任务时序。云台力矩上限是仿真的 7 N·m，不是 profile 的 3 N·m。加 `--ideal` 时关节没有库仑摩擦，锁住后车会滑行、云台会慢慢漂。
 
 ### 待核对（哨兵）
 
