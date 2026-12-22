@@ -19,8 +19,12 @@ void SbusCheck::step(hal::os::Microseconds now) noexcept
     std::array<std::uint8_t, 64> buffer{};
     protocol::SbusParser::Frame frame{};
     bool received = false;
-    for (std::size_t length = port_.read(buffer.data(), buffer.size()); length > 0U;
-         length = port_.read(buffer.data(), buffer.size()))
+    std::size_t length = port_.read(buffer.data(), buffer.size());
+    if (length == 0U)
+    {
+        parser_.mark_gap(); // 一轮没有字节：线路空过，下一个字节是帧头
+    }
+    for (; length > 0U; length = port_.read(buffer.data(), buffer.size()))
     {
         report_.bytes += static_cast<std::uint32_t>(length);
         const std::size_t frames = parser_.input(buffer.data(), length, frame);

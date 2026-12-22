@@ -40,6 +40,12 @@ host_test(dji_protocol
 host_test(dm_protocol
     SOURCES unit/protocol/dm_esc_test.cpp
     LINK driver_protocol_dm)
+# SBUS：帧边界只靠线路空闲认；实测数据见 test/data/sbus/README.md
+host_test(sbus
+    SOURCES unit/protocol/sbus_test.cpp
+    LINK driver_protocol_sbus)
+target_compile_definitions(test_sbus PRIVATE
+    SBUS_CAPTURE_PATH="${PROJECT_SOURCE_DIR}/test/data/sbus/static_20261221.txt")
 # DJI 电机：总线收发与时间经 platform_mock 的 hal::can、hal_os 替身。
 host_test(dji_motor
     SOURCES unit/motor/dji_motor_test.cpp
@@ -381,7 +387,9 @@ endforeach()
 host_test(remote NO_TEST
     SOURCES unit/remote/remote_test.cpp
     LINK app_remote platform_mock)
-foreach(scenario input reject)
+target_compile_definitions(test_remote PRIVATE
+    SBUS_CAPTURE_PATH="${PROJECT_SOURCE_DIR}/test/data/sbus/static_20261221.txt")
+foreach(scenario input reject frame_lost capture_burst capture_bytes)
     add_test(NAME remote_${scenario} COMMAND test_remote ${scenario})
 endforeach()
 # 仲裁：remote.input、pc_link.control 与 gimbal.state 由测试发布，订阅 safety.stop、command.gimbal 与 command.chassis。

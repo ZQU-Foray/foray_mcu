@@ -102,6 +102,7 @@ void test_sbus_check()
     topic::Subscriber<topics::bringup::Sbus> sbus{topics::bringup::sbus};
     const auto first = sbus_frame(1000U, 0x00U);
     const auto second = sbus_frame(1500U, 0x08U); // 失控保护位
+    check.step(500U);                             // 先有一轮读不到字节：线路空闲，之后才开始认帧
     // 分两段注入：解析器要能跨段拼帧
     assert(port.inject(first.data(), 10U) == 10U);
     check.step(1000U);

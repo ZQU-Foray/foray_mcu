@@ -3,11 +3,30 @@
 namespace protocol
 {
 
+namespace
+{
+
+constexpr std::uint8_t PADDING_BYTE{0x00U};
+
+} // namespace
+
 void SbusParser::reset() noexcept
 {
     buffer_.fill(0U);
     buffered_byte_count_ = 0U;
+    aligned_ = false;
     statistics_ = {};
+}
+
+void SbusParser::mark_gap() noexcept
+{
+    if (buffered_byte_count_ != 0U)
+    {
+        ++statistics_.rejected_frame_count;
+        statistics_.discarded_byte_count += static_cast<std::uint32_t>(buffered_byte_count_);
+        buffered_byte_count_ = 0U;
+    }
+    aligned_ = true;
 }
 
 std::size_t SbusParser::input(const std::uint8_t *data, std::size_t length, Frame &latest_frame) noexcept
@@ -21,8 +40,9 @@ std::size_t SbusParser::input(const std::uint8_t *data, std::size_t length, Fram
     for (std::size_t input_index = 0U; input_index < length; ++input_index)
     {
         const std::uint8_t byte = data[input_index];
-        if (buffered_byte_count_ == 0U && byte != START_BYTE)
+        if (!aligned_ || (buffered_byte_count_ == 0U && byte != START_BYTE))
         {
+            aligned_ = aligned_ && byte == PADDING_BYTE;
             ++statistics_.discarded_byte_count;
             continue;
         }
@@ -34,18 +54,18 @@ std::size_t SbusParser::input(const std::uint8_t *data, std::size_t length, Fram
             continue;
         }
 
+        buffered_byte_count_ = 0U;
         Frame decoded_frame{};
-        if (decode_frame(buffer_, decoded_frame))
+        if (!decode_frame(buffer_, decoded_frame))
         {
-            latest_frame = decoded_frame;
-            ++decoded_frame_count;
-            ++statistics_.accepted_frame_count;
-            buffered_byte_count_ = 0U;
+            aligned_ = false;
+            ++statistics_.rejected_frame_count;
+            statistics_.discarded_byte_count += static_cast<std::uint32_t>(FRAME_SIZE);
             continue;
         }
-
-        ++statistics_.rejected_frame_count;
-        recover_after_rejected_frame();
+        latest_frame = decoded_frame;
+        ++decoded_frame_count;
+        ++statistics_.accepted_frame_count;
     }
 
     return decoded_frame_count;
@@ -80,29 +100,7 @@ bool SbusParser::decode_frame(const std::array<std::uint8_t, FRAME_SIZE> &raw_fr
 
 bool SbusParser::is_supported_end_byte(std::uint8_t byte) noexcept
 {
-    return byte == 0x00U || byte == 0x04U || byte == 0x14U || byte == 0x24U || byte == 0x34U;
-}
-
-void SbusParser::recover_after_rejected_frame() noexcept
-{
-    std::size_t next_start = 1U;
-    while (next_start < FRAME_SIZE && buffer_[next_start] != START_BYTE)
-    {
-        ++next_start;
-    }
-
-    statistics_.discarded_byte_count += static_cast<std::uint32_t>(next_start);
-    if (next_start == FRAME_SIZE)
-    {
-        buffered_byte_count_ = 0U;
-        return;
-    }
-
-    buffered_byte_count_ = FRAME_SIZE - next_start;
-    for (std::size_t index = 0U; index < buffered_byte_count_; ++index)
-    {
-        buffer_[index] = buffer_[next_start + index];
-    }
+    return byte <= 0x0FU || byte == 0x14U || byte == 0x24U || byte == 0x34U;
 }
 
 } // namespace protocol
