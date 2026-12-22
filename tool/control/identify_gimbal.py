@@ -30,6 +30,7 @@ from scipy.signal import savgol_filter
 
 SAMPLE_SECONDS = 0.001
 WINDOW = 31
+RIPPLE_LIMIT = 0.1  # N·m，力矩的窄带纹波超过它就算振荡
 POLY = 3
 MOVING_SPEED = 0.15
 MAX_DELAY = 12
@@ -48,6 +49,7 @@ class Segment:
     chassis_rate: float
     shape: np.ndarray  # 惯量随角度的形状，常值惯量时为 1
     slope: np.ndarray  # 它对角度的导数
+    ripple: tuple[float, float, float]  # 见 oscillation()
 
 
 def segment(columns: dict[str, list[float]], joint: str, meta: dict) -> Segment:
@@ -71,17 +73,32 @@ def segment(columns: dict[str, list[float]], joint: str, meta: dict) -> Segment:
         shape = np.interp(angle, knots, values)
         cell = np.clip(np.searchsorted(knots, angle) - 1, 0, len(knots) - 2)
         slope = (np.diff(values) / np.diff(knots))[cell]
+    torque = step(f"{joint}_torque")
+    active = (step("mode") == 2) & (step("excitation") == 2)
     return Segment(
-        torque=savgol_filter(step(f"{joint}_torque"), WINDOW, POLY),
+        torque=savgol_filter(torque, WINDOW, POLY),
         rate=savgol_filter(angle, WINDOW, POLY, deriv=1, delta=SAMPLE_SECONDS),
         acceleration=savgol_filter(angle, WINDOW, POLY, deriv=2, delta=SAMPLE_SECONDS),
         gravity=step(f"{joint}_gravity"),
         barrel_pitch=smooth("barrel_pitch_rad"),
-        active=(step("mode") == 2) & (step("excitation") == 2),
+        active=active,
+        ripple=oscillation(torque, active),
         chassis_rate=float(np.max(np.abs(columns["chassis_yaw_rate"]))),
         shape=shape,
         slope=slope,
     )
+
+
+def oscillation(torque: np.ndarray, active: np.ndarray) -> tuple[float, float, float]:
+    """激励期间力矩里最强的 15 Hz 以上窄带成分：频率（Hz）、纹波均方根（N·m）、它占纹波功率的比例。"""
+    ripple = (torque - np.convolve(torque, np.ones(51) / 51.0, "same"))[active]
+    if len(ripple) < 200:
+        return 0.0, 0.0, 0.0
+    power = np.abs(np.fft.rfft(ripple * np.hanning(len(ripple)))) ** 2
+    frequency = np.fft.rfftfreq(len(ripple), SAMPLE_SECONDS)
+    peak = int(np.argmax(np.where(frequency > 15.0, power, 0.0)))
+    share = power[max(peak - 3, 0) : peak + 4].sum() / max(power.sum(), 1e-12)
+    return float(frequency[peak]), float(ripple.std()), float(share)
 
 
 def gravity_columns(joint: str, s: Segment, index: np.ndarray) -> list[np.ndarray]:
@@ -141,9 +158,16 @@ def fit(segments: list[Segment], joint: str, delay: int) -> dict:
 
 
 def identify(segments: list[Segment], joint: str) -> dict:
-    return max(
+    best = max(
         (fit(segments, joint, d) for d in range(MAX_DELAY + 1)), key=lambda r: r["r2"]
     )
+    best["ripple"] = max((s.ripple for s in segments), key=lambda r: r[1] * r[2])
+    return best
+
+
+def oscillating(r: dict) -> bool:
+    _, rms, share = r["ripple"]
+    return rms > RIPPLE_LIMIT and share > 0.5
 
 
 def inertia_scale(r: dict, meta: dict) -> float | None:
@@ -159,6 +183,11 @@ def report(r: dict, joint: str, meta: dict) -> None:
         f"样本 {r['samples']}，最高 {r['peak_rate']:.2f} rad/s、{r['peak_acceleration']:.0f} rad/s²；"
         f"R² {r['r2']:.4f}，残差 {r['residual']:.4f} N·m，延迟约 {r['delay']} 拍（摆动激励分不细，只作参考）"
     )
+    if oscillating(r):
+        print(
+            f"注意：力矩在 {r['ripple'][0]:.0f} Hz 振荡（均方根 {r['ripple'][1]:.2f} N·m），"
+            "结果不可信：先降带宽（或换回 PID）再采"
+        )
     if r["delay"] == MAX_DELAY:
         print("注意：延迟落在扫描上限，结果不可信")
     table = meta.get("inertia_table")
@@ -206,11 +235,16 @@ TRUTH = {
 }
 
 
-def simulate(joint: str, swing: capture.Swing, seed: int) -> dict[str, list[float]]:
+SHAKING = capture.PRESETS["small_yaw"][0]
+
+
+def simulate(
+    joint: str, swing: capture.Swing, seed: int, bandwidth: float = 50.0
+) -> dict[str, list[float]]:
     """PD 加不准的重力前馈跟踪同一条摆动曲线；位置按编码器量化，时刻有抖动。"""
     inertia, viscous, coulomb, cosine, sine, delay = TRUTH[joint]
     rng = np.random.default_rng(seed)
-    kp, kd = inertia * 50.0**2, inertia * 2.0 * 50.0
+    kp, kd = inertia * bandwidth**2, inertia * 2.0 * bandwidth
     angle = rate = 0.0
     history = [0.0] * (delay + 1)
     rows: dict[str, list[float]] = {
@@ -273,12 +307,19 @@ def selftest() -> int:
             (abs(r["coulomb"] - coulomb) < 0.03, "Fc ±0.03 N·m"),
             (abs(r["gravity"][0] - cosine) < 0.04, "重力/常值 ±0.04 N·m"),
             (abs(r["delay"] - delay) <= 2, "延迟 ±2 拍"),
+            (not oscillating(r), "没有误报振荡"),
         ]
         if joint == "pitch":
             checks.append((abs(r["gravity"][1] - sine) < 0.08, "S ±0.08 N·m"))
         for passed, text in checks:
             print(("通过 " if passed else "未过 ") + text)
             failures += not passed
+    # 带宽高到自己振起来：要报振荡
+    shaking = segment(simulate("small_yaw", SHAKING, 0, 260.0), "small_yaw", {})
+    print(f"== 高带宽：纹波（Hz、N·m、占比）{np.round(shaking.ripple, 2)}")
+    if not oscillating({"ripple": shaking.ripple}):
+        print("未过 振荡没有报出来")
+        failures += 1
     print("自检通过" if failures == 0 else f"自检有 {failures} 项未过")
     return int(failures != 0)
 

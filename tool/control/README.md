@@ -133,6 +133,7 @@ python tool/debug/chassis_ident_probe.py --elf build/win-chassis-debug/firmware_
 
 pitch 的重力项是 C·cos θ + S·sin θ（θ 是枪管世界系俯仰），换成最后一个刚体的质心；折叠电机按固件的惯量表与
 重力前馈的形状拟合；大小 yaw 是一个常数。ω、ω̇ 由编码器求，力矩过同一个滤波窗口。延迟只作参考。
+力矩里有 15 Hz 以上的窄带振荡时会报"振荡"：闭环自己在振，J 会偏大，先降带宽再采。
 CSV 的格式与激励的预设在 `gimbal_capture.py`，与仿真盲测 `tool/robot_model/ident_gimbal.py` 共用。
 
 ```sh
