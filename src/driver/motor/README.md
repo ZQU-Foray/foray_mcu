@@ -18,8 +18,8 @@ hal::can
 | 文件 | 内容 |
 |---|---|
 | `joint.hpp` | `Joint`（能力用）、`JointState`、`JointCommand`、`JointMechanics`、`JointLink`（只给品牌驱动用）、`enable_all()` |
-| `dji/dji_motor.hpp` | `DjiMotor`：一条总线上的 C610、C620、GM6020（电流模式），可以混接 |
-| `dji/dji_models.hpp` | 型号常量 `device::dji::M2006`、`M3508`、`GM6020_CURRENT` |
+| `dji/dji_motor.hpp` | `DjiMotor`：一条总线上的 C610、C620、GM6020（电流模式），可以混接；达妙一拖四固件（0x3FE、控制值低字节在前、指令与反馈反向，差异写在电调档案里）也走这里 |
+| `dji/dji_models.hpp` | 型号常量 `device::dji::M2006`、`M3508`、`M3508_268_17`、`GM6020_CURRENT`、`DM4310_ONE_TO_FOUR` |
 | `dm/dm_motor.hpp` | `DmMotor`：一条总线上的达妙电机（MIT），启动回读核对 |
 | `dm/dm_models.hpp` | 型号常量 `device::dm::DM_J4310` |
 

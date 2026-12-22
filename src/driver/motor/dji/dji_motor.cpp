@@ -36,7 +36,8 @@ bool model_valid(const DjiMotor::Model &model)
            current.control_full_scale_counts <= 32767U && std::isfinite(profile.current_full_scale_ampere) &&
            profile.current_full_scale_ampere > 0.0F && std::isfinite(profile.torque_constant_newton_meter_per_ampere) &&
            profile.torque_constant_newton_meter_per_ampere > 0.0F && std::isfinite(model.gear_ratio) &&
-           model.gear_ratio > 0.0F;
+           model.gear_ratio > 0.0F && (profile.command_sign == 1 || profile.command_sign == -1) &&
+           std::isfinite(profile.speed_raw_per_rpm) && profile.speed_raw_per_rpm > 0.0F;
 }
 
 bool mechanics_valid(const JointMechanics &mechanics)
@@ -128,15 +129,19 @@ bool DjiMotor::plan() noexcept
         {
             ++frame;
         }
+        const Dji::ByteOrder byte_order = motor.model.profile.dialect.control_byte_order;
         if (frame == frame_count)
         {
             if (frame_count == frames.size())
             {
                 return false;
             }
-            frames[frame_count++].identifier = identifier;
+            frames[frame_count].identifier = identifier;
+            frames[frame_count].byte_order = byte_order;
+            ++frame_count;
         }
-        if (frames[frame].motor[slot] >= 0)
+        // 同一帧的四格字节序必须一致；同一格只能给一台电机
+        if (frames[frame].byte_order != byte_order || frames[frame].motor[slot] >= 0)
         {
             return false;
         }
@@ -274,8 +279,9 @@ void DjiMotor::accept_feedback(std::size_t index,
     MotorFeedback motor_feedback{};
     motor_feedback.position_rad =
         static_cast<float>(slot.total_counts) * TWO_PI / static_cast<float>(COUNTS_PER_REVOLUTION) / model.gear_ratio;
-    motor_feedback.velocity_rad_per_second =
-        static_cast<float>(feedback.rotor_speed_raw) * TWO_PI / SECONDS_PER_MINUTE / model.gear_ratio;
+    motor_feedback.velocity_rad_per_second = static_cast<float>(feedback.rotor_speed_raw) /
+                                             model.profile.speed_raw_per_rpm * TWO_PI / SECONDS_PER_MINUTE /
+                                             model.gear_ratio;
     motor_feedback.torque_newton_meter = static_cast<float>(feedback.torque_current_raw) / full_scale_counts *
                                          profile.current_full_scale_ampere *
                                          profile.torque_constant_newton_meter_per_ampere;
@@ -293,7 +299,7 @@ std::int16_t DjiMotor::command_counts(std::size_t index, hal::os::Microseconds n
     const JointCommand command = JointLink::command(*config_.motors[index].joint, now);
     const float ampere = command.torque_newton_meter / profile.torque_constant_newton_meter_per_ampere;
     const float full_scale = static_cast<float>(current_spec(model).control_full_scale_counts);
-    float counts = ampere / profile.current_full_scale_ampere * full_scale;
+    float counts = ampere / profile.current_full_scale_ampere * full_scale * static_cast<float>(profile.command_sign);
     if (!std::isfinite(counts))
     {
         counts = 0.0F;
@@ -321,7 +327,8 @@ void DjiMotor::transmit(hal::os::Microseconds now) noexcept
     // 用到的帧全部发出：C610/C620 要先收到控制帧才回反馈（保活）
     for (std::size_t frame = 0U; frame < frame_count_; ++frame)
     {
-        const Dji::ControlFrame encoded = Dji::encode_frame(frames_[frame].identifier, counts[frame]);
+        const Dji::ControlFrame encoded =
+            Dji::encode_frame(frames_[frame].identifier, counts[frame], frames_[frame].byte_order);
         hal::can::Frame out{};
         out.identifier = encoded.identifier;
         out.identifier_type = hal::can::IdentifierType::STANDARD;

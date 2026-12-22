@@ -206,5 +206,25 @@ int main()
     assert(encoded.identifier == 0x1FEU && encoded.data[0] == 0x03U && encoded.data[1] == 0xE8U);
     assert(encoded.data[2] == 0xFCU && encoded.data[3] == 0x18U && encoded.data[6] == 0x7FU &&
            encoded.data[7] == 0xFFU);
+
+    // 达妙一拖四（台架实测）：0x3FE，控制值低字节在前；反馈 0x301–0x304 仍是高字节在前；只开放 1–4 号。
+    // 黄金帧照抄台架：+256 发成 00 01，+300 若按高字节在前发成 01 2C，电机会读成 11265。
+    Codec dm{Codec::dm_one_to_four()};
+    assert(dm.encode(Kind::CURRENT, Group::FIRST, make_targets(256, 300, -256, -16384), frame));
+    const std::array<std::uint8_t, Codec::FRAME_DATA_LENGTH> golden_dm{
+        0x00U, 0x01U, 0x2CU, 0x01U, 0x00U, 0xFFU, 0x00U, 0xC0U};
+    assert(frame.identifier == 0x3FEU && frame.data == golden_dm);
+    assert(!dm.encode(Kind::CURRENT, Group::SECOND, make_targets(0, 0, 0, 0), frame));
+    assert(!dm.encode(Kind::CURRENT, Group::FIRST, make_targets(16385, 0, 0, 0), frame));
+    const std::array<std::uint8_t, 8> dm_bytes{0x1FU, 0xABU, 0xEBU, 0xF2U, 0xFEU, 0xBCU, 19U, 1U};
+    Codec::Feedback dm_feedback{};
+    assert(dm.decode_feedback(0x301U, false, 8U, dm_bytes.data(), dm_feedback) == Codec::DecodeResult::ACCEPTED);
+    assert(dm_feedback.device_id == 1U && dm_feedback.rotor_angle_raw == 8107U);
+    assert(dm_feedback.rotor_speed_raw == -5134 && dm_feedback.torque_current_raw == -324);
+    assert(dm.decode_feedback(0x304U, false, 8U, dm_bytes.data(), dm_feedback) == Codec::DecodeResult::ACCEPTED);
+    assert(dm.decode_feedback(0x305U, false, 8U, dm_bytes.data(), dm_feedback) ==
+           Codec::DecodeResult::UNKNOWN_IDENTIFIER);
+    assert(dm.decode_feedback(0x201U, false, 8U, dm_bytes.data(), dm_feedback) ==
+           Codec::DecodeResult::UNKNOWN_IDENTIFIER);
     return 0;
 }

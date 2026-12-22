@@ -342,7 +342,10 @@ void test_conflicts_and_validation()
 
 } // namespace
 
-/** 达妙 4310 一拖四：四台 ID 1–4 共用 0x200 一帧，反馈 0x201–0x204；满量程按 10 N·m（待实测），位置上电即绝对。 */
+/**
+ * 达妙 4310 一拖四（2026-12-22 台架实测）：四台 ID 1–4 共用 0x3FE 一帧，控制值低字节在前、与反馈方向相反；
+ * 反馈 0x301–0x304、高字节在前，转速是输出轴 0.01 rpm；满量程按 10 N·m（待实测），位置上电即绝对。
+ */
 void test_dm4310_one_to_four()
 {
     reset();
@@ -357,8 +360,12 @@ void test_dm4310_one_to_four()
     Joint &fourth = rig.joints[3];
     assert(near(fourth.maximum_torque_newton_meter(), 10.0F, 1e-4F));
     assert(fourth.state().has_temperature);
-    assert(fourth.enable());
-    assert(fourth.set_torque(5.0F)); // 半量程：8192，在 0x200 的第 4 格
+    Joint &first = rig.joints[0];
+    assert(fourth.enable() && first.enable());
+    // 半量程 5 N·m：8192 取反为 −8192 = 0xE000，低字节在前，在第 4 格
+    assert(fourth.set_torque(5.0F));
+    // −0.15625 N·m = −256 计数，取反为 +256：字节 00 01，就是台架上让角度减小的那一帧
+    assert(first.set_torque(-0.15625F));
     rig.cycle();
     hal::can::Frame frame{};
     std::size_t frames = 0U;
@@ -368,15 +375,26 @@ void test_dm4310_one_to_four()
         ++frames;
         control = frame;
     }
-    assert(frames == 1U && control.identifier == 0x200U);
-    assert(slot_of(control, 3U) == 8192 && slot_of(control, 0U) == 0);
-    // 反馈 0x204：角度 2048 计数 = 输出轴 π/2，上电即绝对（第一帧就是绝对位置）
-    assert(rig.can.inject(0x204U, feedback(2048U, 60, 0, 35U)));
+    assert(frames == 1U && control.identifier == 0x3FEU && control.length == 8U);
+    const std::array<std::uint8_t, 8> expected{0x00U, 0x01U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0xE0U};
+    for (std::size_t index = 0U; index < expected.size(); ++index)
+    {
+        assert(control.data[index] == expected[index]);
+    }
+    assert(rig.snapshot(3U).command_raw == -8192 && rig.snapshot(3U).control_identifier == 0x3FEU);
+    // 反馈 0x304：角度 2048 计数 = 输出轴 π/2，上电即绝对；转速原始值 6000 = 60 rpm
+    assert(rig.can.inject(0x304U, feedback(2048U, 6000, -324, 35U)));
     rig.cycle();
     const device::JointState &state = fourth.state();
     assert(state.feedback_valid && state.position_absolute);
     assert(near(state.position_rad, PI / 2.0F, 1e-5F));
-    assert(near(state.velocity_rad_per_second, 2.0F * PI, 1e-4F)); // 60 rpm，减速比 1
+    assert(near(state.velocity_rad_per_second, 2.0F * PI, 1e-4F));
+    // 反馈电流的方向与反馈角度一致，不取反
+    assert(near(state.torque_newton_meter, -324.0F / 16384.0F * 10.0F, 1e-4F));
+    // 大疆的反馈 ID 不是它的
+    assert(rig.can.inject(0x204U, feedback(0U, 0, 0, 35U)));
+    rig.cycle();
+    assert(near(fourth.state().position_rad, PI / 2.0F, 1e-5F));
     // 1 kHz：一个控制帧 + 四个反馈帧
     assert(DjiMotor::frames_per_second(config, 1000U) == 5000U);
 }
@@ -414,11 +432,11 @@ void test_absolute_first_turn()
                       JointMechanics{item.direction, item.gear_ratio, item.zero_rad, 0U, 0.0F, item.center_rad})},
             1U}};
         assert(rig.start());
-        assert(rig.can.inject(0x201U, feedback(item.raw, 0, 0, 30U)));
+        assert(rig.can.inject(0x301U, feedback(item.raw, 0, 0, 30U)));
         rig.cycle();
         assert(near(rig.joints[0].state().position_rad, item.joint_rad, 1e-4F));
         // 之后照常累计：再转 100 计数，关节跟着走，不重新选圈
-        assert(rig.can.inject(0x201U, feedback(static_cast<std::uint16_t>((item.raw + 100U) % 8192U), 0, 0, 30U)));
+        assert(rig.can.inject(0x301U, feedback(static_cast<std::uint16_t>((item.raw + 100U) % 8192U), 0, 0, 30U)));
         rig.cycle();
         assert(near(rig.joints[0].state().position_rad,
                     item.joint_rad + static_cast<float>(item.direction) * 100.0F * COUNT / item.gear_ratio,

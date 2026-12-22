@@ -54,7 +54,7 @@ class FeedbackLossRig final
             }
             const long counts = std::lround(angle[joint] / (2.0F * math::PI) * 8192.0F);
             const auto raw = static_cast<std::uint16_t>((counts % 8192 + 8192) % 8192);
-            const auto identifier = 0x201U + static_cast<std::uint32_t>(joint);
+            const auto identifier = 0x301U + static_cast<std::uint32_t>(joint);
             assert(can_.inject(
                 identifier,
                 {static_cast<std::uint8_t>(raw >> 8U), static_cast<std::uint8_t>(raw), 0U, 0U, 0U, 0U, 30U, 0U}));
@@ -70,7 +70,7 @@ class FeedbackLossRig final
         gimbal.step(now);
         bus_.transmit(now);
         hal::can::Frame frame{};
-        assert(can_.pop_sent(frame) && frame.identifier == 0x200U && frame.length == 8U && can_.sent_count() == 0U);
+        assert(can_.pop_sent(frame) && frame.identifier == 0x3FEU && frame.length == 8U && can_.sent_count() == 0U);
         output = false;
         for (std::size_t index = 0U; index < 8U; ++index)
         {

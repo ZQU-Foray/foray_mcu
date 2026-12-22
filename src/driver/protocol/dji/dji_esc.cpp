@@ -12,11 +12,14 @@ std::uint16_t read_big_endian16(const std::uint8_t *bytes) noexcept
                                       static_cast<std::uint32_t>(bytes[1]));
 }
 
-void write_big_endian16(std::uint8_t *bytes, std::int16_t value) noexcept
+void write16(std::uint8_t *bytes, std::int16_t value, DjiEsc::ByteOrder byte_order) noexcept
 {
     const std::uint16_t raw = static_cast<std::uint16_t>(value);
-    bytes[0] = static_cast<std::uint8_t>(raw >> 8U);
-    bytes[1] = static_cast<std::uint8_t>(raw & 0xFFU);
+    const auto high = static_cast<std::uint8_t>(raw >> 8U);
+    const auto low = static_cast<std::uint8_t>(raw & 0xFFU);
+    const bool high_first = byte_order == DjiEsc::ByteOrder::HIGH_FIRST;
+    bytes[0] = high_first ? high : low;
+    bytes[1] = high_first ? low : high;
 }
 
 } // namespace
@@ -56,7 +59,7 @@ bool DjiEsc::encode(CommandKind kind,
         }
     }
 
-    frame = encode_frame(identifier, control_counts);
+    frame = encode_frame(identifier, control_counts, dialect_.control_byte_order);
     ++statistics_.encoded_control_frame_count;
     return true;
 }
@@ -124,13 +127,14 @@ bool DjiEsc::decode_feedback_data(std::uint8_t data_length, const std::uint8_t *
 }
 
 DjiEsc::ControlFrame DjiEsc::encode_frame(std::uint32_t identifier,
-                                          const std::array<std::int16_t, DEVICES_PER_FRAME> &control_counts) noexcept
+                                          const std::array<std::int16_t, DEVICES_PER_FRAME> &control_counts,
+                                          ByteOrder byte_order) noexcept
 {
     ControlFrame frame{};
     frame.identifier = identifier;
     for (std::size_t index = 0U; index < DEVICES_PER_FRAME; ++index)
     {
-        write_big_endian16(&frame.data[index * 2U], control_counts[index]);
+        write16(&frame.data[index * 2U], control_counts[index], byte_order);
     }
     return frame;
 }

@@ -23,6 +23,7 @@ struct Assembly
 };
 
 // 一路 CAN 的几台电调（不超过一个控制帧）。仿真只扮演电调端，主控端沿用固件驱动与关节换算。
+// 电调端按档案扮演实物：控制值的字节序、指令方向（command_sign）、转速单位（speed_raw_per_rpm）。
 // 不给 assembly 时按固件参数装配，输入输出是关节坐标；给了就按它换算，用来仿真"固件参数与实车不符"。
 template <std::size_t Count>
 class EscBus
@@ -75,12 +76,14 @@ class EscBus
             const float ratio = static_cast<float>(m.direction) * m.gear_ratio;
             const float turns = motor.model.gear_ratio / (2.0F * math::PI);
             const float position = (m.zero_offset_rad + ratio * angle[i]) * turns;
-            const float rpm = rate[i] * ratio * turns * 60.0F;
+            const auto &profile = motor.model.profile;
+            const float speed_raw = rate[i] * ratio * turns * 60.0F * profile.speed_raw_per_rpm;
             constexpr auto COUNTS = protocol::DjiEsc::ANGLE_COUNTS_PER_REVOLUTION;
             const auto raw = (std::lround(std::remainder(position, 1.0F) * COUNTS) + COUNTS) % COUNTS;
-            const auto speed = static_cast<std::uint16_t>(std::lround(std::clamp(rpm, -32768.0F, 32767.0F)));
-            // 理想电流环：反馈上一拍发出的电流，复位清零。温度固定为 30 ℃。
-            const std::uint16_t current = reset ? 0U : current_[i];
+            const auto speed = static_cast<std::uint16_t>(std::lround(std::clamp(speed_raw, -32768.0F, 32767.0F)));
+            // 理想电流环：反馈上一拍发出的电流（换到反馈方向），复位清零。温度固定为 30 ℃。
+            const auto current =
+                static_cast<std::uint16_t>(reset ? 0 : static_cast<int>(current_[i]) * profile.command_sign);
             const auto id = motor.model.profile.dialect.feedback_identifier_base + assembly_.ids[i];
             if (!can_.inject(id,
                              {static_cast<std::uint8_t>(raw >> 8),
@@ -117,9 +120,15 @@ class EscBus
                 return false;
             }
             const std::size_t slot = 2U * (assembly_.ids[i] - 1U);
-            current_[i] = static_cast<std::uint16_t>((frame.data[slot] << 8U) | frame.data[slot + 1U]);
-            const float ratio = protocol::DjiEsc::control_ratio(static_cast<std::int16_t>(current_[i]), spec);
-            torque[i] = ratio * motor.model.maximum_torque_newton_meter() * assembly_.mechanics[i].gear_ratio *
+            const bool high_first =
+                motor.model.profile.dialect.control_byte_order == protocol::DjiEsc::ByteOrder::HIGH_FIRST;
+            const unsigned first = frame.data[slot];
+            const unsigned second = frame.data[slot + 1U];
+            current_[i] = static_cast<std::int16_t>(high_first ? (first << 8U) | second : (second << 8U) | first);
+            const float ratio = protocol::DjiEsc::control_ratio(current_[i], spec);
+            // 电调按反馈的正方向出力 command_sign × 控制值
+            torque[i] = ratio * static_cast<float>(motor.model.profile.command_sign) *
+                        motor.model.maximum_torque_newton_meter() * assembly_.mechanics[i].gear_ratio *
                         static_cast<float>(assembly_.mechanics[i].direction);
         }
         return true;
@@ -143,7 +152,7 @@ class EscBus
     mock::can::Bus can_{};
     device::CanBus bus_{can_};
     std::array<device::Joint, COUNT> joints_{};
-    std::array<std::uint16_t, COUNT> current_{};
+    std::array<std::int16_t, COUNT> current_{};
     device::DjiMotor::Config config_;
     device::DjiMotor driver_;
 };

@@ -15,10 +15,10 @@ namespace device
 {
 
 /**
- * @brief 一条 CAN 总线上的大疆电调电机（C610、C620、GM6020 电流模式可以混接）：最多 8 台。
+ * @brief 一条 CAN 总线上的大疆电调电机（C610、C620、GM6020 电流模式可以混接；达妙一拖四固件也走这里）：最多 8 台。
  *        登记到这条总线的 CanBus 上收反馈；能力经关节 Joint 使能、给力矩、读状态。编解码委托 protocol::DjiEsc。
  *
- * - 控制帧：每个控制帧 ID 带四台电机的电流（大端 int16）。init() 按每台电机的方言算出它在哪一帧的哪一格；
+ * - 控制帧：每个控制帧 ID 带四台电机的电流（int16，字节序按方言）。init() 按每台电机的方言算出它在哪一帧的哪一格；
  *   每次 transmit() 把用到的帧全部发出，没有请求出力的电机那一格为 0。C610/C620 要先收到控制帧才回反馈，
  *   所以总线上一直有这些帧（保活）。
  * - 冲突检查（init() 拒绝）：两台电机的反馈帧 ID 相同（如 C620 的 5 号与 GM6020 的 1 号都是 0x205），或者占了同一帧的
@@ -40,11 +40,12 @@ class DjiMotor final
 {
   public:
     static constexpr std::size_t MAXIMUM_MOTORS{8U};
-    static constexpr std::size_t MAXIMUM_CONTROL_FRAMES{4U}; // 电流模式用到的控制帧 ID：0x200、0x1FF、0x1FE、0x2FE
+    static constexpr std::size_t MAXIMUM_CONTROL_FRAMES{
+        4U}; // 一组最多用到的控制帧 ID（0x200、0x1FF、0x1FE、0x2FE、0x3FE 中的四个）
     static constexpr hal::os::Microseconds LINK_TIMEOUT_US{50000U}; // 超过这么久没有反馈即离线
     static constexpr std::uint32_t FEEDBACK_RATE_HZ{1000U};         // 电调的反馈频率，与控制频率无关
 
-    /** 电调档案：协议方言 + 电流满量程 + 转矩常数 + 有无温度反馈。 */
+    /** 电调档案：协议方言 + 电流满量程 + 转矩常数 + 有无温度反馈 + 指令方向 + 转速单位。 */
     struct Profile final
     {
         protocol::DjiEsc::Dialect dialect;
@@ -52,6 +53,10 @@ class DjiMotor final
         /** 转矩常数（N·m/A），已是电机输出轴口径：GM6020 直驱 0.741；M3508、M2006 取自电机手册（减速后）。 */
         float torque_constant_newton_meter_per_ampere;
         bool has_temperature_feedback;
+        /** 正的控制值让反馈的角度往哪边走：+1 同向（大疆），−1 反向（达妙一拖四）。驱动发出前乘上它。 */
+        std::int8_t command_sign{1};
+        /** 反馈转速的原始值每 rpm 多少：大疆 1（转子 rpm），达妙一拖四 100（输出轴 0.01 rpm）。 */
+        float speed_raw_per_rpm{1.0F};
 
         [[nodiscard]] static constexpr Profile c620() noexcept
         {
@@ -75,14 +80,14 @@ class DjiMotor final
             return {protocol::DjiEsc::gm6020_current(), 3.0F, 0.741F, true};
         }
         /**
-         * 达妙 4310 刷一拖四固件：兼容 C620 协议（控制 0x200/0x1FF，±16384；反馈 0x200 + ID，每 1 ms 主动上传，
-         * D7 是达妙的错误字节，这里不解析）。满量程与转矩常数没有文档，**待台架实测**：现在按达妙 3519 一拖四
-         * 说明的 ±20.5 A，Kt 取 10 / 20.5，使满量程对应 10 N·m（4310 的 TMAX，偏大）——指令按偏大的满量程换算，
-         * 实际出力只会比指令小；反馈力矩同样按这个比例，偏大。
+         * 达妙 4310 刷一拖四固件（台架实测）：方言见 DjiEsc::dm_one_to_four()；正的控制值让反馈角度减小，所以
+         * 指令取反；反馈转速是输出轴 0.01 rpm。D7 是达妙的状态字节（1 使能、13 通讯丢失），这里不解析。
+         * 满量程与转矩常数**还没有实测**：按达妙 3519 一拖四说明的 ±20.5 A，Kt 取 10 / 20.5，使满量程对应
+         * 10 N·m（4310 的 TMAX）。
          */
         [[nodiscard]] static constexpr Profile dm4310_one_to_four() noexcept
         {
-            return {protocol::DjiEsc::c620(), 20.5F, 10.0F / 20.5F, true};
+            return {protocol::DjiEsc::dm_one_to_four(), 20.5F, 10.0F / 20.5F, true, -1, 100.0F};
         }
         /** GM6020 电压模式：没有电流满量程，不能做力矩控制，init() 拒绝；只为说明方言而保留。 */
         [[nodiscard]] static constexpr Profile gm6020_voltage() noexcept
@@ -132,10 +137,10 @@ class DjiMotor final
         std::uint32_t feedback_count{0U};
         std::uint16_t rotor_angle_raw{0U};
         std::int32_t total_angle_counts{0}; // 多圈累计的转子计数（绝对型号从上电时的角度起）
-        std::int16_t rotor_speed_rpm{0};
+        std::int16_t rotor_speed_rpm{0};    // 反馈转速的原始值，单位见档案的 speed_raw_per_rpm
         std::int16_t torque_current_raw{0};
         std::uint8_t motor_temperature_celsius{0U};
-        std::int16_t command_raw{0}; // 最后一次发出的控制值
+        std::int16_t command_raw{0}; // 最后一次发出的控制值（已乘档案的 command_sign）
     };
 
     /** 本驱动的统计。tx_result_counts 按 hal::can::SendResult 的值索引。 */
@@ -231,6 +236,7 @@ class DjiMotor final
     struct ControlFrame final
     {
         std::uint32_t identifier{0U};
+        protocol::DjiEsc::ByteOrder byte_order{protocol::DjiEsc::ByteOrder::HIGH_FIRST};
         std::array<std::int8_t, protocol::DjiEsc::DEVICES_PER_FRAME> motor{{-1, -1, -1, -1}}; // 每格的电机下标，−1 为空
     };
 

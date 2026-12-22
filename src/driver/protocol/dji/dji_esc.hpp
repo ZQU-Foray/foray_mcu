@@ -10,9 +10,9 @@ namespace protocol
 
 /**
  * @brief 大疆电调家族 CAN 协议编解码器。下行控制帧承载同组四台设备的有符号
- *        16 位大端控制值，上行每台设备独立回报一条反馈帧；帧骨架各产品线
+ *        16 位控制值，上行每台设备独立回报一条反馈帧（大端）；帧骨架各产品线
  *        一致，语义差异（控制帧 ID 分组、命令种类与满量程、反馈 ID 基准、
- *        设备总数）通过 Dialect 注入，新增产品线只增工厂不改编解码逻辑。
+ *        设备总数、控制值的字节序）通过 Dialect 注入，新增产品线只增工厂不改编解码逻辑。
  */
 class DjiEsc final
 {
@@ -30,6 +30,13 @@ class DjiEsc final
     {
         FIRST = 0U,
         SECOND = 1U
+    };
+
+    /** 控制值的字节序。大疆是高字节在前；达妙一拖四实测是低字节在前（反馈仍是高字节在前）。 */
+    enum class ByteOrder : std::uint8_t
+    {
+        HIGH_FIRST = 0U,
+        LOW_FIRST = 1U
     };
 
     enum class DecodeResult : std::uint8_t
@@ -52,14 +59,16 @@ class DjiEsc final
         std::array<CommandSpec, 2> commands;
         std::uint32_t feedback_identifier_base;
         std::uint8_t maximum_device_count;
+        ByteOrder control_byte_order{ByteOrder::HIGH_FIRST};
     };
 
     [[nodiscard]] static constexpr Dialect make_dialect(const CommandSpec &current,
                                                         const CommandSpec &voltage,
                                                         std::uint32_t feedback_identifier_base,
-                                                        std::uint8_t maximum_device_count) noexcept
+                                                        std::uint8_t maximum_device_count,
+                                                        ByteOrder control_byte_order = ByteOrder::HIGH_FIRST) noexcept
     {
-        return {{{current, voltage}}, feedback_identifier_base, maximum_device_count};
+        return {{{current, voltage}}, feedback_identifier_base, maximum_device_count, control_byte_order};
     }
 
     /**
@@ -96,6 +105,16 @@ class DjiEsc final
     [[nodiscard]] static constexpr Dialect gm6020_voltage() noexcept
     {
         return make_dialect({0U, 0U, 0U}, {0x1FFU, 0x2FFU, 25000U}, 0x204U, 7U);
+    }
+
+    /**
+   * @brief 达妙电机的一拖四固件（台架实测，4310）：0x3FE 对应设备 1~4，控制值**低字节在前**，
+   *        满量程按 ±16384；反馈 0x300+ID、高字节在前，每 1 ms 主动上传。5~8 号的控制帧没有测，不开放，
+   *        设备总数记 4。指令方向与反馈相反、转速单位不同，由设备层的电调档案处理。
+   */
+    [[nodiscard]] static constexpr Dialect dm_one_to_four() noexcept
+    {
+        return make_dialect({0x3FEU, 0U, 16384U}, {0U, 0U, 0U}, 0x300U, 4U, ByteOrder::LOW_FIRST);
     }
 
     struct ControlFrame final
@@ -151,9 +170,10 @@ class DjiEsc final
     [[nodiscard]] static bool
     decode_feedback_data(std::uint8_t data_length, const std::uint8_t *data, Feedback &feedback) noexcept;
 
-    /** @brief 只编字节布局：控制帧 ID 与四个大端 int16，不检查方言与满量程（调用方先饱和）。 */
-    [[nodiscard]] static ControlFrame
-    encode_frame(std::uint32_t identifier, const std::array<std::int16_t, DEVICES_PER_FRAME> &control_counts) noexcept;
+    /** @brief 只编字节布局：控制帧 ID 与四个 int16（默认高字节在前），不检查方言与满量程（调用方先饱和）。 */
+    [[nodiscard]] static ControlFrame encode_frame(std::uint32_t identifier,
+                                                   const std::array<std::int16_t, DEVICES_PER_FRAME> &control_counts,
+                                                   ByteOrder byte_order = ByteOrder::HIGH_FIRST) noexcept;
 
     /**
    * @brief 解析一条反馈帧，仅返回 Accepted 时写入 feedback。
