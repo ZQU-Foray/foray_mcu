@@ -17,6 +17,7 @@
         --serial Vllink.Basic2.72000F4A76 --joint steer3 --torque 0.4 --pulse-ms 40 --abort 12 \\
         --windows 2 --out build/ident
     chassis_ident_probe.py ... --joint wheel1 --torque 1.0 --pulse-ms 80 --abort 20
+    chassis_ident_probe.py --board dm_mc01 --elf <哨兵底盘.elf> --joint wheel1 --torque 1.0 --pulse-ms 80 --abort 20
     chassis_ident_probe.py ... --dry-run          # 只解析 ELF，打印地址与脚本，不连目标
 """
 
@@ -36,8 +37,7 @@ import bringup_probe as probe  # 同目录的工具：gdb 取地址、OpenOCD �
 CHASSIS = "'(anonymous namespace)::g_chassis'"
 CAPTURE = "'(anonymous namespace)::g_chassis_capture'"
 SAFETY = "'(anonymous namespace)::g_safety_gate'"
-WHEEL_COUNT = 4
-JOINT_COUNT = 8
+WHEEL_COUNT = 4  # 舵轮（步兵）是 4 轮 + 4 舵，全向轮（哨兵）只有 4 轮；关节数从 ELF 取
 CHUNK = 22  # 每次读多少条录制（舵向底盘一条 180 B，22 条 3960 B，在一次读不超过 4096 B 的习惯上限之内）
 # Tcl 里只用 ASCII（Windows 上 OpenOCD 的输出编码不定），这里翻译
 MESSAGES = {
@@ -47,6 +47,25 @@ MESSAGES = {
 # 段内时刻（ms）：两个脉冲的起点，段长
 PULSE_STARTS = (50, 550)
 WINDOW_MS = 1150
+
+
+SETUPS = {
+    "dm_mc02": probe.DEFAULT_SETUP,
+    # OpenOCD 0.12 不认识 STM32C5，按内存访问端口直接读写（同 dm_mc01_probe.py；内核在 AP1）
+    "dm_mc01": [
+        item
+        for command in (
+            "source [find interface/cmsis-dap.cfg]",
+            "transport select swd",
+            "adapter speed 1000",
+            "reset_config none",
+            "swd newdap chip cpu -expected-id 0",
+            "dap create chip.dap -chain-position chip.cpu",
+            "target create chip.mem mem_ap -dap chip.dap -ap-num 1",
+        )
+        for item in ("-c", command)
+    ],
+}
 
 
 def f2u(value: float) -> int:
@@ -100,6 +119,7 @@ def resolve(gdb: str, elf: Path, joint: int) -> dict[str, int]:
     commands += [
         f"print sizeof({CAPTURE})",
         f"print sizeof({CHASSIS}.command_.mode._M_elems[0])",
+        f"print sizeof({CHASSIS}.command_.mode)",
     ]
     outputs = probe.gdb_query(gdb, elf, commands)
     addresses = {}
@@ -116,6 +136,11 @@ def resolve(gdb: str, elf: Path, joint: int) -> dict[str, int]:
     capacity = int(re.search(r"= (\d+)", outputs[len(names)]).group(1)) // stride
     if int(re.search(r"= (\d+)", outputs[len(names) + 1]).group(1)) != 4:
         raise SystemExit("command_.mode 的元素不是 32 位")
+    addresses["joints"] = (
+        int(re.search(r"= (\d+)", outputs[len(names) + 2]).group(1)) // 4
+    )
+    if joint >= addresses["joints"]:
+        raise SystemExit("这个底盘没有舵，--joint 取 wheel1–4")
     addresses["stride"] = stride
     addresses["capacity"] = capacity
     return addresses
@@ -136,8 +161,8 @@ def build_tcl(a: dict[str, int], joint: int, args: argparse.Namespace) -> str:
         "proc key {w} { if {($w >> 31) & 1} { return [expr {-($w & 0x7fffffff)}] } else { return $w } }",
         "proc clear_all {} {",
         f"    mww {a['enable']:#x} 0",
-        *[f"    mww {a['mode'] + 4 * k:#x} 0" for k in range(JOINT_COUNT)],
-        *[f"    mww {a['target'] + 4 * k:#x} 0" for k in range(JOINT_COUNT)],
+        *[f"    mww {a['mode'] + 4 * k:#x} 0" for k in range(a["joints"])],
+        *[f"    mww {a['target'] + 4 * k:#x} 0" for k in range(a["joints"])],
         "}",
         "proc bump {} {",
         f"    mww {a['sequence']:#x} [expr {{[read_memory {a['sequence']:#x} 32 1] + 1}}]",
@@ -241,6 +266,12 @@ def main() -> int:
         "--elf", type=Path, required=True, help="板上正在运行的底盘固件 ELF"
     )
     parser.add_argument("--serial", help="调试器序列号（接了几个调试器时必给）")
+    parser.add_argument(
+        "--board",
+        choices=tuple(SETUPS),
+        default="dm_mc02",
+        help="步兵底盘 dm_mc02，哨兵底盘 dm_mc01",
+    )
     parser.add_argument("--joint", required=True, help="steer1–4 或 wheel1–4")
     parser.add_argument(
         "--torque", type=float, required=True, help="脉冲力矩 N·m（关节侧）"
@@ -279,7 +310,7 @@ def main() -> int:
         "w", suffix=".tcl", delete=False, encoding="utf-8"
     ) as script:
         script.write(script_text)
-    setup = list(probe.DEFAULT_SETUP)
+    setup = list(SETUPS[args.board])
     if args.serial:
         setup += ["-c", f"adapter serial {args.serial}"]
     result = subprocess.run(

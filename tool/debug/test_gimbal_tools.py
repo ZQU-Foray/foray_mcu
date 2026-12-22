@@ -1,0 +1,157 @@
+"""云台标定、激励采集工具的离线测试：假的编码器与假的 OpenOCD 输出，不连目标、不要 gdb。"""
+
+from __future__ import annotations
+
+import math
+import struct
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gimbal_ident_probe as ident
+import joint_calibrate as calibrate
+from gimbal_target import f2u, u2f
+
+import gimbal_capture as capture  # isort: skip
+
+TURN = 2.0 * math.pi
+
+
+class FakeBoard:
+    """真的方向、零点藏在里面，固件里填的是错的；只按"固件报的关节角"回答。"""
+
+    def __init__(self, joints: int, truth, gears) -> None:
+        self.count = joints
+        self.truth = truth  # (方向, 零点)
+        self.configured = [calibrate.Mechanics(1, g, 0.7) for g in gears]
+        self.pose = [0.0] * joints
+
+    def read(self):
+        lines = ["O " + " ".join("0x1" for _ in range(self.count))]
+        lines.append(
+            "C "
+            + " ".join(
+                f"{m.direction} {f2u(m.gear_ratio):#x} {f2u(m.zero_offset_rad):#x}"
+                for m in self.configured
+            )
+        )
+        words = []
+        for (direction, zero), m, q in zip(self.truth, self.configured, self.pose):
+            motor = zero + direction * m.gear_ratio * q
+            words.append(f"{f2u((motor - m.zero_offset_rad) / m.gear_ratio):#x}")
+        for _ in range(calibrate.SAMPLES):
+            lines += ["P " + " ".join(words), "T " + " ".join("0x0" for _ in words)]
+        return calibrate.decode("\n".join(lines), self.count)
+
+
+@pytest.mark.parametrize(
+    ("truth", "gears", "limits"),
+    [
+        (
+            [(-1, 5.5), (1, 0.1), (-1, 3.2)],
+            [1.0, 1.0, 1.0],
+            [None, (-1.3, 1.3), (-0.8, 0.2)],
+        ),
+        (
+            [(1, 2.0), (-1, 6.2), (-1, 0.05), (1, 4.0)],
+            [1.0, 1.0, 1.0, 48.0 / 22.0],
+            [None, (-0.6, 0.6), (0.0, 2.68), (-1.75, 0.45)],
+        ),
+    ],
+)
+def test_calibrate_recovers_hidden_mechanics(
+    monkeypatch, capsys, truth, gears, limits
+) -> None:
+    board = FakeBoard(len(truth), truth, gears)
+    poses = [[0.0] * board.count]
+    for k, limit in enumerate(limits):
+        for value in (0.3, *(limit or ())):
+            pose = [0.0] * board.count
+            pose[k] = value
+            poses.append(pose)
+    poses.append([0.0] * board.count)
+    script = iter(poses)
+
+    def press_enter(_prompt: str) -> str:
+        board.pose = next(script)
+        return ""
+
+    monkeypatch.setattr("builtins.input", press_enter)
+    results, _ = calibrate.calibrate(board)
+    for result, (direction, zero), limit in zip(results, truth, limits):
+        assert result.direction == direction
+        assert math.isclose(result.zero_offset_rad, zero, abs_tol=1e-4)
+        if limit is not None:
+            assert math.isclose(result.minimum_rad, limit[0], abs_tol=1e-4)
+            assert math.isclose(result.maximum_rad, limit[1], abs_tol=1e-4)
+    assert "太大" not in capsys.readouterr().out
+    text = calibrate.format_params(capture.JOINTS[board.count], results)
+    assert text.count("zero_offset_rad") == board.count
+
+
+def test_solve_rejects_bad_data() -> None:
+    with pytest.raises(ValueError, match="太小"):
+        calibrate.solve(1.0, 1.0, 1.05, None)
+    with pytest.raises(ValueError, match="不在两个限位之间"):
+        calibrate.solve(1.0, 0.0, 0.3, (0.5, 1.0))
+    with pytest.raises(ValueError, match="一圈"):
+        calibrate.solve(48.0 / 22.0, 0.0, 0.5, (-3.3, 3.3))  # 电机角
+
+
+def test_decode_refuses_offline_or_driven_joints() -> None:
+    lines = ["O 0x1 0x0 0x1", "C " + " ".join(["1 0x3f800000 0x0"] * 3)]
+    lines += ["P 0x0 0x0 0x0", "T 0x0 0x0 0x0"] * calibrate.SAMPLES
+    with pytest.raises(SystemExit, match="小 yaw"):
+        calibrate.decode("\n".join(lines), 3)
+    lines[0] = "O 0x1 0x1 0x1"
+    lines[-1] = f"T 0x0 {f2u(0.5):#x} 0x0"
+    with pytest.raises(SystemExit, match="在出力"):
+        calibrate.decode("\n".join(lines), 3)
+
+
+def test_capture_words_round_trip(tmp_path) -> None:
+    words = capture.words_per_sample(3)
+    samples = [
+        [1000 * k, 2, 2, *(0.001 * k + 0.1 * n for n in range(words - 3))]
+        for k in range(capture.CAPACITY)
+    ]
+    raw = b"".join(struct.pack(f"<3I{words - 3}f", *row) for row in samples)
+    data = struct.unpack(f"<{len(raw) // 4}I", raw)
+    lines = [f"R 0x3 {f2u(0.1):#x} {f2u(2.0):#x} {f2u(0.3):#x}"]
+    for start in range(0, len(data), ident.CHUNK_WORDS):
+        chunk = data[start : start + ident.CHUNK_WORDS]
+        lines.append(f"D {start} " + " ".join(hex(word) for word in chunk))
+    code, summary, rows = ident.parse("\n".join(lines), words)
+    assert code == capture.COMPLETED and summary[1] == 2.0
+    path = tmp_path / "pitch_slow.csv"
+    capture.write_csv(path, 3, rows, {"joint": "pitch"})
+    columns, meta = capture.read_csv(path)
+    assert meta["joint"] == "pitch" and len(columns["time_us"]) == capture.CAPACITY
+    assert columns["time_us"][5] == 5000.0
+    # 角度排在 6 个标量之后，第三个关节是 pitch
+    assert math.isclose(columns["pitch_angle"][0], 0.1 * 5, abs_tol=1e-6)
+    with pytest.raises(SystemExit, match="总开关"):
+        ident.parse("ERR GATE_LOCKED", words)
+
+
+def test_presets_stay_inside_limits() -> None:
+    for joint, swings in capture.PRESETS.items():
+        for swing in swings:
+            assert swing.seconds <= capture.CAPACITY / 1000, joint
+            assert swing.peak_rate < 6.0, joint
+
+
+def test_inertia_table_of_both_gimbals() -> None:
+    model = {"link_mass_kg": 0.9, **ident.inertia_meta([0.18, 0.018, 0.014], 3)}
+    assert ident.joint_meta(model, 2, "pitch")["model_inertia"] == 0.014
+    table = [0.0, 1.0, 2.0] + [float(k) for k in range(12)]
+    model = {"link_mass_kg": 1.2, **ident.inertia_meta(table, 4)}
+    fold = ident.joint_meta(model, 2, "fold")
+    assert fold["inertia_table"] == {
+        "angle_rad": [0.0, 1.0, 2.0],
+        "inertia": [2.0, 6.0, 10.0],
+    }
+    assert "inertia_table" not in ident.joint_meta(model, 3, "pitch")
+    assert u2f(f2u(-1.5)) == -1.5
