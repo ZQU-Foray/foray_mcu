@@ -200,6 +200,49 @@ int scenario_input()
     return 0;
 }
 
+// 丢帧标志：偶尔一帧不断、不更新值；连续到超时就断开，不等失控保护；来一帧正常的就恢复
+int scenario_frame_lost()
+{
+    constexpr std::uint8_t LOST{0x04U};
+    constexpr hal::os::Microseconds PERIOD{10000U};
+    Harness harness;
+    assert(harness.init());
+    Channels normal = channels_with(500U);
+    normal[0] = 1000U;
+    const Channels other = channels_with(500U); // 丢帧标志的帧里换一个值，看有没有被用上
+
+    inject(sbus_frame(other, LOST)); // 还没有过正常帧：不算连上
+    assert(!harness.publish_input(PERIOD).connected);
+
+    hal::os::Microseconds now = 2U * PERIOD;
+    inject(sbus_frame(normal, 0x00U));
+    assert(harness.publish_input(now).connected);
+    for (std::uint32_t round = 0U; round < 20U; ++round) // 丢一帧、好一帧交替
+    {
+        now += PERIOD;
+        inject(sbus_frame(round % 2U == 0U ? other : normal, round % 2U == 0U ? LOST : std::uint8_t{0U}));
+        const topics::OperatorInput input = harness.publish_input(now);
+        assert(input.connected && input.sticks[topics::STICK_RIGHT_X] == 1.0F);
+    }
+
+    const hal::os::Microseconds last_normal = now;
+    while (now < last_normal + 5U * FRAME_TIMEOUT)
+    {
+        now += PERIOD;
+        inject(sbus_frame(other, LOST));
+        const topics::OperatorInput input = harness.publish_input(now);
+        assert(input.connected == (now < last_normal + FRAME_TIMEOUT));
+        assert(input.sticks[topics::STICK_RIGHT_X] == 1.0F && input.timestamp_us == last_normal);
+    }
+    assert(harness.remote.report().frame_lost == 61U && harness.remote.report().failsafe == 0U);
+
+    now += PERIOD;
+    inject(sbus_frame(other, 0x00U));
+    const topics::OperatorInput input = harness.publish_input(now);
+    assert(input.connected && input.sticks[topics::STICK_RIGHT_X] == 0.0F);
+    return 0;
+}
+
 /**
  * 实测数据按时序回放：14.2 ms 一帧，5 ms 一轮。数据是静态的（摇杆回中、总开关关），把总开关改成开。
  * 上电时正在一帧中间。第一帧合格之后不能断开，摇杆一直是 0，总开关一直是开。
@@ -282,7 +325,7 @@ int main(int argc, char **argv)
 {
     if (argc != 2)
     {
-        std::fprintf(stderr, "用法：%s input|reject|capture_burst|capture_bytes\n", argv[0]);
+        std::fprintf(stderr, "用法：%s input|reject|frame_lost|capture_burst|capture_bytes\n", argv[0]);
         return 2;
     }
     const char *scenario = argv[1];
@@ -293,6 +336,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "input") == 0)
     {
         return scenario_input();
+    }
+    if (std::strcmp(scenario, "frame_lost") == 0)
+    {
+        return scenario_frame_lost();
     }
     if (std::strcmp(scenario, "capture_burst") == 0)
     {

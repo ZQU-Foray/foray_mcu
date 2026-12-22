@@ -104,6 +104,7 @@ bool Remote::init(const Parameters &parameters) noexcept
     last_frame_us_ = 0U;
     last_normal_frame_us_ = 0U;
     has_frame_ = false;
+    has_normal_frame_ = false;
     failsafe_ = false;
     input_publisher_ = topics::remote::input.claim_publisher();
     return static_cast<bool>(input_publisher_);
@@ -131,6 +132,10 @@ void Remote::step(hal::os::Microseconds now) noexcept
             {
                 ++report_.failsafe;
             }
+            else if (frame.frame_lost)
+            {
+                ++report_.frame_lost;
+            }
         }
     }
     report_.rejected = parser_.get_statistics().rejected_frame_count;
@@ -141,9 +146,10 @@ void Remote::step(hal::os::Microseconds now) noexcept
         has_frame_ = true;
         last_frame_us_ = now;
         failsafe_ = frame.failsafe;
-        if (!frame.failsafe)
+        if (!frame.failsafe && !frame.frame_lost)
         {
-            // 只有正常帧才更新摇杆与拨杆：失控保护帧里拨杆的位置与摇杆的值不可信
+            // 只有正常帧才更新摇杆与拨杆：失控保护帧里的值是预设的，丢帧标志的帧里是接收机重复的旧值
+            has_normal_frame_ = true;
             last_normal_frame_us_ = now;
             for (std::size_t index = 0U; index < topics::STICK_COUNT; ++index)
             {
@@ -162,7 +168,9 @@ void Remote::step(hal::os::Microseconds now) noexcept
     }
 
     report_.fresh = has_frame_ && !hal::os::has_elapsed(last_frame_us_, parameters_.frame_timeout_us, now);
-    report_.connected = report_.fresh && !failsafe_;
+    // 遥控器关机后，接收机先连发约 1 s 丢帧标志、重复最后的值，才置失控保护：按正常帧判超时，不等失控保护
+    report_.connected = report_.fresh && !failsafe_ && has_normal_frame_ &&
+                        !hal::os::has_elapsed(last_normal_frame_us_, parameters_.frame_timeout_us, now);
 
     topics::OperatorInput input{};
     input.sticks = report_.sticks;
