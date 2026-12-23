@@ -188,7 +188,7 @@ struct Report
  *   ABSOLUTE 的目标按 PC 给的角速度外推到本轮：目标 + 角速度 × 距收到那一帧的时间，最多外推 20 ms。
  *   PC 两帧之间（视觉约 100 Hz）目标因此是连续的，和前馈的速度对得上；帧晚到再补上时目标也不会跳。
  * - 底盘指令：不在运行、CHASSIS_LOCK 成立（只开云台）、PC 直控（只给云台台架用）、没收到过 `gimbal.state`
- *   或关节角不可信 → DISABLED
+ *   或关节角不可信 → DISABLED；云台报 `follow_permitted` 为假（撤力、折叠在收展）时 FOLLOW 降成 FREE
  *   （不知道云台朝哪，就不知道"前"是哪个方向）；其余按 SPIN → FREE → FOLLOW 的顺序取模式（SPIN 还要
  *   `gimbal.state.spin_permitted`：折叠云台收起时不许小陀螺；被拒绝或撤回过的请求要拨开再拨回来，
  *   云台报 `spin_pending`（正在展开）期间的请求不算被拒绝，等展开完就批准），

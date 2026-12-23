@@ -34,6 +34,9 @@ struct State
     // 现在不许小陀螺，但正在正常展开、展开完就许可：仲裁让这期间的小陀螺请求等着，不当作被拒绝。没有折叠机构的恒为假
     bool spin_pending;
     bool chassis_inhibited; // 云台在做单关节激励或松开标定：底盘不许出力（仲裁给 DISABLED）
+    // 云台允许底盘跟随旋转：正在出力、折叠云台还要不在收展过程中。为假时仲裁把跟随降成只平移（wz = 0），
+    // 免得撤力的大 yaw 被底盘带着走、跟随一直追，或者收展时底盘转起来
+    bool follow_permitted;
     hal::os::Microseconds timestamp_us;
 };
 

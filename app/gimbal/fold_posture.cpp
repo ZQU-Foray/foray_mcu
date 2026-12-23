@@ -374,11 +374,12 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
         break;
     case Stage::MOVE:
     {
-        // pitch（目标是枪管保持过渡俯仰）或小 yaw（目标回中）跟不上：曲线停在当前位置，跟上了再走
+        // pitch（目标是枪管保持过渡俯仰）或小 yaw（目标回中）跟不上、底盘被外力带着转：曲线停在当前位置，好了再走
         const float pitch_error = std::fabs(measurement.angle_rad[PITCH] - (p.transition_barrel_pitch_rad - fold));
         const float small_yaw_error = std::fabs(measurement.angle_rad[SMALL_YAW]);
-        const bool off =
-            pitch_error > p.transition_tracking_tolerance_rad || small_yaw_error > p.transition_tracking_tolerance_rad;
+        const bool off = pitch_error > p.transition_tracking_tolerance_rad ||
+                         small_yaw_error > p.transition_tracking_tolerance_rad ||
+                         std::fabs(measurement.chassis_yaw_rate) >= p.spin_stop_rate;
         tracking_elapsed_s_ = off != paused_ ? tracking_elapsed_s_ + dt : 0.0F;
         if (tracking_elapsed_s_ >= p.transition_tracking_time_s)
         {

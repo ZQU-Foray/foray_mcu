@@ -690,6 +690,40 @@ void test_transition_stall()
     assert(!out.transition_paused);
 }
 
+// 折叠移动中底盘被外力带着转（到 spin_stop_rate）：同样停住，转速降下来再走
+void test_transition_chassis_turning()
+{
+    FoldPosture posture = make();
+    FoldPosture::Measurement m = at(0, 0, 0, 0);
+    FoldPosture::Output out{};
+    for (int tick = 0;
+         tick < 600 && !(out.stage == Stage::MOVE && out.joints[FoldPosture::FOLD_MOTOR].angle_rad > 0.5F);
+         ++tick)
+    {
+        assert(posture.step(request(true), m, DT, out));
+        follow(m, out);
+    }
+    assert(out.stage == Stage::MOVE && !out.transition_paused);
+    m.chassis_yaw_rate = 0.7F;
+    for (int i = 0; i < 200; ++i)
+    {
+        assert(posture.step(request(true), m, DT, out));
+        follow(m, out);
+    }
+    assert(out.transition_paused && out.stage == Stage::MOVE && out.joints[FoldPosture::FOLD_MOTOR].rate == 0.0F);
+    const float paused_at = out.joints[FoldPosture::FOLD_MOTOR].angle_rad;
+    m.chassis_yaw_rate = -0.65F;
+    for (int i = 0; i < 200; ++i)
+    {
+        assert(posture.step(request(true), m, DT, out));
+        follow(m, out);
+    }
+    assert(out.transition_paused && near(out.joints[FoldPosture::FOLD_MOTOR].angle_rad, paused_at));
+    m.chassis_yaw_rate = 0.3F; // 低于 0.6 rad/s：接着走
+    run_until(posture, m, request(true), Fold::DEPLOYED, out);
+    assert(!out.transition_paused);
+}
+
 } // namespace
 
 int main()
@@ -709,6 +743,7 @@ int main()
     test_pitch();
     test_pitch_locked_while_folding();
     test_transition_stall();
+    test_transition_chassis_turning();
     test_at_deployed();
     return 0;
 }

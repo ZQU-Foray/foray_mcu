@@ -141,6 +141,7 @@ int run_feedback_loss(topic::Publisher<topics::imu::Attitude> &attitude,
         }
         assert(rig.running() && rig.output);
         assert(state.update(message) && message.yaw_joint_valid); // 已标定、在线：大 yaw 角可信
+        assert(message.follow_permitted);                         // 正在出力：底盘可以跟随
         // 从接回来时的角度重新开始，不追断开之前的目标
         for (std::size_t joint = 0U; joint < Rig::JOINTS; ++joint)
         {
@@ -165,6 +166,8 @@ int run_feedback_loss(topic::Publisher<topics::imu::Attitude> &attitude,
         }
         assert(report.last_disable_reason == Reason::JOINT_OFFLINE);
         assert(report.output_stop_reason == Reason::JOINT_OFFLINE);
+        // 撤力：不许底盘跟随（大 yaw 会被底盘带着走，跟随一直追），仲裁降成只平移
+        assert(state.update(message) && !message.follow_permitted);
         rig.angle[0] += 0.1F; // 断开期间被人转动
     }
     return 0;

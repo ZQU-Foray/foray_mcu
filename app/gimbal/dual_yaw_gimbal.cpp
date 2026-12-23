@@ -684,6 +684,8 @@ void DualYawGimbal::finish(hal::os::Microseconds now, const Derived &derived) no
     state.spin_permitted = spin_permitted_;
     state.spin_pending = false; // 没有折叠
     state.chassis_inhibited = engaged;
+    // 撤力时不许跟随：大 yaw 会被底盘带着走，跟随一直追
+    state.follow_permitted = running;
     state.timestamp_us = now;
     state_publisher_.publish(state);
 

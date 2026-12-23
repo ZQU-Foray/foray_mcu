@@ -142,7 +142,8 @@ struct Rig
                        bool joint_valid = true,
                        bool spin_permitted = true,
                        bool chassis_inhibited = false,
-                       bool spin_pending = false)
+                       bool spin_pending = false,
+                       bool follow_permitted = true)
     {
         topics::gimbal::State message{};
         message.yaw_target_rad = yaw;
@@ -153,6 +154,7 @@ struct Rig
         message.spin_permitted = spin_permitted;
         message.spin_pending = spin_pending;
         message.chassis_inhibited = chassis_inhibited;
+        message.follow_permitted = follow_permitted;
         message.timestamp_us = hal::os::now_us();
         publishers_.state.publish(message);
     }
@@ -1007,6 +1009,14 @@ int scenario_chassis_lock(Publishers &publishers)
     assert(!rig.last_stop().stop && rig.last_stop().arm_sequence == 1U);
     assert(rig.last_chassis().mode == ChassisMode::FOLLOW && near(rig.last_chassis().vx, DRIVE_FULL_SCALE));
     assert(!rig.arbiter.report().chassis_locked);
+    // 云台撤力或折叠在收展（follow_permitted 为假）：跟随降成只平移，平移照给
+    rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, true, false, false, false);
+    step(SwitchPosition::UP);
+    assert(rig.last_chassis().mode == ChassisMode::FREE && near(rig.last_chassis().vx, DRIVE_FULL_SCALE));
+    assert(rig.last_chassis().wz == 0.0F);
+    rig.publish_state(0.0F, 0.0F);
+    step(SwitchPosition::UP);
+    assert(rig.last_chassis().mode == ChassisMode::FOLLOW);
     step(SwitchPosition::MIDDLE);
     assert(!rig.last_stop().stop && rig.last_chassis().mode == ChassisMode::DISABLED);
     step(SwitchPosition::DOWN);

@@ -35,8 +35,9 @@ namespace gimbal
  *   其余时候 pitch 锁着、不接瞄准：收起时停在承托位（枪管保持 `transition_barrel_pitch_rad`，按名义收起位的折叠角算）；
  *   折叠变化的指令下发之后（等底盘停转、准备、移动、到位保持，包括中途掉头）以及展开了还没锁止时，
  *   枪管保持 `transition_barrel_pitch_rad`，pitch 随折叠反着转。
- * - 折叠电机移动时持续核对 pitch 与小 yaw 的跟踪：任一误差超过 `transition_tracking_tolerance_rad` 持续
- *   `transition_tracking_time_s`，曲线停在当前位置（`transition_paused`），误差回到容差内同样久再接着走。
+ * - 折叠电机移动时持续核对 pitch 与小 yaw 的跟踪、底盘的实际转速：任一误差超过 `transition_tracking_tolerance_rad`
+ *   或底盘转速到 `spin_stop_rate`，持续 `transition_tracking_time_s`，曲线停在当前位置（`transition_paused`），
+ *   恢复同样久再接着走。收展期间云台报不许跟随，底盘只平移；转速检查管的是外力带转。
  */
 class FoldPosture final
 {
@@ -98,7 +99,7 @@ class FoldPosture final
         float big_yaw_rate_rad_per_second; // 大 yaw 目标相对底盘的最大角速度
         float big_yaw_acceleration_rad_per_second2; // 大 yaw 目标的最大角加速度：靠近窗口边缘时按它提前刹车
         float big_yaw_resync_rad; // 大 yaw 目标与测量差超过它视为失步，目标曲线从测量值重新开始
-        float spin_stop_rate;     // 底盘 yaw 角速度低于这个值才开始收起，rad/s
+        float spin_stop_rate; // 底盘 yaw 角速度低于这个值才开始收起，折叠移动时到这个值就暂停，rad/s
         Range small_yaw_stowed;   // 小 yaw 行程（收起）
         Range small_yaw_deployed; // 小 yaw 行程（展开）
         Range pitch_stowed;       // pitch 关节范围（收起）
@@ -145,7 +146,7 @@ class FoldPosture final
         float follow_bound_rad;               // 这一拍大 yaw 允许的 |θ|
         bool aiming;                          // 小 yaw 在跟瞄准（过渡期间为 false）
         bool pitch_free;        // pitch 在跟瞄准（只在展开锁止时）；为 false 时 pitch 锁着
-        bool transition_paused; // 折叠移动因 pitch 或小 yaw 跟不上而停着
+        bool transition_paused; // 折叠移动因 pitch 或小 yaw 跟不上、底盘在转而停着
         bool locked;            // 展开锁止已按实测确认（小陀螺只在这时批准）
         Lock lock;              // 锁止的细分状态，给观测用
     };

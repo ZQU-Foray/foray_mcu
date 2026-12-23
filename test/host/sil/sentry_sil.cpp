@@ -763,11 +763,17 @@ class Sil
     {
         // 仲裁：小陀螺要云台许可（用上一拍的 gimbal.state，与固件里仲裁排在云台之前一致）
         topics::gimbal::State state{};
-        const bool spin_permitted = state_.update(state) && available && state.spin_permitted;
+        const bool updated = state_.update(state) && available;
+        const bool spin_permitted = updated && state.spin_permitted;
         ChassisMode mode = static_cast<ChassisMode>(static_cast<int>(in.chassis_mode));
         if (mode == ChassisMode::SPIN && !spin_permitted)
         {
             mode = ChassisMode::FOLLOW;
+        }
+        const bool follow_blocked = mode == ChassisMode::FOLLOW && !(updated && state.follow_permitted);
+        if (follow_blocked)
+        {
+            mode = ChassisMode::FREE; // 云台撤力或折叠在收展：只平移
         }
         if (state.chassis_inhibited)
         {
@@ -786,7 +792,7 @@ class Sil
         chassis.mode = mode;
         chassis.vx = in.vx;
         chassis.vy = in.vy;
-        chassis.wz = in.wz;
+        chassis.wz = follow_blocked ? 0.0F : in.wz;
         chassis.yaw_joint_rad = math::wrap_pi(in.angle[DualYawGimbal::BIG_YAW]);
         chassis.yaw_joint_rate = in.rate[DualYawGimbal::BIG_YAW];
         chassis.timestamp_us = now;

@@ -348,19 +348,27 @@ int scenario_spin_permitted(Publishers &publishers)
     bool permitted_early = false;
     bool pending_wrong = false; // spin_pending 只在正在展开时为真
     bool pending_seen = false;
+    bool follow_wrong = false; // 收展过程中（姿态管理不在 IDLE）不许底盘跟随
+    bool follow_blocked_seen = false;
+    topics::gimbal::State message{};
     for (int tick = 0; tick < 3000 && report.fold != FoldPosture::Fold::DEPLOYED; ++tick)
     {
         rig.tick();
         permitted_early = permitted_early || (report.spin_permitted && report.fold != FoldPosture::Fold::DEPLOYED);
         pending_wrong = pending_wrong || (report.spin_pending != (report.fold == FoldPosture::Fold::DEPLOYING));
         pending_seen = pending_seen || report.spin_pending;
+        if (state.update(message) && report.mode == FoldGimbal::Mode::RUNNING)
+        {
+            follow_wrong = follow_wrong || (message.follow_permitted != (report.stage == FoldPosture::Stage::IDLE));
+            follow_blocked_seen = follow_blocked_seen || !message.follow_permitted;
+        }
     }
     assert(!permitted_early && !pending_wrong && pending_seen);
+    assert(!follow_wrong && follow_blocked_seen);
     assert(report.fold == FoldPosture::Fold::DEPLOYED);
     rig.run(2);
     assert(report.spin_permitted && !report.spin_pending && report.lock == FoldPosture::Lock::LOCKED);
-    topics::gimbal::State message{};
-    assert(state.update(message) && message.spin_permitted && !message.spin_pending);
+    assert(state.update(message) && message.spin_permitted && !message.spin_pending && message.follow_permitted);
     // 枪管过渡时保持水平，展开后仍水平（HOLD 的目标是进入时的指向）
     assert(near(report.barrel_pitch_rad, 0.0F, 0.02F));
     rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, false);
@@ -379,6 +387,7 @@ int scenario_spin_permitted(Publishers &publishers)
     }
     rig.run(1);
     assert(report.mode == FoldGimbal::Mode::DISABLED && !report.spin_permitted);
+    assert(state.update(message) && !message.follow_permitted); // 撤力：底盘只平移
     return 0;
 }
 

@@ -741,6 +741,8 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
     state.spin_permitted = spin_permitted_;
     state.spin_pending = spin_pending_;
     state.chassis_inhibited = engaged;
+    // 撤力时、折叠收展过程中不许跟随：撤力的大 yaw 会被底盘带着走；收展时底盘不该转
+    state.follow_permitted = running && posture_output_.stage == FoldPosture::Stage::IDLE;
     state.timestamp_us = now;
     state_publisher_.publish(state);
 

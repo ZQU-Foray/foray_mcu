@@ -495,8 +495,9 @@ void Arbiter::publish_chassis(hal::os::Microseconds now) noexcept
             command.mode = topics::command::ChassisMode::SPIN;
             command.wz = drive.spin_rate;
         }
-        else if (function_active_[static_cast<std::size_t>(Function::FREE)])
+        else if (function_active_[static_cast<std::size_t>(Function::FREE)] || !gimbal_state_message_.follow_permitted)
         {
+            // 云台撤力或折叠在收展：只平移、不转
             command.mode = topics::command::ChassisMode::FREE;
         }
         else
