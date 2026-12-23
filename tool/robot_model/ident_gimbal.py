@@ -58,7 +58,11 @@ def fold_table(joints: tuple[str, ...], index: int) -> dict | None:
 
 
 def joint_inertia(model: mujoco.MjModel, data: mujoco.MjData, name: str) -> float:
-    """其余关节锁住时这个关节的等效惯量；折叠电机带着四连杆，按约束求从动关节的速度比。"""
+    """其余关节锁住时这个关节的等效惯量；折叠电机带着四连杆，按约束求从动关节的速度比。
+
+    折叠电机动的时候 pitch 随折叠反着转（枪管不转，固件的收展与折叠激励都这样），pitch 的力矩由 pitch 电机出：
+    折叠电机看到的是 环内速度 · M · 含 pitch 反转的速度，与固件惯量表（export_gimbal.py）的算法相同。
+    """
     full = np.zeros((model.nv, model.nv))
     mujoco.mj_fullM(model, data, full)
     dof = model.jnt_dofadr[model.joint(name).id]
@@ -81,6 +85,10 @@ def joint_inertia(model: mujoco.MjModel, data: mujoco.MjData, name: str) -> floa
             jacobian[:, passive], -jacobian[:, dof], rcond=None
         )
         velocity[passive] = solution
+        moving = velocity.copy()
+        pitch = model.jnt_dofadr[model.joint("pitch").id]
+        moving[pitch] = -velocity[passive[0]]  # passive[0] 是折叠关节
+        return float(velocity @ full @ moving)
     return float(velocity @ full @ velocity)
 
 

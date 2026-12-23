@@ -29,9 +29,12 @@ struct JointRange
  *   先加速 `RAMP_FRACTION` 的时间，匀速，再减速同样久。匀速段的转速 = |幅度| / ((1 − RAMP_FRACTION) × 半周期)。
  *   辨识摩擦用：两档转速各走一段，粘性与库仑摩擦才分得开。
  *
- * 自动停下的条件：波形走完、角速度或行程超过上限、角度出了允许范围、收到新的指令（包括 NONE）、云台退出出力状态。
- * 云台按姿态给 `swing_blocked`、`pulse_blocked`：被挡住的关节发来摆动或脉冲指令当场拒绝，报 POSTURE_BLOCKED。
- * 松开本身不受影响。
+ * 范围：起点的测量值带 0.05 rad 的容差（停在端点上的静差不算越界），终点（起点 + 幅度）不带，
+ * 指令不许越过范围的端点。
+ * 自动停下的条件：波形走完、角速度或行程超过上限、角度出了允许范围（带容差）、收到新的指令（包括 NONE）、
+ * 云台退出出力状态、被测关节被姿态挡住。
+ * 云台按姿态每拍给 `swing_blocked`、`pulse_blocked`：被挡住的关节发来摆动或脉冲指令当场拒绝，进行中的当拍停下，
+ * 都报 POSTURE_BLOCKED。松开本身不受影响。
  * 停下以后云台从当时的角度接着保持；没在出力时发来的指令直接拒绝，不会等到使能后才动。
  * @note 只算目标，不碰关节；在云台的 step() 里每份新姿态调一次。
  */
@@ -67,7 +70,7 @@ class JointExcitation final
         RATE_EXCEEDED = 8U,   // 超过 abort_rate
         TRAVEL_EXCEEDED = 9U, // 离起点超过 abort_travel，或出了允许范围
         INTERRUPTED = 10U,    // 云台中途退出出力状态
-        POSTURE_BLOCKED = 11U // 当前姿态不许激励这个关节（如步兵的 pitch 只在展开位激励）
+        POSTURE_BLOCKED = 11U // 当前姿态不许激励这个关节（如步兵的 pitch 只在展开位激励），开始时或途中
     };
 
     /** 调试器写：改完字段把 sequence 加 1。limp 随时生效，不看 sequence。 */
@@ -106,8 +109,8 @@ class JointExcitation final
         std::size_t joint_count;
         bool chassis_disabled; // 收到的底盘指令是 DISABLED
         float dt_seconds;
-        std::array<bool, MAXIMUM_JOINTS> swing_blocked; // 当前姿态不许摆的关节：摆动指令当场拒绝
-        std::array<bool, MAXIMUM_JOINTS> pulse_blocked; // 当前姿态不许给力矩脉冲的关节：脉冲指令当场拒绝
+        std::array<bool, MAXIMUM_JOINTS> swing_blocked; // 当前姿态不许摆的关节：摆动指令拒绝，进行中的停
+        std::array<bool, MAXIMUM_JOINTS> pulse_blocked; // 当前姿态不许给力矩脉冲的关节：脉冲指令拒绝，进行中的停
     };
 
     enum class Action : std::uint8_t
@@ -153,6 +156,7 @@ class JointExcitation final
         return report_.result == Result::WAITING || report_.result == Result::ACTIVE;
     }
     [[nodiscard]] static bool valid(const Command &command, const Input &input) noexcept;
+    [[nodiscard]] static bool blocked(const Command &command, const Input &input) noexcept;
     void start(const Input &input) noexcept;
     [[nodiscard]] Result supervise(const Input &input) noexcept;
 

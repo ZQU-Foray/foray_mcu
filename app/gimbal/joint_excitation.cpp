@@ -11,16 +11,23 @@ namespace gimbal
 namespace
 {
 
-constexpr float RANGE_TOLERANCE_RAD{0.05F}; // 已经停在限位边上时量化与静差不算越界
+constexpr float RANGE_TOLERANCE_RAD{0.05F}; // 测量值的容差：已经停在限位边上时量化与静差不算越界
 
 bool positive(float value) noexcept
 {
     return std::isfinite(value) && value > 0.0F;
 }
 
+/** 测量值在不在范围里（带容差）。 */
 bool inside(const JointRange &range, float angle_rad) noexcept
 {
     return angle_rad >= range.minimum_rad - RANGE_TOLERANCE_RAD && angle_rad <= range.maximum_rad + RANGE_TOLERANCE_RAD;
+}
+
+/** 目标在不在范围里：不带容差，指令不许越过范围的端点（步兵折叠的端点外就是四连杆死点）。 */
+bool within(const JointRange &range, float angle_rad) noexcept
+{
+    return angle_rad >= range.minimum_rad && angle_rad <= range.maximum_rad;
 }
 
 bool moving(std::uint32_t waveform) noexcept
@@ -120,9 +127,15 @@ bool JointExcitation::valid(const Command &command, const Input &input) noexcept
                command.period_s >= MINIMUM_SWING_PERIOD_S && command.period_s <= MAXIMUM_SWING_PERIOD_S &&
                magnitude < command.abort_travel &&
                magnitude * peak_factor(command.waveform) / command.period_s < command.abort_rate &&
-               inside(range, start) && inside(range, start + command.amplitude);
+               inside(range, start) && within(range, start + command.amplitude);
     }
     return false;
+}
+
+bool JointExcitation::blocked(const Command &command, const Input &input) noexcept
+{
+    const bool pulse = command.waveform == static_cast<std::uint32_t>(Waveform::TORQUE_PULSE);
+    return pulse ? input.pulse_blocked[command.joint] : input.swing_blocked[command.joint];
 }
 
 void JointExcitation::start(const Input &input) noexcept
@@ -144,8 +157,7 @@ void JointExcitation::start(const Input &input) noexcept
         report_.result = Result::REJECTED;
         return;
     }
-    const bool pulse = command_.waveform == static_cast<std::uint32_t>(Waveform::TORQUE_PULSE);
-    if (pulse ? input.pulse_blocked[command_.joint] : input.swing_blocked[command_.joint])
+    if (blocked(command_, input))
     {
         report_.result = Result::POSTURE_BLOCKED;
         return;
@@ -161,6 +173,12 @@ JointExcitation::Result JointExcitation::supervise(const Input &input) noexcept
     {
         return Result::STOPPED;
     }
+    const std::size_t joint = active_.joint;
+    // 姿态每拍复查：开始以后姿态变了（如步兵折叠离开展开位）也停
+    if (blocked(active_, input))
+    {
+        return Result::POSTURE_BLOCKED;
+    }
     if (!input.chassis_disabled)
     {
         if (report_.result == Result::ACTIVE)
@@ -170,7 +188,6 @@ JointExcitation::Result JointExcitation::supervise(const Input &input) noexcept
         waited_s_ += input.dt_seconds;
         return waited_s_ > CHASSIS_WAIT_S ? Result::CHASSIS_ACTIVE : Result::WAITING;
     }
-    const std::size_t joint = active_.joint;
     const float rate = std::fabs(input.rate[joint]);
     const float travel = std::fabs(input.angle_rad[joint] - report_.start_rad);
     report_.peak_rate = std::max(report_.peak_rate, rate);

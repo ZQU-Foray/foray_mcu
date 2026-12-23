@@ -475,7 +475,8 @@ class FoldGimbal final
     bool has_attitude_{false};
     bool new_attitude_{false};
     bool excited_{false}; // 上一拍由单关节激励接管
-    bool deploy_{false};  // 最后一次收到的展开请求（指令超时也保持，不因丢包收起）
+    float deployed_window_s_{0.0F}; // 出力期间折叠电机连续待在展开到位窗口里的时间（pitch 力矩脉冲的入口）
+    bool deploy_{false}; // 最后一次收到的展开请求（指令超时也保持，不因丢包收起）
 
     Mode mode_{Mode::DISABLED};
     DisableReason reason_{DisableReason::NONE};

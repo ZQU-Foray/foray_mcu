@@ -15,6 +15,7 @@
 #include "utils/math/basic_math.hpp"
 #include "utils/math/quaternion.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -674,7 +675,7 @@ int scenario_excitation_posture(Publishers &publishers)
     request(swing);
     rig.run(600);
     assert(excitation.report().result == Result::COMPLETED);
-    // 力矩脉冲（松开时做，姿态管理不走）：看折叠电机这一拍在不在展开到位的窗口里
+    // 力矩脉冲（松开时做，姿态管理不走）：折叠电机要在展开到位的窗口里连续待够确认时间（0.1 s），途中离开就停
     rig.follow = false;
     Excitation::Command limp{};
     limp.limp = 1U;
@@ -688,10 +689,10 @@ int scenario_excitation_posture(Publishers &publishers)
     pulse.period_s = 0.05F;
     pulse.abort_rate = 6.0F;
     pulse.abort_travel = 0.5F;
-    const auto pulse_result = [&](float fold_motor, std::uint32_t joint)
+    const auto pulse_result = [&](float fold_motor, std::uint32_t joint, int hold_ticks = 2)
     {
         rig.angle[FoldPosture::FOLD_MOTOR] = fold_motor;
-        rig.run(2);
+        rig.run(hold_ticks);
         Excitation::Command command = pulse;
         command.joint = joint;
         request(command);
@@ -704,8 +705,90 @@ int scenario_excitation_posture(Publishers &publishers)
     assert(pulse_result(deployed - 0.1F, FoldPosture::PITCH) == Result::POSTURE_BLOCKED); // 离展开位 0.1
     assert(pulse_result(0.0F, FoldPosture::SMALL_YAW) == Result::ACTIVE);                 // 别的关节照常
     assert(excitation.report().result == Result::COMPLETED);
-    assert(pulse_result(deployed, FoldPosture::PITCH) == Result::ACTIVE); // 手扶到展开位
+    assert(pulse_result(deployed, FoldPosture::PITCH) == Result::POSTURE_BLOCKED); // 刚扶到，还没待够
+    assert(pulse_result(deployed, FoldPosture::PITCH, 120) == Result::ACTIVE);     // 手扶到展开位待够
     assert(excitation.report().result == Result::COMPLETED);
+    // 脉冲途中折叠离开展开位：当拍停
+    rig.angle[FoldPosture::FOLD_MOTOR] = deployed;
+    rig.run(120);
+    request(pulse);
+    rig.run(10);
+    assert(excitation.report().result == Result::ACTIVE);
+    rig.angle[FoldPosture::FOLD_MOTOR] = deployed - 0.1F;
+    rig.run(1);
+    assert(excitation.report().result == Result::POSTURE_BLOCKED);
+    return 0;
+}
+
+// 折叠激励：pitch 随折叠反着转、枪管相对底盘的俯仰不变；终点不许越过范围端点；pitch 摆动途中折叠离开展开位就停
+int scenario_excitation_fold(Publishers &publishers)
+{
+    using Excitation = gimbal::JointExcitation;
+    using Result = Excitation::Result;
+    Rig rig{publishers};
+    assert(rig.init());
+    rig.follow = true;
+    rig.chassis.mode = ChassisMode::DISABLED;
+    rig.run(5);
+    const FoldGimbal::Report &report = rig.gimbal.report();
+    assert(report.mode == FoldGimbal::Mode::RUNNING && report.fold == FoldPosture::Fold::STOWED);
+    Excitation &excitation = rig.gimbal.excitation();
+    Excitation::Command fold{};
+    fold.joint = FoldPosture::FOLD_MOTOR;
+    fold.waveform = static_cast<std::uint32_t>(Excitation::Waveform::POSITION_SWING);
+    fold.period_s = 3.0F;
+    fold.cycles = 1U;
+    fold.abort_rate = 6.0F;
+    fold.abort_travel = 3.0F;
+    // 终点：越过展开位（在测量容差以内）也拒绝；正好到展开位可以
+    fold.amplitude = DEPLOYED_MOTOR + 0.03F;
+    excitation.request(fold);
+    rig.run(1);
+    assert(excitation.report().result == Result::REJECTED);
+    fold.amplitude = DEPLOYED_MOTOR;
+    excitation.request(fold);
+    rig.run(1);
+    assert(excitation.report().result == Result::ACTIVE);
+    excitation.request(Excitation::Command{});
+    rig.run(20);
+    assert(excitation.report().result == Result::STOPPED);
+    // 慢摆 0.8 rad：每拍 pitch 目标 + 折叠角不变（枪管俯仰保持开始时的角度）
+    fold.amplitude = 0.8F;
+    fold.period_s = 1.9F;
+    excitation.request(fold);
+    rig.run(1);
+    const float barrel = report.joint_target_rad[FoldPosture::PITCH] + report.fold_rad;
+    float largest_fold = 0.0F;
+    for (int tick = 0; tick < 2100 && excitation.report().result == Result::ACTIVE; ++tick)
+    {
+        rig.tick();
+        assert(near(report.joint_target_rad[FoldPosture::PITCH] + report.fold_rad, barrel, 1e-3F));
+        largest_fold = std::max(largest_fold, std::fabs(report.fold_rad));
+    }
+    assert(excitation.report().result == Result::COMPLETED && largest_fold > 0.2F);
+    rig.run(50);
+    // pitch 摆动途中折叠被推离展开位（反馈卡在 2.4 rad 一类）：当拍停
+    rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, true);
+    for (int tick = 0; tick < 5000 && report.lock != FoldPosture::Lock::LOCKED; ++tick)
+    {
+        rig.tick();
+    }
+    assert(report.fold == FoldPosture::Fold::DEPLOYED && report.lock == FoldPosture::Lock::LOCKED);
+    Excitation::Command pitch{};
+    pitch.joint = FoldPosture::PITCH;
+    pitch.waveform = static_cast<std::uint32_t>(Excitation::Waveform::POSITION_SWING);
+    pitch.amplitude = -0.3F;
+    pitch.period_s = 1.0F;
+    pitch.cycles = 1U;
+    pitch.abort_rate = 6.0F;
+    pitch.abort_travel = 0.6F;
+    excitation.request(pitch);
+    rig.run(100);
+    assert(excitation.report().result == Result::ACTIVE);
+    rig.follow = false;
+    rig.angle[FoldPosture::FOLD_MOTOR] = DEPLOYED_MOTOR - 0.26F;
+    rig.run(1);
+    assert(excitation.report().result == Result::POSTURE_BLOCKED);
     return 0;
 }
 
@@ -766,7 +849,7 @@ int main(int argc, char **argv)
             stderr,
             "用法：%s "
             "enable|gravity|tilt|spin_permitted|rate_limits|tuning|reject|lqr|feedback_loss|uncalibrated|excitation|"
-            "excitation_posture|stall\n",
+            "excitation_posture|excitation_fold|stall\n",
             argv[0]);
         return 2;
     }
@@ -823,6 +906,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "excitation_posture") == 0)
     {
         return scenario_excitation_posture(publishers);
+    }
+    if (std::strcmp(scenario, "excitation_fold") == 0)
+    {
+        return scenario_excitation_fold(publishers);
     }
     std::fprintf(stderr, "未知场景：%s\n", scenario);
     return 2;

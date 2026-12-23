@@ -24,7 +24,7 @@
 | `compare_chassis.py` | 按反馈、场景和控制组批量启动独立的 SIL 进程，记录状态、分配、ESO、轮地接触、滑移和功率 |
 | `plot_chassis.py` | 从单次力控试验记录生成同一时间窗的速度、合力与四轮力矩曲线 |
 | `export_chassis.py` | 从底盘 profile 导出电调 ID、机械标定和控制参数到 `test/host/sil/infantry_chassis_params.hpp`、`sentry_chassis_params.hpp`，`--robot infantry/sentry/all`（默认 all），`--check` 只检查同步 |
-| `export_gimbal.py` | 导出步兵云台的链与折叠四连杆参数，并用 MuJoCo 生成对照数据，写 `test/host/unit/kinematics/infantry_gimbal_model.hpp`（Decision-20261219-02）与固件用的 `config/profiles/infantry_gimbal_dm_mc02/gimbal_model.hpp`（Decision-20261220-02）；改了质量或 CAD 后重跑 |
+| `export_gimbal.py` | 导出步兵云台的链与折叠四连杆参数，并用 MuJoCo 生成对照数据，写 `test/host/unit/kinematics/infantry_gimbal_model.hpp`（Decision-20261219-02）与固件用的 `config/profiles/infantry_gimbal_dm_mc02/gimbal_model.hpp`（Decision-20261220-02）；改了质量或 CAD 后重跑。折叠电机的惯量按"pitch 随折叠反着转、枪管不转"算（收展与折叠激励都这样，Decision-20261223-04），比 pitch 锁住时小 0–28% |
 | `package_infantry.py` | 打包给其他组做仿真：MJCF、URDF、两份引用到的网格（改成 ASCII 文件名，对照表 `meshes/index.csv`）、质量表、报告与 `使用说明.md`（约定、关节与执行器表、估计值），写到 `build/robot_model/infantry_sim_<日期>_<提交>.zip`；不含控制程序 |
 | `render_infantry.py` | 加载 MuJoCo 模型、静置仿真、出图（`infantry/render/`），或打开交互窗口 |
 | `analyze_infantry.py` | 分析报告 `infantry/report.md` 与图 `infantry/report_*.png` |

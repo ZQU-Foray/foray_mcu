@@ -163,6 +163,7 @@ bool FoldGimbal::init(const Config &config) noexcept
     capture_.init(config.capture_buffer, config.capture_capacity);
     new_attitude_ = false;
     excited_ = false;
+    deployed_window_s_ = 0.0F;
     state_publisher_ = topics::gimbal::state.claim_publisher();
     if (!state_publisher_)
     {
@@ -655,10 +656,14 @@ bool FoldGimbal::run_excitation(const Derived &derived) noexcept
     input.joint_count = JOINT_COUNT;
     input.chassis_disabled = chassis_mode_ == topics::command::ChassisMode::DISABLED;
     input.dt_seconds = dt_seconds_;
-    // pitch 只在展开位激励：收起时枪管压在承托位上，折叠变化中与展开还没锁止时要保持水平。
-    // 摆动看锁止；力矩脉冲在松开时做（姿态管理不走），看折叠电机这一拍是否在展开到位的窗口里
-    input.swing_blocked[FoldPosture::PITCH] = !(deployed && posture_output_.locked);
-    input.pulse_blocked[FoldPosture::PITCH] = !posture_.at_deployed(derived.posture.angle_rad[FoldPosture::FOLD_MOTOR]);
+    // pitch 只在展开位激励：收起时枪管压在承托位上，折叠变化中与展开还没锁止时要保持水平。每拍都给，途中离开就停。
+    // 摆动：开始时要已经锁止；激励期间姿态管理不走、锁止状态不更新，所以每拍再看折叠电机有没有进锁止的撤销区。
+    // 力矩脉冲在松开时做（姿态管理不走）：折叠电机要在展开到位的窗口里连续待够锁止的确认时间
+    const float fold_motor = derived.posture.angle_rad[FoldPosture::FOLD_MOTOR];
+    deployed_window_s_ = posture_.at_deployed(fold_motor) ? deployed_window_s_ + dt_seconds_ : 0.0F;
+    input.swing_blocked[FoldPosture::PITCH] =
+        !(deployed && posture_output_.locked) || posture_.leaving_deployed(fold_motor);
+    input.pulse_blocked[FoldPosture::PITCH] = deployed_window_s_ < posture.settle_time_s;
     const JointExcitation::Output output = excitation_.step(input);
     if (output.action == JointExcitation::Action::PASS)
     {
@@ -705,6 +710,19 @@ bool FoldGimbal::run_excitation(const Derived &derived) noexcept
     {
         posture_output_.joints[joint] = {output.angle_rad[joint], output.rate[joint]};
     }
+    if (excitation_.report().joint == FoldPosture::FOLD_MOTOR)
+    {
+        // 折叠激励：pitch 与正常收展一样随折叠反着转，枪管相对底盘的俯仰保持开始时的角度。
+        // 定住 pitch 关节的话枪管跟着折叠杆低头，收起位附近会压到缓冲板
+        float start_fold = 0.0F;
+        float start_ratio = 0.0F;
+        if (four_bar_.output(excitation_.report().start_rad, start_fold, start_ratio))
+        {
+            posture_output_.joints[FoldPosture::PITCH] = {
+                output.angle_rad[FoldPosture::PITCH] - (posture_output_.fold_rad - start_fold),
+                -posture_output_.fold_ratio * derived.posture.rate[FoldPosture::FOLD_MOTOR]};
+        }
+    }
     drive(derived);
     return true;
 }
@@ -745,6 +763,7 @@ void FoldGimbal::disable(DisableReason reason) noexcept
     gravity_.fill(0.0F);
     yaw_rate_feedforward_ = 0.0F;
     pitch_rate_feedforward_ = 0.0F;
+    deployed_window_s_ = 0.0F;
 }
 
 void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexcept

@@ -426,7 +426,7 @@ host_test(fold_gimbal NO_TEST
     SOURCES unit/gimbal/fold_gimbal_test.cpp
     LINK app_gimbal driver_motor_dji platform_mock)
 foreach(scenario enable gravity tilt spin_permitted rate_limits tuning reject lqr feedback_loss uncalibrated
-        excitation excitation_posture stall)
+        excitation excitation_posture excitation_fold stall)
     add_test(NAME fold_gimbal_${scenario} COMMAND test_fold_gimbal ${scenario})
 endforeach()
 # 双 yaw 云台能力（哨兵）：三个关节用 JointLink 直接接到假电机上，场景按参数分进程运行

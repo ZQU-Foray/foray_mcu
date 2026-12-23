@@ -178,6 +178,19 @@ bool FoldPosture::at_deployed(const float motor_rad) const noexcept
     return beyond >= -tolerance && beyond <= std::min(tolerance, limit);
 }
 
+bool FoldPosture::leaving_deployed(const float motor_rad) const noexcept
+{
+    if (!initialized_ || !finite(motor_rad))
+    {
+        return true;
+    }
+    const Parameters &p = parameters_;
+    const float direction = p.deployed_motor_rad > p.stowed_motor_rad ? 1.0F : -1.0F;
+    const float beyond = (motor_rad - p.deployed_motor_rad) * direction;
+    const float limit = (p.deployed_limit_motor_rad - p.deployed_motor_rad) * direction;
+    return beyond < -2.0F * p.settle_tolerance_rad || beyond > limit;
+}
+
 void FoldPosture::update_lock(const float motor, const float dt) noexcept
 {
     if (fold_ != Fold::DEPLOYED || stage_ != Stage::IDLE)
@@ -193,16 +206,11 @@ void FoldPosture::update_lock(const float motor, const float dt) noexcept
         return;
     }
     const Parameters &p = parameters_;
-    const float direction = p.deployed_motor_rad > p.stowed_motor_rad ? 1.0F : -1.0F;
-    const float beyond = (motor - p.deployed_motor_rad) * direction;
-    const float limit = (p.deployed_limit_motor_rad - p.deployed_motor_rad) * direction;
-    const float tolerance = p.settle_tolerance_rad;
     const bool confirming_window = at_deployed(motor);
     if (locked_)
     {
         // 一般的跟踪误差不撤销；在撤销区里累计，回到确认窗口才清零，夹在中间时计时停着
-        const bool revoking = beyond < -2.0F * tolerance || beyond > limit;
-        if (revoking)
+        if (leaving_deployed(motor))
         {
             unlock_elapsed_s_ += dt;
         }

@@ -265,10 +265,14 @@ def inertia_table(config: dict) -> tuple[list[float], list[list[float]], list[fl
         velocity[motor[1]] = 1.0
         velocity[fold[1]] = (fold_rad - fold_behind) / step
         velocity[coupler[1]] = (coupler_rad - coupler_behind) / step
+        # 折叠电机动的时候（收展、折叠激励）pitch 随折叠反着转、枪管不转，pitch 的力矩由 pitch 电机出：
+        # 折叠电机看到的惯量 = 环内速度 · M · 含 pitch 反转的速度
+        moving = velocity.copy()
+        moving[pitch[1]] = -velocity[fold[1]]
         return [
             float(full[big[1], big[1]]),
             float(full[small[1], small[1]]),
-            float(velocity @ full @ velocity),
+            float(velocity @ full @ moving),
             float(full[pitch[1], pitch[1]]),
         ]
 
