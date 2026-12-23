@@ -20,7 +20,7 @@ from sentry_remote_test import (
     encode,
 )
 
-PATH = Path(sys.argv[1])
+PATH = Path()  # SIL 可执行文件，main 里从命令行取（pytest 收集时只导入、不运行）
 REPLY = 69
 VALID, MODE = 0, 3
 TARGET = slice(12, 16)
@@ -194,5 +194,12 @@ def misuse():
     whole.close()
 
 
-for scenario in (normal, cut, noisy, restart, assembly, misuse):
-    scenario()
+def main():
+    global PATH
+    PATH = Path(sys.argv[1])
+    for scenario in (normal, cut, noisy, restart, assembly, misuse):
+        scenario()
+
+
+if __name__ == "__main__":
+    main()
