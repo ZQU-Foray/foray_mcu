@@ -632,7 +632,7 @@ int main(int argc, char **argv)
     }
     if (std::strcmp(scenario, "excitation") == 0)
     {
-        return gimbal_test::run_excitation<DualYawGimbal>(publishers.attitude, publishers.chassis, parameters());
+        return gimbal_test::run_excitation<DualYawGimbal>(publishers.attitude, publishers.chassis, parameters(), PITCH);
     }
     std::fprintf(stderr, "未知场景：%s\n", scenario);
     return 2;

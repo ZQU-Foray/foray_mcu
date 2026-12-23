@@ -89,6 +89,7 @@ class Bench:
 
     def __init__(self, robot: str, sil: str | None, seed: int) -> None:
         demo = importlib.import_module(f"demo_{robot}")
+        self.module = demo
         path = demo.find_sil(sil)
         model = mujoco.MjModel.from_xml_path(str(demo.OUT / f"{robot}.xml"))
         self.names = demo.GIMBAL
@@ -138,6 +139,16 @@ class Bench:
     def run(self, seconds: float) -> None:
         for _ in range(round(seconds * 1000)):
             self.demo.step(self.request)
+
+    def deploy(self) -> None:
+        """步兵：展开并等锁止（固件只在展开锁止后让 pitch 摆）。"""
+        self.request.deploy = True
+        for _ in range(10000):
+            reply = self.demo.step(self.request)
+            if reply.fold == self.module.FOLD_DEPLOYED and reply.stage == 0:
+                self.run(0.3)  # 锁止要在到位窗口里停够 0.15 s
+                return
+        raise SystemExit("10 s 内没有展开到位")
 
     def record(self, index: int, swing: capture.Swing) -> list[list[float]]:
         """走一段摆动，返回录制；没走完就退出并说原因。"""
@@ -189,6 +200,8 @@ def main() -> int:
     bench.run(0.8)
     failures = 0
     for index, joint in enumerate(bench.joints):
+        if args.robot == "infantry" and joint == "pitch":
+            bench.deploy()  # pitch 在展开位摆，别的关节在收起位
         meta = {
             "robot": args.robot,
             "joint": joint,

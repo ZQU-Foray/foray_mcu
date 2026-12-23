@@ -27,6 +27,7 @@ struct JointRange
  *   其余关节锁在开始时的角度，都用现行控制律闭环。起止速度为 0；整数个周期后回到起点。
  *
  * 自动停下的条件：波形走完、角速度或行程超过上限、角度出了允许范围、收到新的指令（包括 NONE）、云台退出出力状态。
+ * 云台按姿态给 `swing_blocked`：被挡住的关节发来摆动指令当场拒绝，报 POSTURE_BLOCKED。
  * 停下以后云台从当时的角度接着保持；没在出力时发来的指令直接拒绝，不会等到使能后才动。
  * @note 只算目标，不碰关节；在云台的 step() 里每份新姿态调一次。
  */
@@ -59,7 +60,8 @@ class JointExcitation final
         CHASSIS_ACTIVE = 7U,  // 底盘一直没停
         RATE_EXCEEDED = 8U,   // 超过 abort_rate
         TRAVEL_EXCEEDED = 9U, // 离起点超过 abort_travel，或出了允许范围
-        INTERRUPTED = 10U     // 云台中途退出出力状态
+        INTERRUPTED = 10U,    // 云台中途退出出力状态
+        POSTURE_BLOCKED = 11U // 当前姿态不许摆这个关节（如步兵的 pitch 只在展开锁止后摆）
     };
 
     /** 调试器写：改完字段把 sequence 加 1。limp 随时生效，不看 sequence。 */
@@ -98,6 +100,7 @@ class JointExcitation final
         std::size_t joint_count;
         bool chassis_disabled; // 收到的底盘指令是 DISABLED
         float dt_seconds;
+        std::array<bool, MAXIMUM_JOINTS> swing_blocked; // 当前姿态不许摆的关节：摆动指令当场拒绝（松开与脉冲不受影响）
     };
 
     enum class Action : std::uint8_t

@@ -59,6 +59,7 @@ CHASSIS_PHASES = ("失能", "对位", "运行", "手动")
 
 FOLLOW, SPIN, FREE = 1, 2, 3
 FOLD_NAMES = ("收起", "展开中", "展开", "收起中")
+FOLD_DEPLOYED = 2  # FoldPosture::Fold::DEPLOYED
 MODE_NAMES = {0: "失能", FOLLOW: "跟随", SPIN: "小陀螺", FREE: "不跟随"}
 SPIN_RATE = 2.0  # 底盘 profile 的自转上限就是 2 rad/s
 # 刚度检查：在 pitch 头的质心上向下推 10 N、0.2 s，看枪管被压低多少（剧本里两段都在稳态瞄准）

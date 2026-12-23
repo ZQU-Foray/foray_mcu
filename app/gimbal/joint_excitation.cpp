@@ -85,6 +85,12 @@ void JointExcitation::start(const Input &input) noexcept
         report_.result = Result::REJECTED;
         return;
     }
+    if (command_.waveform == static_cast<std::uint32_t>(Waveform::POSITION_SWING) &&
+        input.swing_blocked[command_.joint])
+    {
+        report_.result = Result::POSTURE_BLOCKED;
+        return;
+    }
     hold_rad_ = input.angle_rad;
     report_.start_rad = input.angle_rad[command_.joint];
     report_.result = Result::WAITING;

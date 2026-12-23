@@ -591,6 +591,80 @@ int scenario_reject(Publishers &)
     return 0;
 }
 
+// 单关节激励按折叠姿态挡 pitch：收起、折叠变化中、展开还没锁止都拒绝 pitch 摆动（别的关节照常），展开锁止后照常
+int scenario_excitation_posture(Publishers &publishers)
+{
+    using Excitation = gimbal::JointExcitation;
+    using Result = Excitation::Result;
+    Rig rig{publishers};
+    assert(rig.init());
+    rig.follow = true;
+    rig.chassis.mode = ChassisMode::DISABLED;
+    rig.run(5);
+    const FoldGimbal::Report &report = rig.gimbal.report();
+    assert(report.mode == FoldGimbal::Mode::RUNNING);
+    Excitation &excitation = rig.gimbal.excitation();
+    Excitation::Command swing{};
+    swing.joint = FoldPosture::PITCH;
+    swing.waveform = static_cast<std::uint32_t>(Excitation::Waveform::POSITION_SWING);
+    swing.amplitude = -0.3F;
+    swing.period_s = 0.5F;
+    swing.cycles = 1U;
+    swing.abort_rate = 6.0F;
+    swing.abort_travel = 0.6F;
+    const auto request = [&excitation](const Excitation::Command &command) { excitation.request(command); };
+    // 收起：pitch 拒绝，小 yaw 照常
+    request(swing);
+    rig.run(1);
+    assert(excitation.report().result == Result::POSTURE_BLOCKED);
+    Excitation::Command small_yaw = swing;
+    small_yaw.joint = FoldPosture::SMALL_YAW;
+    request(small_yaw);
+    rig.run(600);
+    assert(excitation.report().result == Result::COMPLETED);
+    rig.run(50);
+    // 展开途中：拒绝
+    rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, true);
+    rig.run(400);
+    assert(report.fold == FoldPosture::Fold::DEPLOYING);
+    request(swing);
+    rig.run(1);
+    assert(excitation.report().result == Result::POSTURE_BLOCKED);
+    // 展开锁止后照常摆完
+    for (int tick = 0; tick < 5000 && report.lock != FoldPosture::Lock::LOCKED; ++tick)
+    {
+        rig.tick();
+    }
+    assert(report.fold == FoldPosture::Fold::DEPLOYED && report.lock == FoldPosture::Lock::LOCKED);
+    request(swing);
+    rig.run(600);
+    assert(excitation.report().result == Result::COMPLETED);
+    rig.run(50);
+    // 折叠被推离到位窗口、锁止撤销：拒绝；回到位重新锁止后又能摆
+    rig.follow = false;
+    const float deployed = rig.angle[FoldPosture::FOLD_MOTOR];
+    rig.angle[FoldPosture::FOLD_MOTOR] = deployed - 0.1F;
+    for (int tick = 0; tick < 1000 && report.lock != FoldPosture::Lock::CONFIRMING; ++tick)
+    {
+        rig.tick(); // 先 DEVIATING（还算锁止、在累计），0.15 s 后撤销
+    }
+    assert(report.fold == FoldPosture::Fold::DEPLOYED && report.lock == FoldPosture::Lock::CONFIRMING);
+    request(swing);
+    rig.run(1);
+    assert(excitation.report().result == Result::POSTURE_BLOCKED);
+    rig.angle[FoldPosture::FOLD_MOTOR] = deployed;
+    rig.follow = true;
+    for (int tick = 0; tick < 1000 && report.lock != FoldPosture::Lock::LOCKED; ++tick)
+    {
+        rig.tick();
+    }
+    assert(report.lock == FoldPosture::Lock::LOCKED);
+    request(swing);
+    rig.run(600);
+    assert(excitation.report().result == Result::COMPLETED);
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -604,7 +678,8 @@ int main(int argc, char **argv)
         std::fprintf(
             stderr,
             "用法：%s "
-            "enable|gravity|tilt|spin_permitted|rate_limits|tuning|reject|lqr|feedback_loss|uncalibrated|excitation\n",
+            "enable|gravity|tilt|spin_permitted|rate_limits|tuning|reject|lqr|feedback_loss|uncalibrated|excitation|"
+            "excitation_posture\n",
             argv[0]);
         return 2;
     }
@@ -651,7 +726,12 @@ int main(int argc, char **argv)
     }
     if (std::strcmp(scenario, "excitation") == 0)
     {
-        return gimbal_test::run_excitation<FoldGimbal>(publishers.attitude, publishers.chassis, parameters());
+        return gimbal_test::run_excitation<FoldGimbal>(
+            publishers.attitude, publishers.chassis, parameters(), FoldPosture::SMALL_YAW);
+    }
+    if (std::strcmp(scenario, "excitation_posture") == 0)
+    {
+        return scenario_excitation_posture(publishers);
     }
     std::fprintf(stderr, "未知场景：%s\n", scenario);
     return 2;

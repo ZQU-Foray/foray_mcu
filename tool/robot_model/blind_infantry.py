@@ -192,6 +192,18 @@ class Bench(drive.RemoteDemo):
         self.sil.close()
 
 
+def fold(bench: Bench, deploy: bool) -> None:
+    """拨第四个拨杆展开或收起，等折叠到位（展开时再等锁止的 0.15 s）。"""
+    bench.panel.deploy = deploy
+    goal = drive.DEPLOYED if deploy else drive.STOWED
+    for _ in range(10000):
+        reply = bench.step()
+        if reply.fold == goal and reply.stage == 0:
+            bench.run(0.3)
+            return
+    raise SystemExit("10 s 内没有" + ("展开" if deploy else "收起") + "到位")
+
+
 class Blind:
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
@@ -349,7 +361,10 @@ class Blind:
         bench.arm()
         bench.run(0.8)
         for index, joint in enumerate(sim.GIMBAL):
+            if joint == "pitch":
+                fold(bench, True)  # pitch 在展开锁止后摆，别的关节在收起位
             self.identify_gimbal(bench, index, joint)
+        fold(bench, False)
         bench.held = {s: 0.0 for s in STEERS}  # 辨识车轮时把舵扶正
         for index, wheel in enumerate(WHEELS):
             self.identify_wheel(bench, index, wheel)

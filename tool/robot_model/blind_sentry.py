@@ -32,7 +32,7 @@ import mujoco
 import numpy as np
 import realism as real
 from board_pair import BoardPair, Faults
-from sbus_source import FRAME_S, RUN, SWITCH_DOWN, SWITCH_UP, Replay, Scripted
+from sbus_source import FOURTH, FRAME_S, RUN, SWITCH_DOWN, SWITCH_UP, Replay, Scripted
 
 TOOL = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(TOOL / "debug"), str(TOOL / "control")]
@@ -53,19 +53,21 @@ WHEEL_NAMES = [f"{p}轮" for p in chassis_calibrate.POSITIONS]
 
 
 class Panel(Replay):
-    """台架上用的遥控器：摇杆回中，只拨运行拨杆。"""
+    """台架上用的遥控器：摇杆回中，只拨运行拨杆（步兵另拨第四个拨杆展开）。"""
 
     def __init__(self) -> None:
         self.run = False
+        self.deploy = False
         self.next = 0.0
         self.count = 0
 
     def take(self, t: float) -> bytes:
         data = b""
         while self.next <= t:
-            data += Scripted.frame(
-                {RUN: SWITCH_UP if self.run else SWITCH_DOWN}, self.count
-            )
+            switches = {RUN: SWITCH_UP if self.run else SWITCH_DOWN}
+            if self.deploy:
+                switches[FOURTH] = SWITCH_UP
+            data += Scripted.frame(switches, self.count)
             self.count += 1
             self.next += FRAME_S
         return data

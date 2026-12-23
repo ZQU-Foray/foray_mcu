@@ -118,21 +118,23 @@ class ExcitationRig final
     std::array<device::Joint, JOINTS> joints_{};
 };
 
+// swing 是摆动的关节：要能在初始姿态下摆、行程含 [起点 − 0.3, 起点]、不含起点 + 1.5（步兵收起时 pitch 不许摆，用小 yaw）
 template <typename GimbalType>
 int run_excitation(topic::Publisher<topics::imu::Attitude> &attitude,
                    topic::Publisher<topics::command::Chassis> &chassis,
-                   const typename GimbalType::Parameters &parameters)
+                   const typename GimbalType::Parameters &parameters,
+                   std::size_t swing_joint)
 {
     using Rig = ExcitationRig<GimbalType>;
     using Excitation = gimbal::JointExcitation;
     using Result = Excitation::Result;
-    constexpr std::size_t PITCH{Rig::JOINTS - 1U};
+    const std::size_t SWING{swing_joint};
     static Rig rig{attitude, chassis};
     assert(rig.init(parameters));
     Excitation &excitation = rig.gimbal.excitation();
 
     Excitation::Command swing{};
-    swing.joint = PITCH;
+    swing.joint = static_cast<std::uint32_t>(SWING);
     swing.waveform = static_cast<std::uint32_t>(Excitation::Waveform::POSITION_SWING);
     swing.amplitude = -0.3F;
     swing.period_s = 0.5F;
@@ -179,7 +181,7 @@ int run_excitation(topic::Publisher<topics::imu::Attitude> &attitude,
     const float before = rig.angle[1];
     excitation.request(pulse);
     rig.run(1);
-    assert(rig.result() == Result::ACTIVE && rig.torque[1] == 0.3F && rig.torque[PITCH] == 0.0F);
+    assert(rig.result() == Result::ACTIVE && rig.torque[1] == 0.3F && rig.torque[Rig::JOINTS - 1U] == 0.0F);
     rig.run(51);
     assert(rig.result() == Result::COMPLETED && rig.torque[1] == 0.0F && rig.angle[1] > before + 0.005F);
     // 超速立刻收力矩
@@ -215,28 +217,31 @@ int run_excitation(topic::Publisher<topics::imu::Attitude> &attitude,
     const std::array<float, Rig::JOINTS> start = rig.angle;
     rig.gimbal.capture().request(1000U, 1U);
     excitation.request(swing);
-    float lowest = start[PITCH];
-    float highest = start[PITCH];
+    float lowest = start[SWING];
+    float highest = start[SWING];
     float drift = 0.0F;
     for (int tick = 0; tick < 1002; ++tick)
     {
         rig.run(1);
-        lowest = std::fmin(lowest, rig.angle[PITCH]);
-        highest = std::fmax(highest, rig.angle[PITCH]);
-        for (std::size_t joint = 0U; joint < PITCH; ++joint)
+        lowest = std::fmin(lowest, rig.angle[SWING]);
+        highest = std::fmax(highest, rig.angle[SWING]);
+        for (std::size_t joint = 0U; joint < Rig::JOINTS; ++joint)
         {
-            drift = std::fmax(drift, std::fabs(rig.angle[joint] - start[joint]));
+            if (joint != SWING)
+            {
+                drift = std::fmax(drift, std::fabs(rig.angle[joint] - start[joint]));
+            }
         }
     }
     assert(rig.result() == Result::COMPLETED);
-    assert(std::fabs(lowest - (start[PITCH] - 0.3F)) < 0.05F && highest < start[PITCH] + 0.05F && drift < 0.01F);
+    assert(std::fabs(lowest - (start[SWING] - 0.3F)) < 0.05F && highest < start[SWING] + 0.05F && drift < 0.01F);
     assert(rig.gimbal.capture().control().count == 1000U);
     float target = 0.0F;
     for (std::size_t index = 1U; index < 1000U; ++index)
     {
         const typename Rig::Capture &sample = rig.samples[index];
         assert(sample.time_us - rig.samples[index - 1U].time_us == 1000U);
-        target = std::fmin(target, sample.target_rad[PITCH] - start[PITCH]);
+        target = std::fmin(target, sample.target_rad[SWING] - start[SWING]);
     }
     assert(std::fabs(target + 0.3F) < 1e-3F);
 
@@ -262,10 +267,10 @@ int run_excitation(topic::Publisher<topics::imu::Attitude> &attitude,
     rig.run(300);
     excitation.request(swing);
     rig.run(20);
-    rig.angle[PITCH] += 0.6F; // 被外力推走
+    rig.angle[SWING] += 0.6F; // 被外力推走
     rig.run(1);
     assert(rig.result() == Result::TRAVEL_EXCEEDED);
-    rig.angle[PITCH] = start[PITCH];
+    rig.angle[SWING] = start[SWING];
     rig.rate.fill(0.0F);
     rig.run(300);
     for (int item = 0; item < 6; ++item)
@@ -277,7 +282,7 @@ int run_excitation(topic::Publisher<topics::imu::Attitude> &attitude,
             invalid.joint = Rig::JOINTS;
             break;
         case 1:
-            invalid.amplitude = 1.5F; // 超出 pitch 范围
+            invalid.amplitude = 1.5F; // 超出行程
             invalid.abort_travel = 2.0F;
             invalid.abort_rate = 100.0F;
             break;

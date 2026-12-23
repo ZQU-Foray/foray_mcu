@@ -5,7 +5,8 @@
 - 波形在板上生成：调试器中途断开也会走完自己停；超过角速度、行程上限或锁上安全门立刻停。
 - 激励期间仲裁给底盘 DISABLED；车还是要架稳，否则底盘被带着转，yaw 的惯量会偏小。
 - 顺序：先松开（limp on）用 joint_calibrate.py 标方向与零点 → 重新烧录 → 松开后用 pulse 核对力矩方向
-  → limp off → 逐个关节 swing。
+  → limp off → 逐个关节 swing。步兵的 pitch 在展开锁止后摆（收起时枪管压在承托位上，固件拒绝），
+  其余关节在收起位摆。
 
     gimbal_ident_probe.py --elf <固件.elf> limp on|off
     gimbal_ident_probe.py --elf <固件.elf> pulse --joint pitch
@@ -161,7 +162,8 @@ def joint_meta(model: dict, index: int, name: str) -> dict:
         meta["model_inertia"] = model["inertia"][index]
         return meta
     column = [row[index] for row in model["inertia_rows"]]
-    meta["model_inertia"] = column[0]  # 录制在收起位做，折叠电机角约 0
+    # 步兵的 pitch 在展开位摆、其余在收起位摆：取收起位的值；pitch 的惯量与折叠无关，表里各行一样
+    meta["model_inertia"] = column[0]
     if name == "fold":
         meta["inertia_table"] = {"angle_rad": model["motor_rad"], "inertia": column}
     return meta
@@ -251,6 +253,10 @@ def run_swing(args: argparse.Namespace, a: dict[str, int], joints: int) -> int:
     index = capture.JOINTS[joints].index(args.joint)
     model = {} if args.dry_run else model_meta(args, a, joints)
     paths = []
+    if joints == 4 and args.joint == "pitch":
+        print(
+            "步兵的 pitch：先拨第四个拨杆展开，等 report_.lock 变成 LOCKED 再摆（不然固件拒绝）"
+        )
     for swing in capture.PRESETS[args.joint]:
         amplitude = swing.amplitude * args.scale
         values = {
