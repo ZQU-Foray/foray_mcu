@@ -138,7 +138,7 @@ class DjiMotor final
         hal::os::Microseconds last_update_us{0U};
         std::uint32_t feedback_count{0U};
         std::uint16_t rotor_angle_raw{0U};
-        std::int32_t total_angle_counts{0}; // 多圈累计的转子计数（绝对型号从上电时的角度起）
+        std::int64_t total_angle_counts{0}; // 多圈累计的转子计数（绝对型号从上电时的角度起）
         std::int16_t rotor_speed_rpm{0};    // 反馈转速的原始值，单位见档案的 speed_raw_per_rpm
         std::int16_t torque_current_raw{0};
         std::uint8_t motor_temperature_celsius{0U};
@@ -227,7 +227,7 @@ class DjiMotor final
         bool ever_received{false};
         hal::os::Freshness link{}; // 反馈的新鲜度：超时锁存为离线，下一帧反馈才恢复
         protocol::DjiEsc::Feedback feedback{};
-        std::int32_t total_counts{0};
+        std::int64_t total_counts{0}; // 64 位：同一方向满速一直转，32 位约 29 分钟就会溢出
         std::uint32_t feedback_count{0U};
         std::int16_t command{0};
         std::uint32_t feedback_identifier{0U};

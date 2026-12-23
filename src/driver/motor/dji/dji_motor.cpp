@@ -261,7 +261,7 @@ void DjiMotor::accept_feedback(std::size_t index,
                                                                  mechanics.gear_ratio * mechanics.travel_center_rad;
         const float center_counts = center_rad * model.gear_ratio / TWO_PI * static_cast<float>(COUNTS_PER_REVOLUTION);
         const auto raw = static_cast<std::int32_t>(feedback.rotor_angle_raw);
-        slot.total_counts = model.position_absolute ? nearest_turn(raw, center_counts) : 0;
+        slot.total_counts = model.position_absolute ? static_cast<std::int64_t>(nearest_turn(raw, center_counts)) : 0;
         slot.ever_received = true;
     }
     slot.feedback = feedback;
