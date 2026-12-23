@@ -1042,6 +1042,29 @@ int scenario_engage_without_fire(Publishers &publishers)
     return 0;
 }
 
+// PC 目标只来过一次：失效以后一直失效，跨过时刻回绕也不会重新接管
+int scenario_pc_stale_wrap(Publishers &publishers)
+{
+    Rig rig{publishers};
+    assert(rig.init());
+    rig.publish_state(0.3F, -0.2F);
+    const hal::os::Microseconds stamp = hal::os::now_us();
+    rig.publish_control(0.3F, -0.2F);
+    rig.step_with(true, true, true);
+    assert(rig.last_command().mode == Topics::ABSOLUTE && rig.arbiter.report().engaged);
+    for (const hal::os::Microseconds age : {300000U, 0x7FFFFFFFU, 0x80000000U, 0xFFFFFFFFU - 500U, 1000U})
+    {
+        mock::set_now_us(stamp + age);
+        rig.publish_state(0.3F, -0.2F);
+        rig.step_with(true, true, true);
+        assert(rig.last_command().mode == Topics::RATE && !rig.arbiter.report().engaged);
+    }
+    rig.publish_control(0.3F, -0.2F); // 新目标来了照常接管
+    rig.step_with(true, true, true);
+    assert(rig.last_command().mode == Topics::ABSOLUTE && rig.arbiter.report().engaged);
+    return 0;
+}
+
 int scenario_reject(Publishers &)
 {
     command::Arbiter arbiter;
@@ -1226,6 +1249,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "engage_without_fire") == 0)
     {
         return scenario_engage_without_fire(publishers);
+    }
+    if (std::strcmp(scenario, "pc_stale_wrap") == 0)
+    {
+        return scenario_pc_stale_wrap(publishers);
     }
     if (std::strcmp(scenario, "chassis_pc_direct") == 0)
     {

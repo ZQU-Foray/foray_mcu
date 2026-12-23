@@ -76,8 +76,7 @@ bool BasicChassis<DriveType>::init(const Config &config) noexcept
     capture_vy_ = 0.0F;
     capture_wz_ = 0.0F;
     command_message_ = topics::command::Chassis{};
-    command_received_us_ = 0U;
-    has_command_ = false;
+    command_fresh_.reset();
     phase_ = Phase::DISABLED;
     steer_reference_ = {};
     steer_reference_valid_ = false;
@@ -140,11 +139,12 @@ void BasicChassis<DriveType>::step(const hal::os::Microseconds now) noexcept
     if (command_sub_.update(message))
     {
         command_message_ = message;
-        command_received_us_ = now;
-        has_command_ = true;
+        command_fresh_.mark(now);
         vehicle_.mode = message.mode;
         ++vehicle_.commands;
     }
+    // 每轮锁存：过期过的指令，断更多久都不会因为时刻回绕又算新鲜
+    (void)command_fresh_.update(active_.tunable.vehicle.command_timeout_us, now);
     topics::safety::Stop stop_message{};
     if (stop_sub_.update(stop_message))
     {
@@ -266,7 +266,7 @@ void BasicChassis<DriveType>::vehicle_step(const hal::os::Microseconds now, cons
     capture_vy_ = 0.0F;
     capture_wz_ = 0.0F;
 
-    vehicle_.command_age_us = has_command_ ? static_cast<hal::os::Microseconds>(now - command_received_us_) : 0U;
+    vehicle_.command_age_us = command_fresh_.ever() ? command_fresh_.age(now) : 0U;
     if (rearm_required_ && has_arm_sequence_)
     {
         if (!rearm_baseline_known_)
@@ -466,11 +466,11 @@ DisableReason BasicChassis<DriveType>::blocked_reason(const hal::os::Microsecond
     {
         return DisableReason::VEHICLE_OFF;
     }
-    if (!has_command_)
+    if (!command_fresh_.ever())
     {
         return DisableReason::NO_COMMAND;
     }
-    if (hal::os::has_elapsed(command_received_us_, active_.tunable.vehicle.command_timeout_us, now))
+    if (!command_fresh_.fresh(active_.tunable.vehicle.command_timeout_us, now))
     {
         return DisableReason::COMMAND_TIMEOUT;
     }

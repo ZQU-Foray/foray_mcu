@@ -214,6 +214,7 @@ class Arbiter final
     [[nodiscard]] bool input_connected(hal::os::Microseconds now) const noexcept;
     [[nodiscard]] bool binding_active(const Binding &binding, std::size_t function, std::size_t slot) noexcept;
     [[nodiscard]] bool pc_target_valid(hal::os::Microseconds now) const noexcept;
+    [[nodiscard]] hal::os::Microseconds control_validity() const noexcept;
     [[nodiscard]] float engage_error() const noexcept;
     [[nodiscard]] float manual_rate(std::size_t stick, float full_scale) const noexcept;
     [[nodiscard]] bool sticks_centered() const noexcept;
@@ -237,6 +238,8 @@ class Arbiter final
     hal::os::Microseconds control_received_us_{0U};
     bool has_input_{false};
     bool has_control_{false};
+    hal::os::Freshness input_fresh_{};   // 操作输入的新鲜度，超时锁存
+    hal::os::Freshness control_fresh_{}; // PC 目标的新鲜度，超时锁存
     bool has_gimbal_state_{false};
     bool connected_{false};
     bool run_{false};

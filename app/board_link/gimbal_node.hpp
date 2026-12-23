@@ -118,10 +118,8 @@ class GimbalNode final
     topic::Publisher<topics::chassis::State> state_publisher_{};
     topics::safety::Stop stop_message_{};
     topics::command::Chassis chassis_message_{};
-    hal::os::Microseconds stop_received_us_{0U};
-    hal::os::Microseconds chassis_received_us_{0U};
-    bool has_stop_{false};
-    bool has_chassis_{false};
+    hal::os::Freshness stop_fresh_{};    // safety.stop 的新鲜度，超时锁存
+    hal::os::Freshness chassis_fresh_{}; // command.chassis 的新鲜度，超时锁存
     bool inputs_fresh_{false};
     Injection injection_{};
     Injection applied_injection_{};

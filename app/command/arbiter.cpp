@@ -124,6 +124,8 @@ bool Arbiter::init(const Parameters &parameters) noexcept
     control_received_us_ = 0U;
     has_input_ = false;
     has_control_ = false;
+    input_fresh_.reset();
+    control_fresh_.reset();
     has_gimbal_state_ = false;
     connected_ = false;
     run_ = false;
@@ -288,6 +290,7 @@ void Arbiter::read_inputs(hal::os::Microseconds now) noexcept
         input_ = input;
         input_received_us_ = now; // 新鲜度按"这一轮收到的时刻"算，不用消息里的时间戳
         has_input_ = true;
+        input_fresh_.mark(now);
     }
     topics::pc_link::Control control{};
     if (control_.update(control))
@@ -295,7 +298,11 @@ void Arbiter::read_inputs(hal::os::Microseconds now) noexcept
         control_message_ = control;
         control_received_us_ = now;
         has_control_ = true;
+        control_fresh_.mark(now);
     }
+    // 每轮都锁存一次：过期过的输入与目标，断更多久都不会因为时刻回绕又算新鲜
+    (void)input_fresh_.update(parameters_.input_timeout_us, now);
+    (void)control_fresh_.update(control_validity(), now);
     topics::gimbal::State state{};
     if (gimbal_state_.update(state))
     {
@@ -306,8 +313,7 @@ void Arbiter::read_inputs(hal::os::Microseconds now) noexcept
 
 bool Arbiter::input_connected(hal::os::Microseconds now) const noexcept
 {
-    return has_input_ && !hal::os::has_elapsed(input_received_us_, parameters_.input_timeout_us, now) &&
-           input_.connected;
+    return input_fresh_.fresh(parameters_.input_timeout_us, now) && input_.connected;
 }
 
 bool Arbiter::binding_active(const Binding &binding, std::size_t function, std::size_t slot) noexcept
@@ -354,14 +360,18 @@ bool Arbiter::pc_target_valid(hal::os::Microseconds now) const noexcept
     {
         return false;
     }
+    return control_fresh_.fresh(control_validity(), now);
+}
+
+hal::os::Microseconds Arbiter::control_validity() const noexcept
+{
     hal::os::Microseconds validity = parameters_.target_timeout_us;
     if (control_message_.validity_hint_ms != 0U)
     {
         validity = static_cast<hal::os::Microseconds>(control_message_.validity_hint_ms) *
                    hal::os::MICROSECONDS_PER_MILLISECOND;
     }
-    validity = validity < TARGET_AGE_LIMIT_US ? validity : TARGET_AGE_LIMIT_US;
-    return !hal::os::has_elapsed(control_received_us_, validity, now);
+    return validity < TARGET_AGE_LIMIT_US ? validity : TARGET_AGE_LIMIT_US;
 }
 
 float Arbiter::engage_error() const noexcept

@@ -72,6 +72,7 @@ class SafetyGate final
     Report report_{};
     topic::Subscriber<topics::safety::Stop> stop_{topics::safety::stop};
     topics::safety::Stop message_{};
+    hal::os::Freshness message_fresh_{}; // safety.stop 的新鲜度，超时锁存
     std::uint32_t arm_at_lock_{0U};
     bool arm_known_{false}; // 锁住之后是否已经记下当时的 arm_sequence
 };

@@ -130,10 +130,8 @@ bool Remote::init(const Parameters &parameters) noexcept
     parameters_ = parameters;
     parser_.reset();
     report_ = Report{};
-    last_frame_us_ = 0U;
-    last_normal_frame_us_ = 0U;
-    has_frame_ = false;
-    has_normal_frame_ = false;
+    frame_fresh_.reset();
+    normal_fresh_.reset();
     failsafe_ = false;
     input_publisher_ = topics::remote::input.claim_publisher();
     return static_cast<bool>(input_publisher_);
@@ -172,8 +170,7 @@ void Remote::step(hal::os::Microseconds now) noexcept
 
     if (received)
     {
-        has_frame_ = true;
-        last_frame_us_ = now;
+        frame_fresh_.mark(now);
         failsafe_ = frame.failsafe;
         const bool in_range = channels_in_range(parameters_, frame);
         if (!frame.failsafe && !frame.frame_lost && !in_range)
@@ -183,8 +180,7 @@ void Remote::step(hal::os::Microseconds now) noexcept
         if (!frame.failsafe && !frame.frame_lost && in_range)
         {
             // 只有正常帧才更新摇杆与拨杆：失控保护帧里的值是预设的，丢帧标志的帧里是接收机重复的旧值
-            has_normal_frame_ = true;
-            last_normal_frame_us_ = now;
+            normal_fresh_.mark(now);
             for (std::size_t index = 0U; index < topics::STICK_COUNT; ++index)
             {
                 const std::uint8_t channel = parameters_.sticks[index].channel;
@@ -201,10 +197,11 @@ void Remote::step(hal::os::Microseconds now) noexcept
         }
     }
 
-    report_.fresh = has_frame_ && !hal::os::has_elapsed(last_frame_us_, parameters_.frame_timeout_us, now);
+    // 两个都每轮锁存：断更多久都不会因为时刻回绕又算新鲜
+    report_.fresh = frame_fresh_.update(parameters_.frame_timeout_us, now);
     // 遥控器关机后，接收机先连发约 1 s 丢帧标志、重复最后的值，才置失控保护：按正常帧判超时，不等失控保护
-    report_.connected = report_.fresh && !failsafe_ && has_normal_frame_ &&
-                        !hal::os::has_elapsed(last_normal_frame_us_, parameters_.frame_timeout_us, now);
+    const bool normal_fresh = normal_fresh_.update(parameters_.frame_timeout_us, now);
+    report_.connected = report_.fresh && !failsafe_ && normal_fresh;
 
     topics::OperatorInput input{};
     input.sticks = report_.sticks;
@@ -212,7 +209,7 @@ void Remote::step(hal::os::Microseconds now) noexcept
     input.has_remote = true;
     input.has_keyboard_mouse = false;
     input.connected = report_.connected;
-    input.timestamp_us = last_normal_frame_us_;
+    input.timestamp_us = normal_fresh_.stamp();
     input_publisher_.publish(input);
 }
 

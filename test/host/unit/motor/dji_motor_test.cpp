@@ -167,6 +167,36 @@ void test_keep_alive_and_feedback()
     assert(!rig.snapshot().online && !state.online && state.feedback_valid);
 }
 
+// 指令和反馈都只来过一次：超时以后一直作废，断更多久都不会因为时刻回绕又生效
+void test_stale_after_wrap()
+{
+    reset();
+    DjiMotor::Config config{};
+    config.count = 1U;
+    config.motors[0] = motor_of(device::dji::M3508, 1U, JointMechanics{1, 1.0F, 0.0F, 1000000U}); // 指令 1 s 超时
+    Rig rig{config};
+    Joint &joint = rig.joints[0];
+    assert(rig.start());
+    assert(joint.enable() && joint.set_torque(1.5F));
+    const hal::os::Microseconds stamp = hal::os::now_us();
+    assert(rig.can.inject(0x201U, feedback(0x1000U, 0, 0, 30U)));
+    rig.cycle();
+    assert(slot_of(sent_frame(rig.can, 0x200U), 0U) == 4096 && rig.snapshot().online && joint.state().online);
+
+    for (const hal::os::Microseconds age : {1100000U, 0x7FFFFFFFU, 0x80000000U, 0xFFFFFFFFU - 500U, 2000U})
+    {
+        mock::set_now_us(stamp + age);
+        rig.cycle();
+        assert(slot_of(sent_frame(rig.can, 0x200U), 0U) == 0);
+        assert(!rig.snapshot().online && !joint.state().online);
+    }
+    // 重新给指令、来反馈才恢复
+    assert(joint.set_torque(1.5F));
+    assert(rig.can.inject(0x201U, feedback(0x1000U, 0, 0, 30U)));
+    rig.cycle();
+    assert(slot_of(sent_frame(rig.can, 0x200U), 0U) == 4096 && rig.snapshot().online);
+}
+
 void test_torque_commands()
 {
     reset();
@@ -449,6 +479,7 @@ int main()
     test_absolute_first_turn();
     test_keep_alive_and_feedback();
     test_torque_commands();
+    test_stale_after_wrap();
     test_mixed_bus();
     test_conflicts_and_validation();
     test_dm4310_one_to_four();

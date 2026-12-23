@@ -415,12 +415,12 @@ class DualYawGimbal final
     topics::command::ChassisMode chassis_mode_{topics::command::ChassisMode::DISABLED};
     hal::os::Microseconds attitude_received_us_{0U};
     hal::os::Microseconds attitude_timestamp_us_{0U};
-    hal::os::Microseconds command_received_us_{0U};
+    hal::os::Freshness command_fresh_{};  // 指令的新鲜度，超时锁存
+    hal::os::Freshness attitude_fresh_{}; // 姿态的新鲜度，超时锁存
     float dt_seconds_{0.001F};
     bool has_attitude_{false};
     bool new_attitude_{false};
     bool excited_{false}; // 上一拍由单关节激励接管
-    bool has_command_{false};
 
     Mode mode_{Mode::DISABLED};
     DisableReason reason_{DisableReason::NONE};

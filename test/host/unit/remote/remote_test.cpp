@@ -202,6 +202,26 @@ int scenario_input()
     return 0;
 }
 
+// 只来过一帧：超时断开以后一直断开，跨过时刻回绕也不会又算连着（值也不会被当成新的）
+int scenario_stale_wrap()
+{
+    Harness harness;
+    assert(harness.init());
+    Channels channels = channels_with(500U);
+    channels[RUN_CHANNEL] = 1700U;
+    inject(sbus_frame(channels, 0x00U));
+    assert(harness.publish_input(1000U).connected);
+    for (const hal::os::Microseconds age : {FRAME_TIMEOUT + 1000U, 0x7FFFFFFFU, 0x80000000U, 0xFFFFFFFFU - 500U, 1000U})
+    {
+        const topics::OperatorInput input = harness.publish_input(1000U + age);
+        assert(!input.connected);
+        assert(!harness.remote.report().fresh && !harness.remote.report().connected);
+    }
+    inject(sbus_frame(channels, 0x00U)); // 新的一帧来了照常连上
+    assert(harness.publish_input(3000U).connected);
+    return 0;
+}
+
 // 丢帧标志：偶尔一帧不断、不更新值；连续到超时就断开，不等失控保护；来一帧正常的就恢复
 int scenario_frame_lost()
 {
@@ -382,6 +402,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "input") == 0)
     {
         return scenario_input();
+    }
+    if (std::strcmp(scenario, "stale_wrap") == 0)
+    {
+        return scenario_stale_wrap();
     }
     if (std::strcmp(scenario, "frame_lost") == 0)
     {

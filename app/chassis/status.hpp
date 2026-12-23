@@ -69,10 +69,8 @@ class Status final
     topic::Publisher<topics::chassis::State> publisher_{};
     topics::imu::Attitude attitude_message_{};
     bool referee_connected_{false};
-    bool has_measurement_{false};
-    hal::os::Microseconds measurement_received_us_{0U};
-    bool has_attitude_{false};
-    hal::os::Microseconds attitude_received_us_{0U};
+    hal::os::Freshness measurement_fresh_{}; // 功率计测量的新鲜度，超时锁存
+    hal::os::Freshness attitude_fresh_{};    // 姿态的新鲜度，超时锁存
     Report report_{};
     bool initialized_{false};
 };

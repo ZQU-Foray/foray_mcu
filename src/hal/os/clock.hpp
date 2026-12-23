@@ -51,6 +51,78 @@ has_elapsed(Microseconds start, Microseconds duration, Microseconds now = now_us
 }
 
 /**
+ * @brief 收到的数据是否还新鲜，超时一次就锁存为过期，直到下一次收到。
+ *
+ * 只比较时刻差的写法在数据断更很久以后会出错：差值按 2^32 回绕，旧数据过一个回绕周期（约 71.6 分钟，
+ * 有符号比较是半个周期）又会被当成新鲜的。这里在超时的那一刻把结果锁住，之后不再看时刻差。
+ *
+ * 用法：收到时 mark(收到的时刻)；每轮调用 update(超时, now) 取结果（任务每轮调用即可，相隔要短于
+ * 2^31 µs）；只能读不能改的场合用 fresh(超时, now)，它不锁存，只在 update 锁存的结果上再核对一次年龄。
+ * 收到的时刻比 now 晚（例如中断里记的接收时刻）按年龄 0 算。
+ */
+class Freshness final
+{
+  public:
+    /** 收到一份新数据。 */
+    constexpr void mark(Microseconds stamp) noexcept
+    {
+        stamp_ = stamp;
+        fresh_ = true;
+        ever_ = true;
+    }
+
+    /** 回到"从没收到过"。 */
+    constexpr void reset() noexcept
+    {
+        stamp_ = 0U;
+        fresh_ = false;
+        ever_ = false;
+    }
+
+    /** 判断并锁存：年龄到了 timeout 就算过期，直到下一次 mark。 */
+    constexpr bool update(Microseconds timeout, Microseconds now) noexcept
+    {
+        if (fresh_ && age(now) >= timeout)
+        {
+            fresh_ = false;
+        }
+        return fresh_;
+    }
+
+    /** 不改状态的判断：已锁存的结果，且年龄还在 timeout 以内。 */
+    [[nodiscard]] constexpr bool fresh(Microseconds timeout, Microseconds now) const noexcept
+    {
+        return fresh_ && age(now) < timeout;
+    }
+
+    /** 收到过没有（不论现在是否过期）。 */
+    [[nodiscard]] constexpr bool ever() const noexcept
+    {
+        return ever_;
+    }
+
+    /** 最后一次收到的时刻。 */
+    [[nodiscard]] constexpr Microseconds stamp() const noexcept
+    {
+        return stamp_;
+    }
+
+    /** 从最后一次收到到 now 的时长；收到的时刻比 now 晚时按 0 算。 */
+    [[nodiscard]] constexpr Microseconds age(Microseconds now) const noexcept
+    {
+        const Microseconds value = now - stamp_;
+        return value >= HALF_WRAP ? 0U : value;
+    }
+
+  private:
+    static constexpr Microseconds HALF_WRAP{0x80000000U};
+
+    Microseconds stamp_{0U};
+    bool fresh_{false};
+    bool ever_{false};
+};
+
+/**
  * @brief 把时长换算成秒，用于控制周期 dt 这类浮点计算。
  * @note 约 16.8 s（2^24 µs）以内只有除法的一次舍入。
  */

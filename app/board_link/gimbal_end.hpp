@@ -99,7 +99,7 @@ class GimbalEnd final
     hal::os::Microseconds sent_us_{0U};
     hal::os::Microseconds next_command_us_{0U}; // 下一格的时刻
     bool has_sent_{false};                      // 发过指令（next_command_us_ 有效）
-    bool has_state_{false};
+    hal::os::Freshness state_link_{};           // 状态帧的新鲜度，超时锁存
     bool has_new_state_{false};
     State latest_state_{};
     Group latest_group_{};

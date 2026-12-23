@@ -5155,3 +5155,19 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
   3. 锁止过之后再撤销、重新使能时已在展开位，仍按 Decision-20261222-02 第 1、2 条要求重新拨。
 - **后果**：正常展开（保持期间一直在窗口里）批准时刻不变；保持期间越过展开侧界限的，批准推迟到回窗口后连续 `settle_time_s`。
 
+
+## Decision-20261223-02（`hal::os::Freshness`：数据新鲜度超时锁存，Accepted）
+
+- **Date**：2026-12-23
+- **Status**：**Accepted**（负责人 2026-12-23 要求修 Codex 复审第 3 条"时刻回绕后旧数据重新算新鲜"）
+- **Source**：Codex 2026-12-23 两车故障恢复与折叠锁止复审第 3 条；`Microseconds` 按 2^32 µs（约 71.6 分钟）回绕，只比时刻差的新鲜度判断在断更足够久以后会重新成立
+- **影响范围**：
+  - `src/hal/os/clock.hpp`（契约，只增不改）：加 `constexpr` 的 `Freshness`，无平台实现；
+  - 用到"最近收到时刻 + 超时"判新鲜的地方改用它：`driver/motor/joint`（指令超时改为锁存）、`driver/motor/dji`、`driver/bmi088/bmi088_heater`、`app/actuator/safety_gate`、`app/command/arbiter`（操作输入、PC 目标）、`app/remote`、`app/board_link` 四端、`app/chassis`（整车指令、姿态、功率计）、三种云台（姿态、指令）、`app/referee`；
+  - 宿主测试 `hal_os_mock`、`dji_motor`、`remote`、`arbiter`。
+- **Decision**：
+  1. `Freshness` 记最近一次收到的时刻；`update(timeout, now)` 在过期时锁存为失效，只有下一次 `mark` 才恢复；`fresh()` 是不锁存的只读判断，给 `const` 的查询用。
+  2. 年龄按无符号差算，差值不小于 2^31 µs 的当作"晚于 now 的时间戳"（接收中断在本轮取好 now 之后才写入），年龄取 0；所以 `update` 必须每轮都调、间隔小于 2^31 µs，不能只在收到数据时调。
+  3. 新代码凡是"多久没收到就作废"的判断都用 `Freshness`；状态内的事件计时（使能、对位、按住时长、应答超时）与周期定时不在此列，它们回绕时只会多等，不会把旧数据当新的。
+  4. 达妙驱动不改：链路超时会退回核对阶段，要等新的寄存器应答才回到 READY，本身就是锁存。
+- **后果**：断更超过一个超时的数据一直作废，跨过时刻回绕也不会重新生效；正常收发与超时时刻不变。

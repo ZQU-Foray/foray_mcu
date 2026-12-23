@@ -47,8 +47,7 @@ bool ChassisNode::init(const Config &config) noexcept
     }
     parameters_ = config.parameters;
     state_message_ = {};
-    state_received_us_ = 0U;
-    has_state_ = false;
+    state_link_.reset();
     state_fresh_ = false;
     self_message_ = {};
     referee_power_message_ = {};
@@ -86,10 +85,9 @@ void ChassisNode::read_state(hal::os::Microseconds now) noexcept
     if (state_.update(message))
     {
         state_message_ = message;
-        state_received_us_ = now; // 新鲜度按收到的时刻算
-        has_state_ = true;
+        state_link_.mark(now); // 新鲜度按收到的时刻算
     }
-    const bool fresh = has_state_ && !hal::os::has_elapsed(state_received_us_, parameters_.state_timeout_us, now);
+    const bool fresh = state_link_.update(parameters_.state_timeout_us, now);
     if (state_fresh_ && !fresh)
     {
         ++report_.state_timeouts;

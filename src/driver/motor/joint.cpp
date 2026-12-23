@@ -179,17 +179,15 @@ void JointLink::drop_enable(Joint &joint) noexcept
 
 JointCommand JointLink::command(Joint &joint, hal::os::Microseconds now) noexcept
 {
-    if (!enable_requested(joint) || !joint.has_command_)
+    // 超时锁存：过期一次就一直作废，直到能力给下一条指令（只比时刻差的话，过一个回绕周期又会生效）
+    if (joint.has_command_ && !joint.timed_out_ &&
+        expired(joint.command_stamp_us_, joint.mechanics_.command_timeout_us, now))
     {
-        return JointCommand{};
+        joint.timed_out_ = true;
+        ++joint.command_timeout_count_;
     }
-    if (expired(joint.command_stamp_us_, joint.mechanics_.command_timeout_us, now))
+    if (!enable_requested(joint) || !joint.has_command_ || joint.timed_out_)
     {
-        if (!joint.timed_out_)
-        {
-            joint.timed_out_ = true;
-            ++joint.command_timeout_count_;
-        }
         return JointCommand{};
     }
 

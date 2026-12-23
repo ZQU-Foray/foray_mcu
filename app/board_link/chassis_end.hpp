@@ -95,7 +95,7 @@ class ChassisEnd final
     std::uint16_t reply_sequence_{0U};
     bool has_command_sequence_{false};
     std::uint16_t last_command_sequence_{0U};
-    bool has_command_{false};
+    hal::os::Freshness command_link_{}; // 指令帧的新鲜度，超时锁存
     bool has_new_command_{false};
     Command latest_command_{};
     Group latest_group_{};

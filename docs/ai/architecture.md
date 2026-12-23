@@ -222,6 +222,7 @@ foray_mcu/
 - **时基**（`clock.hpp`）：
   - `now_us()` 返回 `Microseconds`（`std::uint32_t`），单位固定 1 µs，按 2^32 回绕（约 71.6 分钟）；任务、中断里都能调用；
   - 换算辅助 `elapsed_us`、`has_elapsed`、`to_seconds` 是 `constexpr`，两个时刻一律用无符号差比较；
+  - 数据新鲜度用 `Freshness`（`constexpr`）：过期一次就锁存为失效，下一次收到才恢复，每轮都要调 `update`；只比时刻差的判断在断更超过半个回绕周期后会重新成立，不能用来判新鲜（Decision-20261223-02）；
   - topic 的时间戳、`Signal` 的超时都用这个单位。周期级计数器与忙等延时不进 v1。
 - **框架中断与框架线**：每块板一条框架线，RTOS 板与 RTOS 允许调用中断 API 的最高优先级相同（DM-MC02 为优先级 5）。不高于这条线的中断是框架中断，可以使用框架；线以上的中断不得调用 RTOS，也不得使用框架（`hal::os`、topic），只能自己处理数据，再经框架中断或任务转交。
 - **`CriticalSection`**（`critical_section.hpp`）：

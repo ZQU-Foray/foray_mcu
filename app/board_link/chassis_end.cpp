@@ -21,7 +21,7 @@ bool ChassisEnd::init(const Config &config) noexcept
     reply_sequence_ = 0U;
     has_command_sequence_ = false;
     last_command_sequence_ = 0U;
-    has_command_ = false;
+    command_link_.reset();
     has_new_command_ = false;
     latest_command_ = Command{};
     latest_group_ = Group{};
@@ -58,8 +58,7 @@ void ChassisEnd::step(hal::os::Microseconds now) noexcept
     {
         reply();
     }
-    report_.online =
-        has_command_ && !hal::os::has_elapsed(report_.last_command_us, parameters_.offline_timeout_us, now);
+    report_.online = command_link_.update(parameters_.offline_timeout_us, now);
     report_.port_ready = port_->is_ready();
     report_.frame = parser_.statistics();
     report_.uart = port_->statistics();
@@ -135,7 +134,7 @@ void ChassisEnd::handle_frame(const protocol::BoardLinkFrameParser::Frame &frame
     latest_command_ = command;
     latest_group_ = group;
     has_new_command_ = true;
-    has_command_ = true;
+    command_link_.mark(now);
     ++report_.commands;
     report_.last_command_us = now;
     reply_due_ = true;

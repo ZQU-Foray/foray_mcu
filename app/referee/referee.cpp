@@ -43,11 +43,10 @@ bool Referee::init(const Parameters &parameters) noexcept
     frame_ = protocol::RefereeFrameParser::Frame{};
     snapshot_ = Snapshot{};
     report_ = Report{};
-    has_frame_ = false;
+    frame_fresh_.reset();
     last_connected_ = false;
     has_link_publish_ = false;
     has_map_command_ = false;
-    last_frame_us_ = 0U;
     last_link_publish_us_ = 0U;
     dirty_ = 0U;
     last_map_command_ = protocol::RefereeMapCommand{};
@@ -98,8 +97,7 @@ void Referee::step(hal::os::Microseconds now) noexcept
 
 void Referee::handle_frame(const protocol::RefereeFrameParser::Frame &frame, hal::os::Microseconds now) noexcept
 {
-    last_frame_us_ = now;
-    has_frame_ = true;
+    frame_fresh_.mark(now);
 
     const std::size_t index = protocol::referee_command_index(static_cast<std::uint16_t>(frame.command));
     if (index < protocol::REFEREE_COMMAND_COUNT)
@@ -377,10 +375,10 @@ void Referee::handle_frame(const protocol::RefereeFrameParser::Frame &frame, hal
 
 void Referee::update_link(hal::os::Microseconds now) noexcept
 {
-    const bool connected = has_frame_ && !hal::os::has_elapsed(last_frame_us_, parameters_.link_timeout_us, now);
+    const bool connected = frame_fresh_.update(parameters_.link_timeout_us, now);
     report_.connected = connected;
     report_.port_ready = port_.is_ready();
-    report_.last_frame_us = last_frame_us_;
+    report_.last_frame_us = frame_fresh_.stamp();
 
     if (!has_link_publish_ || connected != last_connected_ ||
         hal::os::has_elapsed(last_link_publish_us_, LINK_PUBLISH_PERIOD_US, now))

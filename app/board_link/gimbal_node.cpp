@@ -47,10 +47,8 @@ bool GimbalNode::init(const Config &config) noexcept
     parameters_ = config.parameters;
     stop_message_ = {};
     chassis_message_ = {};
-    stop_received_us_ = 0U;
-    chassis_received_us_ = 0U;
-    has_stop_ = false;
-    has_chassis_ = false;
+    stop_fresh_.reset();
+    chassis_fresh_.reset();
     inputs_fresh_ = false;
     injection_ = Injection{};
     applied_injection_ = Injection{};
@@ -93,15 +91,13 @@ void GimbalNode::read_inputs(hal::os::Microseconds now) noexcept
     if (stop_.update(stop))
     {
         stop_message_ = stop;
-        stop_received_us_ = now; // 新鲜度按收到的时刻算，不用消息里的时间戳
-        has_stop_ = true;
+        stop_fresh_.mark(now); // 新鲜度按收到的时刻算，不用消息里的时间戳
     }
     topics::command::Chassis chassis{};
     if (chassis_.update(chassis))
     {
         chassis_message_ = chassis;
-        chassis_received_us_ = now;
-        has_chassis_ = true;
+        chassis_fresh_.mark(now);
     }
 }
 
@@ -134,9 +130,8 @@ void GimbalNode::apply_injection() noexcept
 
 Command GimbalNode::compose(hal::os::Microseconds now) noexcept
 {
-    const bool stop_fresh = has_stop_ && !hal::os::has_elapsed(stop_received_us_, parameters_.input_timeout_us, now);
-    const bool chassis_fresh =
-        has_chassis_ && !hal::os::has_elapsed(chassis_received_us_, parameters_.input_timeout_us, now);
+    const bool stop_fresh = stop_fresh_.update(parameters_.input_timeout_us, now);
+    const bool chassis_fresh = chassis_fresh_.update(parameters_.input_timeout_us, now);
     const bool fresh = stop_fresh && chassis_fresh;
     if (inputs_fresh_ && !fresh)
     {
@@ -163,7 +158,7 @@ Command GimbalNode::compose(hal::os::Microseconds now) noexcept
         return command;
     }
 
-    command.arm_sequence = has_stop_ ? stop_message_.arm_sequence : 0U;
+    command.arm_sequence = stop_fresh_.ever() ? stop_message_.arm_sequence : 0U;
     command.flags = stop_fresh && !stop_message_.stop ? 0U : command_flag::STOP;
     if (chassis_fresh)
     {

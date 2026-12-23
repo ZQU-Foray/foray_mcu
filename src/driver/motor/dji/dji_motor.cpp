@@ -18,11 +18,6 @@ constexpr float SECONDS_PER_MINUTE{60.0F};
  * 从 stamp 起是否已过 duration。stamp 可能比 now 晚一点（帧在这一轮开始之后才收到），无符号相减会回绕成很大的数、
  * 误判为离线，所以用有符号差，这时按"刚刚"算（2026-11-02 上板在达妙驱动上发现的同类问题）。
  */
-bool expired(hal::os::Microseconds stamp, hal::os::Microseconds duration, hal::os::Microseconds now)
-{
-    return static_cast<std::int32_t>(now - stamp) >= static_cast<std::int32_t>(duration);
-}
-
 const Dji::CommandSpec &current_spec(const DjiMotor::Model &model)
 {
     return model.profile.dialect.commands[static_cast<std::size_t>(Dji::CommandKind::CURRENT)];
@@ -270,7 +265,7 @@ void DjiMotor::accept_feedback(std::size_t index,
         slot.ever_received = true;
     }
     slot.feedback = feedback;
-    slot.last_update_us = received_us;
+    slot.link.mark(received_us);
     ++slot.feedback_count;
     ++statistics_.feedback_count;
 
@@ -321,7 +316,7 @@ void DjiMotor::transmit(hal::os::Microseconds now) noexcept
         Joint &joint = *config_.motors[index].joint;
         slot.command = command_counts(index, now);
         counts[slot.frame][slot.slot] = slot.command;
-        const bool online = slot.ever_received && !expired(slot.last_update_us, LINK_TIMEOUT_US, now);
+        const bool online = slot.link.update(LINK_TIMEOUT_US, now);
         JointLink::set_status(joint, online, JointLink::enable_requested(joint), false, 0U);
     }
     // 用到的帧全部发出：C610/C620 要先收到控制帧才回反馈（保活）
@@ -352,8 +347,8 @@ bool DjiMotor::get_snapshot(std::size_t index, Snapshot &snapshot) const noexcep
     result.feedback_identifier = slot.feedback_identifier;
     result.control_identifier = frames_[slot.frame].identifier;
     result.ever_received = slot.ever_received;
-    result.online = ready_ && slot.ever_received && !expired(slot.last_update_us, LINK_TIMEOUT_US, hal::os::now_us());
-    result.last_update_us = slot.last_update_us;
+    result.online = ready_ && slot.link.fresh(LINK_TIMEOUT_US, hal::os::now_us());
+    result.last_update_us = slot.link.stamp();
     result.feedback_count = slot.feedback_count;
     result.rotor_angle_raw = slot.feedback.rotor_angle_raw;
     result.total_angle_counts = slot.total_counts;

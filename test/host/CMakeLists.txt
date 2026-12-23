@@ -389,7 +389,7 @@ host_test(remote NO_TEST
     LINK app_remote platform_mock)
 target_compile_definitions(test_remote PRIVATE
     SBUS_CAPTURE_PATH="${PROJECT_SOURCE_DIR}/test/data/sbus/static_20261221.txt")
-foreach(scenario input reject frame_lost out_of_range capture_burst capture_bytes)
+foreach(scenario input reject frame_lost out_of_range capture_burst capture_bytes stale_wrap)
     add_test(NAME remote_${scenario} COMMAND test_remote ${scenario})
 endforeach()
 # 仲裁：remote.input、pc_link.control 与 gimbal.state 由测试发布，订阅 safety.stop、command.gimbal 与 command.chassis。
@@ -401,7 +401,7 @@ foreach(scenario
         run_baseline pc_direct_arm pc_direct_engage pc_direct_estop failsafe input_timeout auto_aim no_engage
         pc_invalid manual engage_range engage_wrap engage_jump toggle toggle_initial manual_clamp idle extrapolate
         chassis_drive chassis_modes spin_interlock spin_latch chassis_clamp chassis_disabled chassis_pc_direct chassis_lock
-        engage_without_fire arm_confirm reject)
+        engage_without_fire arm_confirm pc_stale_wrap reject)
     add_test(NAME arbiter_${scenario} COMMAND test_arbiter ${scenario})
 endforeach()
 # PC 直控（调试）：没有遥控输入时仲裁也能在 100 ms 后放开安全门，关节随即可使能；关节由测试经 JointLink 扮演驱动。

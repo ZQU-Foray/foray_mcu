@@ -138,11 +138,10 @@ class Referee final
     topic::Publisher<topics::referee::Events> events_publisher_{};
     topic::Publisher<topics::referee::Link> link_publisher_{};
     topic::Publisher<topics::referee::MapCommand> map_command_publisher_{};
-    bool has_frame_{false};
+    hal::os::Freshness frame_fresh_{}; // 裁判系统帧的新鲜度，超时锁存
     bool last_connected_{false};
     bool has_link_publish_{false};
     bool has_map_command_{false};
-    hal::os::Microseconds last_frame_us_{0U};
     hal::os::Microseconds last_link_publish_us_{0U};
     std::uint16_t dirty_{0U};
     protocol::RefereeMapCommand last_map_command_{};

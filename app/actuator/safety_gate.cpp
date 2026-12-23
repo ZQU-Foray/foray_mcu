@@ -3,22 +3,12 @@
 namespace actuator
 {
 
-namespace
-{
-
-/** 有符号差：消息可能在本轮开始之后才收到（与驱动里同样的考虑）。 */
-bool expired(hal::os::Microseconds stamp, hal::os::Microseconds duration, hal::os::Microseconds now)
-{
-    return static_cast<std::int32_t>(now - stamp) >= static_cast<std::int32_t>(duration);
-}
-
-} // namespace
-
 bool SafetyGate::init(const Config &config) noexcept
 {
     config_ = config;
     report_ = Report{};
     message_ = {};
+    message_fresh_.reset();
     arm_known_ = false;
     if (config.joints == nullptr || config.count == 0U || config.parameters.stop_timeout_us == 0U)
     {
@@ -48,9 +38,9 @@ void SafetyGate::step(hal::os::Microseconds now) noexcept
         message_ = message;
         report_.has_message = true;
         report_.last_message_us = now;
+        message_fresh_.mark(now);
     }
-    const bool stale =
-        !report_.has_message || expired(report_.last_message_us, config_.parameters.stop_timeout_us, now);
+    const bool stale = !message_fresh_.update(config_.parameters.stop_timeout_us, now);
     const bool stop = stale || message_.stop;
 
     if (report_.state == State::RELEASED)

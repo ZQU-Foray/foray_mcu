@@ -328,8 +328,7 @@ class BasicChassis final
     // 整车模式
     topic::Subscriber<topics::command::Chassis> command_sub_{topics::command::chassis};
     topics::command::Chassis command_message_{};
-    hal::os::Microseconds command_received_us_{0U};
-    bool has_command_{false};
+    hal::os::Freshness command_fresh_{}; // 整车指令的新鲜度，超时锁存
     Drive drive_{};
     Phase phase_{Phase::DISABLED};
     std::array<float, STEER_COUNT> steer_reference_{}; // 上一拍的舵目标（逆解的"当前角"）

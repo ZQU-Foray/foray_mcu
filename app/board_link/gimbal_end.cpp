@@ -23,7 +23,7 @@ bool GimbalEnd::init(const Config &config) noexcept
     sent_us_ = 0U;
     next_command_us_ = 0U;
     has_sent_ = false;
-    has_state_ = false;
+    state_link_.reset();
     has_new_state_ = false;
     latest_state_ = State{};
     latest_group_ = Group{};
@@ -60,7 +60,7 @@ void GimbalEnd::step(hal::os::Microseconds now) noexcept
     }
     receive(now);
     transmit(now);
-    report_.online = has_state_ && !hal::os::has_elapsed(report_.last_state_us, parameters_.offline_timeout_us, now);
+    report_.online = state_link_.update(parameters_.offline_timeout_us, now);
     report_.port_ready = port_->is_ready();
     report_.frame = parser_.statistics();
     report_.uart = port_->statistics();
@@ -128,7 +128,7 @@ void GimbalEnd::handle_frame(const protocol::BoardLinkFrameParser::Frame &frame,
 
     latest_state_ = state;
     latest_group_ = group;
-    has_state_ = true;
+    state_link_.mark(now);
     has_new_state_ = true;
     report_.last_state_us = now;
 

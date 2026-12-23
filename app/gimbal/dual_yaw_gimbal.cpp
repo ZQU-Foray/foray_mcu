@@ -104,10 +104,10 @@ bool DualYawGimbal::init(const Config &config) noexcept
     chassis_mode_ = topics::command::ChassisMode::DISABLED;
     attitude_received_us_ = 0U;
     attitude_timestamp_us_ = 0U;
-    command_received_us_ = 0U;
+    command_fresh_.reset();
+    attitude_fresh_.reset();
     dt_seconds_ = DEFAULT_DT_SECONDS;
     has_attitude_ = false;
-    has_command_ = false;
     mode_ = Mode::DISABLED;
     reason_ = DisableReason::NONE;
     output_stop_reason_ = DisableReason::NONE;
@@ -219,6 +219,7 @@ bool DualYawGimbal::read_inputs(hal::os::Microseconds now) noexcept
         new_attitude = true;
         // 新鲜度按收到的时刻判断（本轮的 now），dt 用相邻两份姿态的采样时刻之差
         attitude_received_us_ = now;
+        attitude_fresh_.mark(now);
         if (has_attitude_)
         {
             const std::int32_t delta = static_cast<std::int32_t>(attitude.timestamp_us - attitude_timestamp_us_);
@@ -234,14 +235,16 @@ bool DualYawGimbal::read_inputs(hal::os::Microseconds now) noexcept
     if (command_.update(command))
     {
         command_message_ = command;
-        command_received_us_ = now;
-        has_command_ = true;
+        command_fresh_.mark(now);
     }
     topics::command::Chassis chassis{};
     if (chassis_.update(chassis))
     {
         chassis_mode_ = chassis.mode;
     }
+    // 每轮锁存：过期过的姿态与指令，断更多久都不会因为时刻回绕又算新鲜
+    (void)attitude_fresh_.update(config_.parameters.attitude_timeout_us, now);
+    (void)command_fresh_.update(config_.parameters.command_timeout_us, now);
     return new_attitude;
 }
 
@@ -320,7 +323,7 @@ DualYawGimbal::DisableReason DualYawGimbal::stop_reason(hal::os::Microseconds no
     {
         return DisableReason::IMU_SETTLING;
     }
-    if (hal::os::has_elapsed(attitude_received_us_, config_.parameters.attitude_timeout_us, now))
+    if (!attitude_fresh_.fresh(config_.parameters.attitude_timeout_us, now))
     {
         return DisableReason::IMU_STALE;
     }
@@ -371,7 +374,7 @@ bool DualYawGimbal::all_joints_enabled() const noexcept
 
 topics::command::GimbalMode DualYawGimbal::current_command_mode(hal::os::Microseconds now) const noexcept
 {
-    if (!has_command_ || hal::os::has_elapsed(command_received_us_, config_.parameters.command_timeout_us, now))
+    if (!command_fresh_.fresh(config_.parameters.command_timeout_us, now))
     {
         return topics::command::GimbalMode::HOLD;
     }

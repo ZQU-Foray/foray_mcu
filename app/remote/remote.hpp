@@ -106,10 +106,8 @@ class Remote final
     protocol::SbusParser parser_{};
     topic::Publisher<topics::OperatorInput> input_publisher_{};
     Report report_{};
-    hal::os::Microseconds last_frame_us_{0U};
-    hal::os::Microseconds last_normal_frame_us_{0U};
-    bool has_frame_{false};
-    bool has_normal_frame_{false};
+    hal::os::Freshness frame_fresh_{};  // 任意一帧（含失控保护、丢帧标志）的新鲜度，超时锁存
+    hal::os::Freshness normal_fresh_{}; // 正常帧的新鲜度，超时锁存
     bool failsafe_{false};
 };
 

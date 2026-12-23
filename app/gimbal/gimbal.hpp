@@ -241,9 +241,9 @@ class Gimbal final
     hal::os::Microseconds attitude_received_us_{0U};  // 最近一次收到新姿态的时刻，判新鲜度用
     hal::os::Microseconds attitude_timestamp_us_{0U}; // 最近一份姿态的采样时刻，只用来算 dt
     float dt_seconds_{0.001F};
-    hal::os::Microseconds command_received_us_{0U};
+    hal::os::Freshness command_fresh_{};  // 指令的新鲜度，超时锁存
+    hal::os::Freshness attitude_fresh_{}; // 姿态的新鲜度，超时锁存
     bool has_attitude_{false};
-    bool has_command_{false};
 
     // 状态机与目标
     Mode mode_{Mode::DISABLED};

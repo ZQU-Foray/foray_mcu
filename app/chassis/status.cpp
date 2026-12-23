@@ -31,11 +31,9 @@ bool Status::init(const Config &config) noexcept
     }
     config_ = config;
     referee_connected_ = false;
-    has_measurement_ = false;
-    measurement_received_us_ = 0U;
+    measurement_fresh_.reset();
     attitude_message_ = topics::imu::Attitude{};
-    has_attitude_ = false;
-    attitude_received_us_ = 0U;
+    attitude_fresh_.reset();
     report_ = Report{};
     publisher_ = topics::chassis::state.claim_publisher();
     if (!publisher_)
@@ -60,20 +58,18 @@ void Status::step(hal::os::Microseconds now) noexcept
     topics::power::Measurement measurement{};
     if (measurement_.update(measurement))
     {
-        has_measurement_ = true;
-        measurement_received_us_ = now;
+        measurement_fresh_.mark(now);
     }
     topics::imu::Attitude attitude{};
     if (attitude_.update(attitude))
     {
         attitude_message_ = attitude;
-        has_attitude_ = true;
-        attitude_received_us_ = now;
+        attitude_fresh_.mark(now);
     }
     // IMU 可用：有效、不是上电标定窗口、新鲜；不可用时 wz 退回里程计
-    const bool imu_usable = has_attitude_ && attitude_message_.valid &&
-                            attitude_message_.state != topics::imu::State::SETTLING &&
-                            !hal::os::has_elapsed(attitude_received_us_, IMU_TIMEOUT_US, now);
+    const bool attitude_fresh = attitude_fresh_.update(IMU_TIMEOUT_US, now);
+    const bool imu_usable =
+        attitude_fresh && attitude_message_.valid && attitude_message_.state != topics::imu::State::SETTLING;
 
     bool inhibited = false;
     std::uint8_t fault = 0U;
@@ -111,8 +107,7 @@ void Status::step(hal::os::Microseconds now) noexcept
     message.phase = phase;
     message.gate_locked = inhibited;
     message.referee_online = referee_connected_;
-    message.power_meter_online =
-        has_measurement_ && !hal::os::has_elapsed(measurement_received_us_, POWER_METER_TIMEOUT_US, now);
+    message.power_meter_online = measurement_fresh_.update(POWER_METER_TIMEOUT_US, now);
     message.power_limited = false;
     message.joint_fault = fault;
     message.vx = config_.chassis->odometry.vx;

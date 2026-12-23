@@ -225,7 +225,7 @@ class DjiMotor final
     struct Slot final
     {
         bool ever_received{false};
-        hal::os::Microseconds last_update_us{0U};
+        hal::os::Freshness link{}; // 反馈的新鲜度：超时锁存为离线，下一帧反馈才恢复
         protocol::DjiEsc::Feedback feedback{};
         std::int32_t total_counts{0};
         std::uint32_t feedback_count{0U};

@@ -28,9 +28,9 @@ bool Bmi088Heater::init() noexcept
     temperature_celsius_ = 0.0F;
     duty_permille_ = 0U;
     last_temperature_read_count_ = 0U;
-    last_sample_us_ = hal::os::now_us();
-    last_change_us_ = last_sample_us_;
-    last_control_us_ = last_sample_us_;
+    sample_fresh_.reset();
+    last_change_us_ = hal::os::now_us();
+    last_control_us_ = last_change_us_;
     last_pwm_result_ = pwm_.off();
     if (last_pwm_result_ != hal::pwm::Result::COMPLETED)
     {
@@ -74,6 +74,8 @@ bool Bmi088Heater::set_target_celsius(float target_celsius) noexcept
 
 void Bmi088Heater::process(const Bmi088Temperature &temperature) noexcept
 {
+    // 关着加热时也锁存：断更多久都不会因为时刻回绕把旧温度当新的
+    (void)sample_fresh_.update(SAMPLE_TIMEOUT_US, hal::os::now_us());
     if (!initialized_ || !enabled_)
     {
         return;
@@ -92,7 +94,7 @@ void Bmi088Heater::process(const Bmi088Temperature &temperature) noexcept
     {
         last_temperature_read_count_ = read_count;
         temperature_celsius_ = Bmi088Temperature::to_celsius(sample.raw);
-        last_sample_us_ = hal::os::now_us();
+        sample_fresh_.mark(hal::os::now_us());
         if (!sample_seen_ || sample.raw != last_raw_)
         {
             // 读数变化：传感器刚更新过，控制器据此锁定更新相位
@@ -110,7 +112,7 @@ void Bmi088Heater::process(const Bmi088Temperature &temperature) noexcept
 
     const hal::os::Microseconds now = hal::os::now_us();
     if (!std::isfinite(temperature_celsius_) || temperature_celsius_ > MAXIMUM_SAFE_CELSIUS ||
-        hal::os::has_elapsed(last_sample_us_, SAMPLE_TIMEOUT_US, now))
+        !sample_fresh_.update(SAMPLE_TIMEOUT_US, now))
     {
         disable_output(State::FAULT);
         control_.reset();

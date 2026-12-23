@@ -121,7 +121,7 @@ class Bmi088Heater final
     std::uint32_t last_temperature_read_count_{0U};
     std::int16_t last_raw_{0};
     hal::os::Microseconds last_change_us_{0U}; // 读数最近一次变化的那次读取完成的时刻
-    hal::os::Microseconds last_sample_us_{0U};
+    hal::os::Freshness sample_fresh_{};        // 温度读数的新鲜度，超时锁存
     hal::os::Microseconds last_control_us_{0U};
     hal::pwm::Result last_pwm_result_{hal::pwm::Result::NOT_READY};
 };

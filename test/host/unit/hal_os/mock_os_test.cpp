@@ -19,6 +19,32 @@ static_assert(hal::os::has_elapsed(5U, 0U, 5U), "时长 0 立即到期");
 static_assert(hal::os::to_seconds(hal::os::MICROSECONDS_PER_SECOND) == 1.0F, "1 s");
 static_assert(hal::os::to_seconds(625U) == 0.000625F, "BMI088 加速度计 1600 Hz 的采样间隔");
 
+// 新鲜度锁存：超时一次就一直过期，断更多久都不会因为回绕又算新鲜
+void freshness_latches_expiry()
+{
+    hal::os::Freshness data{};
+    assert(!data.ever() && !data.update(100U, 0U));
+
+    data.mark(1000U);
+    assert(data.ever() && data.update(100U, 1050U) && data.fresh(100U, 1050U));
+    assert(data.update(100U, 1000U - 5U)); // 收到的时刻比 now 晚：年龄按 0 算
+    assert(data.age(1000U - 5U) == 0U);
+    assert(!data.update(100U, 1100U)); // 正好到期
+    // 旧做法在这些年龄上又会判成新鲜：有符号比较在 2^31，无符号在跨一个周期之后
+    for (const hal::os::Microseconds age : {1100000U, 0x7FFFFFFFU, 0x80000000U, 0xFFFFFFFFU, 0U, 50U})
+    {
+        assert(!data.update(100U, 1000U + age));
+        assert(!data.fresh(100U, 1000U + age));
+    }
+    // 再收到一次才恢复
+    data.mark(5000U);
+    assert(data.update(100U, 5050U));
+    // fresh() 不锁存，但年龄超了照样判过期
+    assert(!data.fresh(100U, 5100U) && data.update(100U, 5099U));
+    data.reset();
+    assert(!data.ever() && !data.update(100U, 5050U));
+}
+
 void clock_follows_test_control()
 {
     mock::reset();
@@ -95,6 +121,7 @@ void critical_sections_exclude_other_threads()
 
 int main()
 {
+    freshness_latches_expiry();
     clock_follows_test_control();
     helpers_read_the_clock_by_default();
     critical_sections_nest_and_restore();

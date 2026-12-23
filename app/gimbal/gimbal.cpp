@@ -108,8 +108,8 @@ bool Gimbal::init(const Config &config) noexcept
     report_ = Report{};
     attitude_message_ = {};
     command_message_ = {};
-    command_received_us_ = 0U;
-    has_command_ = false;
+    command_fresh_.reset();
+    attitude_fresh_.reset();
     yaw_rad_ = 0.0F;
     pitch_rad_ = 0.0F;
     roll_rad_ = 0.0F;
@@ -342,6 +342,7 @@ bool Gimbal::read_inputs(hal::os::Microseconds now) noexcept
         // 新鲜度按"这一轮收到"算：采样时刻可能晚于本轮开始时的 now（IMU 任务优先级更高，
         // 在本轮取好 now 之后插进来发布），拿它做无符号减法会下溢成一个巨大的数、误判成超时
         attitude_received_us_ = now;
+        attitude_fresh_.mark(now);
         if (has_attitude_)
         {
             // dt 用相邻两份姿态的采样时刻之差；用有符号差，超出范围就用 1 ms
@@ -375,9 +376,11 @@ bool Gimbal::read_inputs(hal::os::Microseconds now) noexcept
     if (command_.update(command))
     {
         command_message_ = command;
-        command_received_us_ = now;
-        has_command_ = true;
+        command_fresh_.mark(now);
     }
+    // 每轮锁存：过期过的姿态与指令，断更多久都不会因为时刻回绕又算新鲜
+    (void)attitude_fresh_.update(config_.parameters.attitude_timeout_us, now);
+    (void)command_fresh_.update(config_.parameters.command_timeout_us, now);
     return new_attitude;
 }
 
@@ -391,7 +394,7 @@ Gimbal::DisableReason Gimbal::stop_reason(hal::os::Microseconds now) const noexc
     {
         return DisableReason::IMU_SETTLING;
     }
-    if (hal::os::has_elapsed(attitude_received_us_, config_.parameters.attitude_timeout_us, now))
+    if (!attitude_fresh_.fresh(config_.parameters.attitude_timeout_us, now))
     {
         return DisableReason::IMU_STALE;
     }
@@ -446,7 +449,7 @@ bool Gimbal::all_joints_enabled() const noexcept
 
 topics::command::GimbalMode Gimbal::current_command_mode(hal::os::Microseconds now) const noexcept
 {
-    if (!has_command_ || hal::os::has_elapsed(command_received_us_, config_.parameters.command_timeout_us, now))
+    if (!command_fresh_.fresh(config_.parameters.command_timeout_us, now))
     {
         return topics::command::GimbalMode::HOLD;
     }

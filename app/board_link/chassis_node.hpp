@@ -86,8 +86,7 @@ class ChassisNode final
     topic::Publisher<topics::command::Chassis> command_publisher_{};
     topic::Publisher<topics::safety::Stop> stop_publisher_{};
     topics::chassis::State state_message_{};
-    hal::os::Microseconds state_received_us_{0U};
-    bool has_state_{false};
+    hal::os::Freshness state_link_{}; // chassis.state 的新鲜度，超时锁存
     bool state_fresh_{false};
     topics::referee::Self self_message_{};
     topics::referee::Power referee_power_message_{};
