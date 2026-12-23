@@ -761,8 +761,9 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
     }
     // 展开锁止按实测确认（姿态管理）；请求收起的那一拍就离开了"展开、空闲"，锁止随即撤销，不用再看展开请求
     spin_permitted_ = running && !engaged && posture_output_.locked;
-    // 正在展开（包括收起中途掉头再展开）：展开完的那一拍就锁止、许可
-    spin_pending_ = running && !engaged && posture_output_.fold == FoldPosture::Fold::DEPLOYING;
+    // 正在展开（包括收起中途掉头再展开），或刚展开完成、首次锁止还在确认：小陀螺请求等着，锁止那一拍批准
+    spin_pending_ =
+        running && !engaged && (posture_output_.fold == FoldPosture::Fold::DEPLOYING || posture_output_.awaiting_lock);
 
     const device::JointState &big_yaw = config_.joints[FoldPosture::BIG_YAW]->state();
     topics::gimbal::State state{};

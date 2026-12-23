@@ -155,7 +155,8 @@ class FoldPosture final
         bool fold_stalled;      // 折叠电机卡住，曲线停在卡住的位置，等折叠请求改变
         std::uint32_t fold_stall_count;
         bool locked; // 展开锁止已按实测确认（小陀螺只在这时批准）
-        Lock lock;   // 锁止的细分状态，给观测用
+        bool awaiting_lock; // 刚展开完成、首次锁止还在确认（最长 settle_timeout_s），小陀螺请求可以等着
+        Lock lock; // 锁止的细分状态，给观测用
     };
 
     /** 检查参数并初始化四连杆。无效时返回 false，状态不变。 */
@@ -201,6 +202,8 @@ class FoldPosture final
     float lock_elapsed_s_{0.0F};   // 没锁止时：在展开位容差以内的持续时间
     float unlock_elapsed_s_{0.0F}; // 锁止时：在撤销区里的累计时间
     Lock lock_{Lock::NOT_DEPLOYED};
+    bool awaiting_lock_{false}; // 刚展开完成、还没锁止过
+    float awaiting_lock_elapsed_s_{0.0F};
     bool paused_{false};             // 折叠曲线因跟踪误差停着
     float tracking_elapsed_s_{0.0F}; // 跟踪误差与 paused_ 不一致（该停或该走）的持续时间
     float stowed_fold_rad_{0.0F};    // 名义收起位的折叠角

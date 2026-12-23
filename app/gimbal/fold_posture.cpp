@@ -118,6 +118,8 @@ void FoldPosture::reset(const Measurement &measurement) noexcept
     locked_ = false;
     lock_elapsed_s_ = 0.0F;
     unlock_elapsed_s_ = 0.0F;
+    awaiting_lock_ = false;
+    awaiting_lock_elapsed_s_ = 0.0F;
     yaw_.reset(measurement.angle_rad[BIG_YAW]);
     float fold = 0.0F;
     float ratio = 0.0F;
@@ -181,9 +183,13 @@ void FoldPosture::update_lock(const float motor, const float dt) noexcept
     if (fold_ != Fold::DEPLOYED || stage_ != Stage::IDLE)
     {
         locked_ = false;
-        lock_elapsed_s_ = 0.0F;
         unlock_elapsed_s_ = 0.0F;
         lock_ = Lock::NOT_DEPLOYED;
+        awaiting_lock_ = false;
+        // 展开的到位保持期间就按锁止的确认窗口连续计时，出窗口清零：保持完成时已经待够的直接锁止，
+        // 在到位容差以内却越过展开侧界限的那段不算
+        const bool settling = fold_ == Fold::DEPLOYING && stage_ == Stage::SETTLE;
+        lock_elapsed_s_ = settling && at_deployed(motor) ? lock_elapsed_s_ + dt : 0.0F;
         return;
     }
     const Parameters &p = parameters_;
@@ -227,6 +233,15 @@ void FoldPosture::update_lock(const float motor, const float dt) noexcept
     else
     {
         lock_ = unlock_elapsed_s_ > 0.0F ? Lock::DEVIATING : Lock::LOCKED;
+    }
+    // 刚展开完成到首次锁止：最长等 settle_timeout_s，锁止过一次或超时就不再等
+    if (awaiting_lock_)
+    {
+        awaiting_lock_elapsed_s_ += dt;
+        if (locked_ || awaiting_lock_elapsed_s_ >= p.settle_timeout_s)
+        {
+            awaiting_lock_ = false;
+        }
     }
 }
 
@@ -456,10 +471,11 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
         {
             fold_ = fold_ == Fold::DEPLOYING ? Fold::DEPLOYED : Fold::STOWED;
             stage_ = Stage::IDLE;
-            // 到位保持就算锁止确认（update_lock 再核对一次确认窗口）：展开完成的这一拍起许可
+            // 锁止计时在到位保持期间已按确认窗口连续累计（update_lock），这里不预置
             locked_ = false;
-            lock_elapsed_s_ = fold_ == Fold::DEPLOYED ? p.settle_time_s : 0.0F;
             unlock_elapsed_s_ = 0.0F;
+            awaiting_lock_ = fold_ == Fold::DEPLOYED;
+            awaiting_lock_elapsed_s_ = 0.0F;
         }
         break;
     }
@@ -543,6 +559,7 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
     output.fold_stalled = fold_stalled_;
     output.fold_stall_count = fold_stall_count_;
     output.locked = locked_;
+    output.awaiting_lock = awaiting_lock_;
     output.lock = lock_;
     return true;
 }

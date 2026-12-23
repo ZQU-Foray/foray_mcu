@@ -5,7 +5,6 @@
 #include "unit/kinematics/infantry_gimbal_model.hpp"
 #include "utils/math/basic_math.hpp"
 
-#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -288,6 +287,59 @@ void test_lock()
     assert(posture.step(request(false, ChassisMode::SPIN), m, DT, out));
     assert(!out.locked && out.chassis == ChassisMode::FOLLOW && out.fold == Fold::STOWING);
     assert(out.lock == FoldPosture::Lock::NOT_DEPLOYED);
+}
+
+// 展开的到位保持期间就按锁止窗口连续计时：在到位容差以内、却越过展开侧界限的那段不算，
+// 回到窗口后要连续待满 settle_time 才锁止（只看最后一拍的话，回来 1 拍就批准了）
+void test_settle_lock_window()
+{
+    const int settle = static_cast<int>(parameters().settle_time_s / DT); // 100 拍
+    const float outside_motor = DEPLOYED_LIMIT + 0.004F;                  // 到位容差 0.02 以内，界限之外
+    for (const int outside : {0, 50, 95, 99})
+    {
+        FoldPosture posture = make();
+        FoldPosture::Measurement m = at(0, 0, 0, 0);
+        FoldPosture::Output out{};
+        int guard = 0;
+        do
+        {
+            assert(posture.step(request(true, ChassisMode::SPIN), m, DT, out));
+            follow(m, out);
+        } while (out.stage != Stage::SETTLE && ++guard < 5000);
+        assert(out.stage == Stage::SETTLE);
+        int first = -1;
+        bool awaited = false; // 展开完成、锁止还在确认的那段，小陀螺请求等着
+        for (int tick = 1; tick <= 400 && first < 0; ++tick)
+        {
+            hold_fold(posture, m, tick <= outside ? outside_motor : DEPLOYED_MOTOR, 1, out);
+            awaited = awaited || (out.awaiting_lock && out.fold == Fold::DEPLOYED && !out.locked);
+            if (out.chassis == ChassisMode::SPIN)
+            {
+                first = tick;
+            }
+        }
+        assert(first > 0);
+        assert(first - outside >= settle - 1); // 回到窗口后连续待满 settle_time
+        assert(first <= outside + settle + 2);
+        assert(out.locked && out.fold == Fold::DEPLOYED && !out.awaiting_lock);
+        assert(awaited == (outside >= 50));
+    }
+    // 一直停在界限之外：到位保持照样完成（判成展开），但一直锁止不了
+    FoldPosture posture = make();
+    FoldPosture::Measurement m = at(0, 0, 0, 0);
+    FoldPosture::Output out{};
+    int guard = 0;
+    do
+    {
+        assert(posture.step(request(true, ChassisMode::SPIN), m, DT, out));
+        follow(m, out);
+    } while (out.stage != Stage::SETTLE && ++guard < 5000);
+    assert(hold_fold(posture, m, outside_motor, 1000, out) == ChassisMode::FOLLOW);
+    assert(out.fold == Fold::DEPLOYED && !out.locked && out.lock == FoldPosture::Lock::CONFIRMING);
+    assert(out.awaiting_lock); // 还在 settle_timeout_s 以内
+    // 超过 settle_timeout_s 还锁止不了：不再等（仲裁按被拒绝处理，要重新拨）
+    assert(hold_fold(posture, m, outside_motor, 1200, out) == ChassisMode::FOLLOW);
+    assert(!out.awaiting_lock && !out.locked);
 }
 
 void test_stow_waits_for_spin()
@@ -805,6 +857,7 @@ int main()
     test_reset();
     test_deploy_and_spin();
     test_lock();
+    test_settle_lock_window();
     test_stow_waits_for_spin();
     test_reverse_midway();
     test_follow_window();
