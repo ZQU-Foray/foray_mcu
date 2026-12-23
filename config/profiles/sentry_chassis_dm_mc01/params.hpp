@@ -71,6 +71,7 @@ inline constexpr chassis::OmniChassis::Parameters CHASSIS = []
         p.maximum_speed_rad_per_second[wheel] = WHEEL_MAXIMUM_SPEED_RAD_PER_SECOND;
     }
     p.tunable.default_dt_seconds = 0.001F;
+    p.manual_lease_us = 300000U; // 调试器手动指令 300 ms 没续租（sequence 没加 1）就作废
 
     // 轮"力矩前馈 + 一阶 LADRC"：b₀ 按整车模型估的架空惯量取 255（转子折到轮轴约 0.0029 kg·m²，沿用步兵同型号的
     // 架空辨识，加上全向轮约 0.0010），架空辨识后改；落地后的等效惯量更大，落地实测后再换。前馈先取 0、交给 ESO。

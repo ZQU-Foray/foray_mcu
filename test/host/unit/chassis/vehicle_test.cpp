@@ -103,8 +103,10 @@ chassis::SwerveChassis::Parameters parameters(std::uint32_t vehicle_enabled)
 /** 一拍里关节的期望：位置、速度、上一拍的力矩由车体模型给，出力按底盘请求。 */
 struct Rig
 {
-    explicit Rig(bool vehicle_enabled = true) : chassis_parameters(parameters(vehicle_enabled ? 1U : 0U))
+    explicit Rig(bool vehicle_enabled = true, hal::os::Microseconds manual_lease_us = 0U)
+        : chassis_parameters(parameters(vehicle_enabled ? 1U : 0U))
     {
+        chassis_parameters.manual_lease_us = manual_lease_us;
         mock::reset();
         mock::set_now_us(0U);
         online.fill(true);
@@ -765,7 +767,7 @@ void scenario_joint_fault()
     rig.run(0.4);
     require(rig.phase() == Chassis::Phase::RUN, "重新确认后该跑起来");
 
-    // 没在出力时（指令 DISABLED）出的关节故障：恢复后照常，不用再确认
+    // 没在出力时（指令 DISABLED）出的关节故障也记下：恢复后要重新确认
     rig.set_command(ChassisMode::DISABLED, 0.0F, 0.0F, 0.0F);
     rig.run(0.05);
     rig.online[1] = false;
@@ -773,7 +775,56 @@ void scenario_joint_fault()
     rig.online[1] = true;
     rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
     rig.run(0.4);
-    require(rig.phase() == Chassis::Phase::RUN, "没出力时的故障恢复后该照常跑");
+    require(rig.phase() == Chassis::Phase::DISABLED, "没出力时的故障恢复后也该等重新确认");
+    require(rig.reason() == Chassis::DisableReason::REARM_REQUIRED, "原因该是 REARM_REQUIRED");
+    rig.operator_rearm();
+    rig.run(0.4);
+    require(rig.phase() == Chassis::Phase::RUN, "重新确认后该跑起来");
+}
+
+// 行驶中大 yaw 比轮先掉几毫秒：仲裁先发 DISABLED，底盘已经不在出力时轮才掉线，故障照样记下；
+// 只有大 yaw 掉过（底盘自己的关节没事）恢复后照常跟随
+void scenario_reverse_fault()
+{
+    Rig rig;
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(1.0);
+    require(rig.phase() == Chassis::Phase::RUN, "先该跑起来");
+    rig.set_command(ChassisMode::DISABLED, 0.0F, 0.0F, 0.0F);
+    rig.run(0.5);
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(0.5);
+    require(rig.phase() == Chassis::Phase::RUN, "只有大 yaw 掉过：恢复后该照常跟随");
+
+    for (int order = 0; order < 2; ++order)
+    {
+        for (const double lag : {0.001, 0.003, 0.02, 0.25})
+        {
+            rig.set_command(ChassisMode::DISABLED, 0.0F, 0.0F, 0.0F); // 大 yaw 不可信
+            rig.run(lag);
+            rig.online[0] = false;
+            rig.run(0.2);
+            if (order == 0)
+            {
+                rig.online[0] = true;
+                rig.run(0.05);
+                rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+            }
+            else
+            {
+                rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+                rig.run(0.05);
+                rig.online[0] = true;
+            }
+            rig.run(0.5);
+            require(rig.phase() == Chassis::Phase::DISABLED, "大 yaw 先掉、轮后掉，恢复后不该自己跑起来");
+            require(rig.reason() == Chassis::DisableReason::REARM_REQUIRED, "原因该是 REARM_REQUIRED");
+            require(no_joint_requested(rig), "等重新确认时不该有出力请求");
+            rig.operator_rearm();
+            rig.run(0.5);
+            require(rig.phase() == Chassis::Phase::RUN, "重新确认后该跑起来");
+        }
+    }
 }
 
 void scenario_align_timeout()
@@ -852,6 +903,61 @@ void scenario_manual()
     rig.chassis.request_command(manual);
     rig.run(0.5);
     require(rig.phase() == Chassis::Phase::RUN, "退回整车模式该重新对位、跑起来");
+}
+
+Chassis::Command wheel_torque(std::uint32_t sequence)
+{
+    Chassis::Command manual{};
+    manual.sequence = sequence;
+    manual.enable = 1U;
+    manual.mode[0] = static_cast<std::uint32_t>(Chassis::Mode::TORQUE);
+    manual.target[0] = 0.4F;
+    return manual;
+}
+
+// 手动指令：安全门锁住就作废，解锁后旧指令不再生效，要调试器重新写
+void scenario_manual_revoke()
+{
+    Rig rig(false); // 整车模式关着：作废后没有别的出力
+    rig.chassis.request_command(wheel_torque(1U));
+    rig.run(0.1);
+    require(rig.phase() == Chassis::Phase::MANUAL, "手动指令该生效");
+    require(rig.chassis.report().axes[0].output_newton_meter > 0.3F, "该按手动力矩出力");
+    rig.wheels[2].set_inhibited(true);
+    rig.run(0.1);
+    rig.wheels[2].set_inhibited(false);
+    rig.run(0.5);
+    require(rig.phase() != Chassis::Phase::MANUAL, "锁过安全门：旧的手动指令不该再生效");
+    require(no_joint_requested(rig), "解锁后不该再按旧指令出力");
+    require(rig.chassis.report().manual_revoked_count == 1U, "作废次数该是 1");
+    rig.chassis.request_command(wheel_torque(2U));
+    rig.run(0.1);
+    require(rig.phase() == Chassis::Phase::MANUAL, "调试器重新写之后该生效");
+}
+
+// 手动指令的租期：续租（sequence 加 1、内容不变）就一直有效，停写超过租期作废
+void scenario_manual_lease()
+{
+    Rig rig(false, 300000U);
+    std::uint32_t sequence = 10U;
+    rig.chassis.request_command(wheel_torque(sequence));
+    for (int lap = 0; lap < 10; ++lap)
+    {
+        rig.run(0.1);
+        require(rig.phase() == Chassis::Phase::MANUAL, "续租期间该一直有效");
+        rig.chassis.request_command(wheel_torque(++sequence));
+    }
+    rig.step(); // 这一拍收下最后一次续租
+    const hal::os::Microseconds last = rig.now;
+    while (rig.now < last + us(0.29))
+    {
+        rig.step();
+        require(rig.phase() == Chassis::Phase::MANUAL, "租期以内该还有效");
+    }
+    rig.run(0.02);
+    require(rig.phase() != Chassis::Phase::MANUAL, "停写超过租期该作废");
+    require(rig.chassis.report().manual_revoked_count == 1U, "作废次数该是 1");
+    require(no_joint_requested(rig), "作废后不该出力");
 }
 
 void scenario_capture()
@@ -1019,6 +1125,18 @@ int main(int argc, char **argv)
     else if (scenario == "manual")
     {
         scenario_manual();
+    }
+    else if (scenario == "reverse_fault")
+    {
+        scenario_reverse_fault();
+    }
+    else if (scenario == "manual_revoke")
+    {
+        scenario_manual_revoke();
+    }
+    else if (scenario == "manual_lease")
+    {
+        scenario_manual_lease();
     }
     else if (scenario == "capture")
     {

@@ -343,6 +343,7 @@ class Sil
             safety_.publish({!available, available ? arm_ : arm_ - 1U, now});
         }
         gate_.step(now);
+        keep_manual();
         chassis_.step(now);
         if (!wheels_->transmit(now, wheel_torque_))
         {
@@ -567,6 +568,8 @@ class Sil
             return false;
         }
         chassis_.request_command(c);
+        manual_keep_ = true;
+        manual_ticks_ = 0U;
         return true;
     }
 
@@ -586,7 +589,29 @@ class Sil
         c.mode[index] = static_cast<std::uint32_t>(chassis::Mode::SPEED);
         c.target[index] = speed;
         chassis_.request_command(c);
+        manual_keep_ = true;
+        manual_ticks_ = 0U;
         return true;
+    }
+
+    /** 同 chassis_ident_probe.py：调试器每 100 ms 只把板上那份的 sequence 加 1 续租，别的字段不动。 */
+    void keep_manual()
+    {
+        if (!manual_keep_ || ++manual_ticks_ < 100U)
+        {
+            return;
+        }
+        manual_ticks_ = 0U;
+        auto command = chassis_.command();
+        command.sequence = ++manual_sequence_;
+        chassis_.request_command(command);
+    }
+
+    /** 调试器断开：不再续租，也不写回零。 */
+    bool detach_manual()
+    {
+        manual_keep_ = false;
+        return board_ == Board::CHASSIS;
     }
 
     bool request_chassis_capture()
@@ -727,6 +752,7 @@ class Sil
         {
             return false;
         }
+        keep_manual();
         chassis_.step(now);
         status_.step(now);
         gate_.step(now);
@@ -866,6 +892,8 @@ class Sil
     std::array<chassis::OmniChassis::CaptureSample, 1024U> chassis_samples_{};
     std::uint32_t manual_sequence_{0U};
     chassis::OmniChassis chassis_{};
+    bool manual_keep_{false}; // 调试器在续租；detach 后停
+    std::uint32_t manual_ticks_{0U};
     ChassisBus::Values wheel_torque_{};
     bool publish_chassis_{true};
     ChassisMode mode_{ChassisMode::DISABLED};
@@ -950,6 +978,11 @@ int main()
         if (std::strncmp(line, "speed ", 6U) == 0)
         {
             answer(sil.request_speed(line + 6));
+            continue;
+        }
+        if (std::strncmp(line, "detach", 6U) == 0)
+        {
+            answer(sil.detach_manual());
             continue;
         }
         if (std::strncmp(line, "chassis_capture", 15U) == 0)

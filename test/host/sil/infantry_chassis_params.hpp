@@ -111,6 +111,7 @@ inline constexpr chassis::SwerveChassis::Parameters CHASSIS = []
         p.maximum_speed_rad_per_second[steer] = 30.0F;
     }
     p.tunable.default_dt_seconds = 0.001F;
+    p.manual_lease_us = 300000U; // 调试器手动指令 300 ms 没续租（sequence 没加 1）就作废
 
     // 轮"力矩前馈 + 一阶 LADRC"：b₀ 先取架空辨识的 310（J 0.0031–0.0033 kg·m²），落地后偏软、不失稳；
     // 整车模型估的落地等效惯量约 0.0197 kg·m²（b₀ ≈ 51，m 21.76 kg、r 0.055 m），落地实测 m 后改，

@@ -47,6 +47,7 @@ CHUNK = 22  # 每次读多少条录制（舵向底盘一条 180 B，22 条 3960 
 MESSAGES = {
     "OVERSPEED": "转速超过 --abort，力矩已清零",
     "GATE_LOCKED": "底盘安全门锁着（拨杆 0 拨下再拨上，或检查云台板与板间链路）",
+    "REVOKED": "板上作废了手动指令（采集中安全门锁过，或续租断了超过 manual_lease_us）：查明原因后重采",
 }
 # 段内时刻（ms）：两个脉冲的起点，段长
 PULSE_STARTS = (50, 550)
@@ -54,6 +55,7 @@ WINDOW_MS = 1150
 # 匀速段（--speed）：转速闭环先转稳再录一段；轮子的摩擦用 ±1、±2 rad/s 四段
 STEADY_SPEEDS = (1.0, -1.0, 2.0, -2.0)
 STEADY_SETTLE_MS = 500
+KEEPALIVE_MS = 100  # 续租间隔，要比底盘的 manual_lease_us（300 ms）短得多
 SPEED_MODE = 1  # chassis::Mode::SPEED
 
 
@@ -90,6 +92,7 @@ def resolve(gdb: str, elf: Path, joint: int) -> dict[str, int]:
         "target": f"{CHASSIS}.command_.target._M_elems[0]",
         "applied": f"{CHASSIS}.report_.applied_sequence",
         "rejected": f"{CHASSIS}.report_.rejected_count",
+        "revoked": f"{CHASSIS}.report_.manual_revoked_count",
         "velocity": f"{CHASSIS}.report_.axes._M_elems[{joint}].velocity_rad_per_second",
         "position": f"{CHASSIS}.report_.axes._M_elems[{joint}].position_rad",
         "request": f"{CHASSIS}.capture_.control_.request",
@@ -135,17 +138,18 @@ def resolve(gdb: str, elf: Path, joint: int) -> dict[str, int]:
     return addresses
 
 
-def build_tcl(a: dict[str, int], joint: int, args: argparse.Namespace) -> str:
+def preamble(a: dict[str, int], joint: int, abort: float) -> list[str]:
+    """公用的 Tcl：清零、续租（bump）、等待时查超速与作废并按时续租。chassis_manual_probe.py 也用。"""
     target = a["target"] + 4 * joint
-    words = a["stride"] // 4
-    count = min(1024, a["capacity"])
     guard = [
         f"        set v [key [read_memory {a['velocity']:#x} 32 1]]",
-        f"        if {{$v > {key(args.abort)} || $v < {key(-args.abort)}}} {{",
+        f"        if {{$v > {key(abort)} || $v < {key(-abort)}}} {{",
         f"            mww {target:#x} 0; bump; error OVERSPEED",
         "        }",
+        # 安全门锁过或租期到了，板上已经作废了手动指令：不再续写，整段停下
+        f"        if {{[read_memory {a['revoked']:#x} 32 1] != $::revoked}} {{ error REVOKED }}",
     ]
-    lines = [
+    return [
         "init",
         "proc key {w} { if {($w >> 31) & 1} { return [expr {-($w & 0x7fffffff)}] } else { return $w } }",
         "proc clear_all {} {",
@@ -153,15 +157,27 @@ def build_tcl(a: dict[str, int], joint: int, args: argparse.Namespace) -> str:
         *[f"    mww {a['mode'] + 4 * k:#x} 0" for k in range(a["joints"])],
         *[f"    mww {a['target'] + 4 * k:#x} 0" for k in range(a["joints"])],
         "}",
+        "set last_bump [ms]",
+        f"set revoked [read_memory {a['revoked']:#x} 32 1]",
         "proc bump {} {",
         f"    mww {a['sequence']:#x} [expr {{[read_memory {a['sequence']:#x} 32 1] + 1}}]",
+        "    set ::last_bump [ms]",
         "}",
+        # 底盘的手动指令有租期（profile 的 manual_lease_us）：等的时候每 KEEPALIVE_MS 续一次
         "proc wait_until {t0 at} {",
         "    while {[expr {[ms] - $t0}] < $at} {",
         *guard,
+        f"        if {{[ms] - $::last_bump >= {KEEPALIVE_MS}}} {{ bump }}",
         "    }",
         "}",
     ]
+
+
+def build_tcl(a: dict[str, int], joint: int, args: argparse.Namespace) -> str:
+    target = a["target"] + 4 * joint
+    words = a["stride"] // 4
+    count = min(1024, a["capacity"])
+    lines = preamble(a, joint, args.abort)
     if args.speed:
         # 匀速段：被测关节转速闭环，转稳以后再录
         lines += [
@@ -184,7 +200,7 @@ def build_tcl(a: dict[str, int], joint: int, args: argparse.Namespace) -> str:
             "    clear_all",
             f"    mww {a['enable']:#x} 1",
             "    bump",
-            "    sleep 100",
+            "    wait_until [ms] 100",
             f"    mww {a['decimation']:#x} 1",
             f"    mww {a['request']:#x} {count}",
             "    set t0 [ms]",

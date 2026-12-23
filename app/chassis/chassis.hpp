@@ -25,9 +25,12 @@
 //
 // - 整车速度模式：读 command.chassis（云台系的 vx、vy、wz 与 θ、θ̇）→ 策略换算成各轮轮速（与舵角）→
 //   轮速度环、舵角度环；状态机 DISABLED → ALIGN → RUN，任何关节出问题都整车停。出力中因关节或策略故障停过，
-//   故障消失后也不自己恢复：要等指令先变成 DISABLED（操作手重新拨运行拨杆），免得还拨着的小陀螺突然转起来。
+//   或者关节掉线、出错（不管当时在不在出力），故障消失后也不自己恢复：要等 safety.stop 的 arm_sequence 变
+//   （操作手停够再拨上运行拨杆），免得还拨着的小陀螺突然转起来。
 //   ALIGN 超过 vehicle.align_timeout_us 就直接进 RUN（轮速照样按 cos 舵误差缩）。
-// - 逐关节手动模式：调试器写 command_（力矩/转速/位置），整车模式让路（装车标定用）。
+// - 逐关节手动模式：调试器写 command_（力矩/转速/位置），整车模式让路（装车标定用）。安全门锁住时、
+//   或者超过 manual_lease_us 没有新的 sequence 时作废（command_.enable 也清成 0），要调试器重新写 enable = 1、
+//   sequence 加 1 才重新生效。
 //
 // - 关节索引：车轮在前、舵在后，两个组都按 左上、左下、右下、右上（逆时针）排列，与总线上的电调 ID 1–4 一一对应。
 // - 能力零 RTOS，只提供 init()/step()；关节由组合根注入，能力不认识电机品牌与型号。
@@ -153,6 +156,9 @@ class BasicChassis final
         Tunable tunable;
         std::array<float, JOINT_COUNT> maximum_torque_newton_meter;
         std::array<float, JOINT_COUNT> maximum_speed_rad_per_second;
+        // 手动指令的租期：这么久没有新的 sequence（调试器停写、断开）就作废。调试器要周期地把 sequence
+        // 加 1 续租（内容不变时不复位控制环）。0 = 不限
+        hal::os::Microseconds manual_lease_us{0U};
     };
 
     /** 调试器写：改完字段把 sequence 加 1。 */
@@ -220,6 +226,7 @@ class BasicChassis final
         std::uint32_t rejected_count{0U};
         float torque_limit_newton_meter{0.0F};      // 这一拍生效的每关节力矩上限
         std::array<AxisReport, JOINT_COUNT> axes{}; // 0–3 车轮、4–7 舵
+        std::uint32_t manual_revoked_count{0U};     // 手动指令因安全门锁住或租期到了被作废的次数
     };
 
     struct Config
@@ -341,11 +348,16 @@ class BasicChassis final
     bool has_arm_sequence_{false};
     std::uint32_t rearm_baseline_{0U};
     bool rearm_baseline_known_{false}; // 停下时还没收到过 safety.stop：以之后收到的第一个值为基线
+    bool joint_fault_seen_{true}; // 上一拍有关节掉线或出错：只在新出现时要求重新确认（上电时不算）
+    hal::os::Microseconds manual_stamp_us_{0U}; // 最近一次收下手动指令（sequence 变了且合格）的时刻
     hal::os::Microseconds align_start_us_{0U};
     VehicleReport vehicle_{};
     float capture_vx_{0.0F}; // 这一拍交给逆解的车体系速度，录到 CSV 里
     float capture_vy_{0.0F};
     float capture_wz_{0.0F};
+    void require_rearm() noexcept;
+    [[nodiscard]] bool joint_faulted() const noexcept;
+    [[nodiscard]] bool joint_inhibited() const noexcept;
     bool initialized_{false};
     hal::os::Microseconds last_step_us_{0U};
 };

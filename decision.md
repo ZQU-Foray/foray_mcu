@@ -5171,3 +5171,19 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
   3. 新代码凡是"多久没收到就作废"的判断都用 `Freshness`；状态内的事件计时（使能、对位、按住时长、应答超时）与周期定时不在此列，它们回绕时只会多等，不会把旧数据当新的。
   4. 达妙驱动不改：链路超时会退回核对阶段，要等新的寄存器应答才回到 READY，本身就是锁存。
 - **后果**：断更超过一个超时的数据一直作废，跨过时刻回绕也不会重新生效；正常收发与超时时刻不变。
+
+## Decision-20261223-03（底盘手动指令的租期与作废，Accepted）
+
+- **Date**：2026-12-23
+- **Status**：**Accepted**（负责人 2026-12-23 要求修 Codex 第二轮复审"手动辨识中断后，旧指令能跨越一次锁门"，租期取 300 ms）
+- **Source**：Codex 2026-12-23 第二轮复审：调试器只写一次手动指令后停写，安全门锁住再解锁，旧指令重新生效；调试器断开时板上没有期限
+- **影响范围**：
+  - `app/chassis`：`Parameters` 加 `manual_lease_us`（默认 0 = 不限）；`Report` 末尾加 `manual_revoked_count`；
+  - 两台底盘的 profile 与 SIL 参数取 300 ms；
+  - 调试器一侧：`tool/debug/chassis_ident_probe.py` 等待时每 100 ms 续租、见到作废就停；新增 `chassis_manual_probe.py` 代替在 EmberProbe 里手写手动指令；
+  - 宿主测试 `chassis_vehicle_manual_revoke`、`chassis_vehicle_manual_lease`，SIL 加 `detach` 命令。
+- **Decision**：
+  1. 手动指令（`command_`）在两种情况下作废：任一关节被安全门禁止（锁住）；`manual_lease_us` 不为 0 且这么久没有被接受的新 `sequence`。
+  2. 作废时板上把 `command_.enable` 清成 0、`manual_revoked_count` 加 1，退回整车模式的判断。只加 `sequence` 的续租不会让它复活，要调试器重新写 `enable = 1` 再加 `sequence`。
+  3. 续租就是 `sequence` 加 1、内容不变；内容不变时不复位控制环。调试器要按比租期短得多的间隔续租（工具取 100 ms）。
+- **后果**：调试器停写或断开，手动出力在租期内停下；锁过安全门的手动指令不会在解锁后自己恢复。在 EmberProbe 里手写手动指令只能动 0.3 s，手动转关节改用 `chassis_manual_probe.py`。
