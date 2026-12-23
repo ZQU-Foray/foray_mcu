@@ -56,7 +56,7 @@ constexpr chassis::SwerveChassis::Parameters make_parameters()
         p.maximum_speed_rad_per_second[index] = 30.0F;
     }
     p.tunable.default_dt_seconds = 0.001F;
-    p.tunable.vehicle = {0U, 0.1F, 1.0F, 30000U};
+    p.tunable.vehicle = {0U, 0.1F, 1.0F, 30000U, 0U};
     return p;
 }
 

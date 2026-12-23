@@ -183,6 +183,8 @@ inline constexpr chassis::SwerveChassis::Parameters CHASSIS = []
     p.tunable.vehicle.align_tolerance_rad = 0.10F;
     p.tunable.vehicle.steer_rate_feedforward = 1.0F;
     p.tunable.vehicle.command_timeout_us = 30000U;
+    // 云台在转时舵的目标一直变，可能一直对不上位：0.3 s 后直接进 RUN（轮速按 cos 舵误差缩）
+    p.tunable.vehicle.align_timeout_us = 300000U;
     return p;
 }();
 

@@ -55,6 +55,9 @@ class SwerveDrive final
         float align_tolerance_rad;                // 四个舵误差都不超过它，就从 ALIGN 进 RUN
         float steer_rate_feedforward;             // 舵速前馈系数，0 = 关
         hal::os::Microseconds command_timeout_us; // 这么久收不到 command.chassis 就停
+        // ALIGN 最长这么久：云台在转时舵的目标一直变，可能一直进不了容差；到时直接进 RUN，
+        // 轮速照样按 cos(舵误差) 缩。0 表示不限
+        hal::os::Microseconds align_timeout_us;
     };
 
     /** Parameters 的可调字段，偏移相对 Parameters。 */
@@ -108,13 +111,14 @@ class SwerveDrive final
     }};
 
     /** VehicleParameters 的可调字段，偏移相对 VehicleParameters。 */
-    static constexpr std::array<param::Field, 4> VEHICLE_FIELDS{{
+    static constexpr std::array<param::Field, 5> VEHICLE_FIELDS{{
         {"vehicle.enabled", param::FieldType::UINT32, offsetof(VehicleParameters, enabled)},
         {"vehicle.align_tolerance_rad", param::FieldType::FLOAT, offsetof(VehicleParameters, align_tolerance_rad)},
         {"vehicle.steer_rate_feedforward",
          param::FieldType::FLOAT,
          offsetof(VehicleParameters, steer_rate_feedforward)},
         {"vehicle.command_timeout_us", param::FieldType::UINT32, offsetof(VehicleParameters, command_timeout_us)},
+        {"vehicle.align_timeout_us", param::FieldType::UINT32, offsetof(VehicleParameters, align_timeout_us)},
     }};
 
     struct Output

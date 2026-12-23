@@ -73,7 +73,7 @@ Chassis::Parameters parameters()
     }
     value.tunable.default_dt_seconds = 0.001F;
     value.tunable.drive = drive_parameters();
-    value.tunable.vehicle = {0U, 0.1F, 1.0F, 30000U};
+    value.tunable.vehicle = {0U, 0.1F, 1.0F, 30000U, 0U};
     return value;
 }
 

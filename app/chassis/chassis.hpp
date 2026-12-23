@@ -23,7 +23,9 @@
 // 轮式底盘能力：若干车轮，加上（舵轮底盘才有的）舵；运动学是编译期选定的策略。两种出力方式：
 //
 // - 整车速度模式：读 command.chassis（云台系的 vx、vy、wz 与 θ、θ̇）→ 策略换算成各轮轮速（与舵角）→
-//   轮速度环、舵角度环；状态机 DISABLED → ALIGN → RUN，任何关节出问题都整车停。
+//   轮速度环、舵角度环；状态机 DISABLED → ALIGN → RUN，任何关节出问题都整车停。出力中因关节或策略故障停过，
+//   故障消失后也不自己恢复：要等指令先变成 DISABLED（操作手重新拨运行拨杆），免得还拨着的小陀螺突然转起来。
+//   ALIGN 超过 vehicle.align_timeout_us 就直接进 RUN（轮速照样按 cos 舵误差缩）。
 // - 逐关节手动模式：调试器写 command_（力矩/转速/位置），整车模式让路（装车标定用）。
 //
 // - 关节索引：车轮在前、舵在后，两个组都按 左上、左下、右下、右上（逆时针）排列，与总线上的电调 ID 1–4 一一对应。
@@ -207,6 +209,7 @@ class BasicChassis final
         std::uint32_t commands{0U};                            // 收到的 command.chassis 条数
         std::uint32_t enable_count{0U};                        // 进 ALIGN 的次数
         std::uint32_t drive_failures{0U};                      // 策略的 update() 失败的拍数
+        std::uint32_t align_timeouts{0U};                      // ALIGN 超时、直接进 RUN 的次数
     };
 
     struct Report : Summary // 开头是与构型无关的 phase 与 odometry
@@ -330,6 +333,7 @@ class BasicChassis final
     Phase phase_{Phase::DISABLED};
     std::array<float, STEER_COUNT> steer_reference_{}; // 上一拍的舵目标（逆解的"当前角"）
     bool steer_reference_valid_{false};
+    bool rearm_required_{false}; // 出力中因故障停过，等一次 DISABLED 指令
     hal::os::Microseconds align_start_us_{0U};
     VehicleReport vehicle_{};
     float capture_vx_{0.0F}; // 这一拍交给逆解的车体系速度，录到 CSV 里

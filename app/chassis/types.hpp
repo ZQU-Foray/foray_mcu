@@ -52,8 +52,9 @@ enum class DisableReason : std::uint32_t
     JOINT_FAULT = 7U,       // 有关节离线、反馈无效或报故障
     JOINT_UNAVAILABLE = 8U, // 有关节不能使能（驱动没就绪）
     ENABLE_FAILED = 9U,
-    DRIVE_FAILED = 10U, // 策略的 update() 返回 false
-    OUTPUT_FAILED = 11U // set_torque 返回 false（驱动撤销了出力）
+    DRIVE_FAILED = 10U,  // 策略的 update() 返回 false
+    OUTPUT_FAILED = 11U, // set_torque 返回 false（驱动撤销了出力）
+    REARM_REQUIRED = 12U // 出力中因故障停过，等指令先变成 DISABLED
 };
 
 /** 一个环的增益；output_limit 是该环输出的上限（转速环是 N·m，角度环是 rad/s）。 */

@@ -148,7 +148,7 @@ Chassis::Parameters parameters()
         0.3F,
         10000U,
     };
-    value.tunable.vehicle = {0U, 0.1F, 1.0F, 30000U};
+    value.tunable.vehicle = {0U, 0.1F, 1.0F, 30000U, 0U};
     return value;
 }
 

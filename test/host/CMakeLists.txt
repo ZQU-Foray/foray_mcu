@@ -96,7 +96,7 @@ host_test(chassis_vehicle NO_TEST
     LINK app_chassis platform_mock)
 foreach(scenario
         straight lateral gimbal_frame spin spin_translate follow stop restart hold
-        timeout drive_failed disabled no_command vehicle_off gate joint_fault wrap manual capture reject)
+        timeout drive_failed disabled no_command vehicle_off gate joint_fault align_timeout wrap manual capture reject)
     add_test(NAME chassis_vehicle_${scenario} COMMAND test_chassis_vehicle ${scenario})
 endforeach()
 # 舵向二阶 LADRC：舵接按架空辨识搭的被控对象（摩擦、一拍延迟、编码器与转速量化），手动 POSITION 与整车模式。

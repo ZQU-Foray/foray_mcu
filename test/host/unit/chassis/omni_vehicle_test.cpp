@@ -344,6 +344,14 @@ void test_stops(Rig &rig)
     require(rig.state().joint_fault == 0x04U, "故障位该是右下轮");
     rig.offline = WHEEL_COUNT;
     rig.run(0.01);
+    // 反馈恢复了也不自己转起来：先来一次 DISABLED（重新拨运行拨杆）
+    require(rig.stopped() && rig.chassis.report().vehicle.reason == chassis::DisableReason::REARM_REQUIRED,
+            "轮子恢复后该等重新确认");
+    rig.command(ChassisMode::DISABLED, 0.0F, 0.0F, 0.0F);
+    rig.run(0.004);
+    rig.command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(0.01);
+    require(rig.chassis.report().phase == chassis::Phase::RUN, "重新确认后该继续");
 
     // 安全门
     rig.wheels[1].set_inhibited(true);

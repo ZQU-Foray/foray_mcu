@@ -27,7 +27,8 @@ bool SwerveDrive::vehicle_valid(const VehicleParameters &parameters) noexcept
 {
     return std::isfinite(parameters.align_tolerance_rad) && parameters.align_tolerance_rad > 0.0F &&
            parameters.align_tolerance_rad <= HALF_PI && std::isfinite(parameters.steer_rate_feedforward) &&
-           parameters.steer_rate_feedforward >= 0.0F && parameters.steer_rate_feedforward <= 2.0F;
+           parameters.steer_rate_feedforward >= 0.0F && parameters.steer_rate_feedforward <= 2.0F &&
+           parameters.align_timeout_us <= 5000000U;
 }
 
 kinematics::Swerve::Config SwerveDrive::swerve_config(const Parameters &parameters) noexcept

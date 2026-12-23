@@ -81,6 +81,7 @@ bool BasicChassis<DriveType>::init(const Config &config) noexcept
     phase_ = Phase::DISABLED;
     steer_reference_ = {};
     steer_reference_valid_ = false;
+    rearm_required_ = false;
     align_start_us_ = 0U;
     vehicle_ = VehicleReport{};
     last_step_us_ = 0U;
@@ -256,10 +257,19 @@ void BasicChassis<DriveType>::vehicle_step(const hal::os::Microseconds now, cons
     capture_wz_ = 0.0F;
 
     vehicle_.command_age_us = has_command_ ? static_cast<hal::os::Microseconds>(now - command_received_us_) : 0U;
+    if (has_command_ && command_message_.mode == topics::command::ChassisMode::DISABLED)
+    {
+        rearm_required_ = false; // 操作手停过一次（运行拨杆拨下），之后再给的指令算重新确认
+    }
     const DisableReason blocked = blocked_reason(now);
     if (blocked != DisableReason::NONE)
     {
         stop(blocked);
+        return;
+    }
+    if (rearm_required_)
+    {
+        stop(DisableReason::REARM_REQUIRED);
         return;
     }
 
@@ -334,6 +344,12 @@ void BasicChassis<DriveType>::vehicle_step(const hal::os::Microseconds now, cons
             for (const float error : vehicle_.steer_error_rad)
             {
                 aligned = aligned && std::fabs(error) <= active_.tunable.vehicle.align_tolerance_rad;
+            }
+            const hal::os::Microseconds timeout = active_.tunable.vehicle.align_timeout_us;
+            if (!aligned && timeout != 0U && hal::os::has_elapsed(align_start_us_, timeout, now))
+            {
+                aligned = true;
+                ++vehicle_.align_timeouts;
             }
         }
         if (aligned)
@@ -475,6 +491,12 @@ void BasicChassis<DriveType>::stop(const DisableReason reason) noexcept
     if (phase_ == Phase::ALIGN || phase_ == Phase::RUN)
     {
         vehicle_.stop_reason = reason;
+        // 出力中自己出的故障：故障消失后不自己恢复。指令、安全门那几类由仲裁与安全门管重新确认
+        if (reason == DisableReason::JOINT_FAULT || reason == DisableReason::JOINT_UNAVAILABLE ||
+            reason == DisableReason::DRIVE_FAILED || reason == DisableReason::OUTPUT_FAILED)
+        {
+            rearm_required_ = true;
+        }
     }
     phase_ = Phase::DISABLED;
     disable_joints();

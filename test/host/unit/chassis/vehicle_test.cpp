@@ -95,7 +95,7 @@ chassis::SwerveChassis::Parameters parameters(std::uint32_t vehicle_enabled)
     }
     value.tunable.default_dt_seconds = 0.001F;
     value.tunable.drive = drive_parameters();
-    value.tunable.vehicle = {vehicle_enabled, 0.1F, 1.0F, 30000U};
+    value.tunable.vehicle = {vehicle_enabled, 0.1F, 1.0F, 30000U, 0U};
     return value;
 }
 
@@ -618,7 +618,7 @@ void scenario_drive_failed()
     require(rig.phase() == Chassis::Phase::RUN, "指令正常后该跑起来");
     require(rig.chassis.report().vehicle.enable_count == 1U, "只该进一次 ALIGN");
 
-    // 运行中换算失败：停下、原因保留，指令正常后重新 ALIGN
+    // 运行中换算失败：停下、原因保留；指令正常了也不自己恢复，要先来一次 DISABLED（重新拨运行拨杆）
     rig.set_command(static_cast<ChassisMode>(7U), 1.0F, 0.0F, 0.0F);
     rig.run(0.01);
     require(rig.phase() == Chassis::Phase::DISABLED, "运行中换算失败该停");
@@ -628,7 +628,14 @@ void scenario_drive_failed()
 
     rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
     rig.run(0.3);
-    require(rig.phase() == Chassis::Phase::RUN, "恢复后该重新跑起来");
+    require(rig.phase() == Chassis::Phase::DISABLED, "指令正常了也不该自己恢复");
+    require(rig.reason() == Chassis::DisableReason::REARM_REQUIRED, "原因该是 REARM_REQUIRED");
+    require(no_joint_requested(rig), "等重新确认时不该有出力请求");
+    rig.set_command(ChassisMode::DISABLED, 0.0F, 0.0F, 0.0F);
+    rig.run(0.05);
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(0.3);
+    require(rig.phase() == Chassis::Phase::RUN, "重新确认后该跑起来");
     require(rig.chassis.report().vehicle.enable_count == 2U, "恢复该重新进一次 ALIGN");
 }
 
@@ -704,10 +711,71 @@ void scenario_joint_fault()
     require(rig.reason() == Chassis::DisableReason::JOINT_FAULT, "原因该是 JOINT_FAULT");
     require(no_joint_requested(rig), "停之后不该有任何出力请求");
 
+    // 反馈恢复了也不自己转起来（叠加故障复查 C：还拨着的小陀螺会突然起转），要先来一次 DISABLED
     rig.online[1] = true;
     rig.run(0.4);
-    require(rig.phase() == Chassis::Phase::RUN, "恢复之后该重新跑起来");
+    require(rig.phase() == Chassis::Phase::DISABLED, "反馈恢复后不该自己跑起来");
+    require(rig.reason() == Chassis::DisableReason::REARM_REQUIRED, "原因该是 REARM_REQUIRED");
     require(rig.stop_reason() == Chassis::DisableReason::JOINT_FAULT, "停下来的原因该保留");
+    require(no_joint_requested(rig), "等重新确认时不该有出力请求");
+
+    rig.set_command(ChassisMode::DISABLED, 0.0F, 0.0F, 0.0F);
+    rig.run(0.05);
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(0.4);
+    require(rig.phase() == Chassis::Phase::RUN, "重新确认后该跑起来");
+
+    // 没在出力时（指令 DISABLED）出的关节故障：恢复后照常，不用再确认
+    rig.set_command(ChassisMode::DISABLED, 0.0F, 0.0F, 0.0F);
+    rig.run(0.05);
+    rig.online[1] = false;
+    rig.run(0.05);
+    rig.online[1] = true;
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(0.4);
+    require(rig.phase() == Chassis::Phase::RUN, "没出力时的故障恢复后该照常跑");
+}
+
+void scenario_align_timeout()
+{
+    // 舵被外力顶着进不了容差：0.3 s 后直接进 RUN，轮速按 cos 舵误差缩；不限时（0）就一直 ALIGN
+    Rig rig;
+    const auto jammed = [&](hal::os::Microseconds until)
+    {
+        while (rig.now < until)
+        {
+            rig.plant.steer_angle[0] = 1.0; // 左上舵卡在 1 rad（目标是 0）
+            rig.plant.steer_rate[0] = 0.0;
+            rig.step();
+        }
+    };
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    jammed(rig.now + us(0.6));
+    require(rig.phase() == Chassis::Phase::ALIGN, "不限时该一直 ALIGN");
+    require(rig.chassis.report().vehicle.align_timeouts == 0U, "不限时不该计超时");
+
+    rig.set_command(ChassisMode::DISABLED, 0.0F, 0.0F, 0.0F);
+    rig.run(0.05);
+    rig.chassis_parameters.tunable.vehicle.align_timeout_us = 300000U;
+    require(apply_tunable(rig.chassis, rig.chassis_parameters.tunable), "调参该被接受");
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    const hal::os::Microseconds start = rig.now;
+    jammed(start + 299000U);
+    require(rig.phase() == Chassis::Phase::ALIGN, "0.3 s 之前还该是 ALIGN");
+    jammed(start + 303000U);
+    require(rig.phase() == Chassis::Phase::RUN, "0.3 s 到了该进 RUN");
+    require(rig.chassis.report().vehicle.align_timeouts == 1U, "超时该计数");
+    jammed(rig.now + 2000U);
+    for (std::size_t index = 0U; index < WHEEL_COUNT; ++index)
+    {
+        const float cosine = std::cos(rig.chassis.report().vehicle.steer_error_rad[index]);
+        const float expected =
+            rig.chassis.report().vehicle.wheel_rad_per_second[index] * (cosine > 0.0F ? cosine : 0.0F);
+        require(near(rig.chassis.report().axes[index].target, expected, 1.0e-4), "轮速目标该是逆解值乘 cos 舵误差");
+    }
+
+    rig.chassis_parameters.tunable.vehicle.align_timeout_us = 5000001U;
+    require(!apply_tunable(rig.chassis, rig.chassis_parameters.tunable), "超过 5 s 的限时该被拒绝");
 }
 
 void scenario_wrap()
@@ -899,6 +967,10 @@ int main(int argc, char **argv)
     else if (scenario == "joint_fault")
     {
         scenario_joint_fault();
+    }
+    else if (scenario == "align_timeout")
+    {
+        scenario_align_timeout();
     }
     else if (scenario == "wrap")
     {
