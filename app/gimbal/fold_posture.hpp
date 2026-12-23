@@ -23,9 +23,12 @@ namespace gimbal
  *   重力不能反推电机）。过渡先"准备"（小 yaw 回中、枪管转到过渡俯仰），到位后折叠电机按梯形曲线走到目标，
  *   到达后误差在容差内保持 `settle_time_s` 才算完成。过渡中途改请求就从当前曲线位置掉头。
  * - 小陀螺只在展开锁止（`locked`）且请求展开时批准，否则改发 `FOLLOW`；收起前底盘还在转就先等它停下。
- *   锁止按实测确认：折叠电机在展开位 `settle_tolerance_rad` 以内保持 `settle_time_s` 才算锁止（正常展开在过渡的
- *   到位保持里已经确认）；锁止后偏离超过两倍容差、持续 `settle_time_s` 就撤销。上电、重新使能时即使停在展开位，
- *   也要重新确认；离开展开、空闲（开始收起）时立刻撤销。失去锁止不自动收起，折叠照旧保持在展开位。
+ *   锁止按实测确认：折叠电机在确认窗口里保持 `settle_time_s` 才算锁止（正常展开在过渡的到位保持里已经确认）。
+ *   确认窗口是展开位往收起一侧 `settle_tolerance_rad`、往死点一侧取 `settle_tolerance_rad` 与 `deployed_limit_motor_rad`
+ *   中更近的那个。锁止后，往收起一侧偏离超过两倍容差、或越过 `deployed_limit_motor_rad`，累计 `settle_time_s` 就撤销；
+ *   偏离的计时只在回到确认窗口时清零，夹在两者之间时停着不清（反馈在撤销阈值附近来回也撤得掉）。
+ *   上电、重新使能时即使停在展开位，也要重新确认；离开展开、空闲（开始收起）时立刻撤销。
+ *   失去锁止不自动收起，折叠照旧保持在展开位。
  * - 大小 yaw 的分配（跟随窗口、大 yaw 目标曲线、失步重同步、小 yaw 补偿）由 `YawSplit` 算，见那里的说明；
  *   小 yaw 的行程按当前形态取，过渡期间小 yaw 回中。
  * - pitch 关节目标 = 瞄准俯仰 − 折叠角（测量电机角经四连杆正解），钳到当前形态的范围。
@@ -51,6 +54,15 @@ class FoldPosture final
         WAIT_SPIN = 4U // 收起前等底盘停转
     };
 
+    /** 展开锁止的状态（小陀螺只在 LOCKED、DEVIATING 时许可）。 */
+    enum class Lock : std::uint8_t
+    {
+        NOT_DEPLOYED = 0U, // 不在展开、空闲
+        CONFIRMING = 1U, // 展开、空闲，等折叠在确认窗口里保持够时间（一直停在这里就是没到位或卡住）
+        LOCKED = 2U,   // 已锁止
+        DEVIATING = 3U // 已锁止，但折叠在撤销区里、正在累计
+    };
+
     /** 关节下标：输出与测量都按这个顺序。 */
     enum Joint : std::size_t
     {
@@ -72,7 +84,8 @@ class FoldPosture final
         kinematics::FourBar::Config four_bar; // 折叠电机角 → 折叠角
         float stowed_motor_rad;               // 收起位的折叠电机角
         float deployed_motor_rad;             // 展开位的折叠电机角（死点之前）
-        float fold_rate_rad_per_second;       // 折叠电机过渡时的最大角速度
+        float deployed_limit_motor_rad; // 展开侧不许越过的折叠电机角（在展开位与死点之间，越过就撤销锁止）
+        float fold_rate_rad_per_second; // 折叠电机过渡时的最大角速度
         float fold_acceleration_rad_per_second2;
         float settle_tolerance_rad;        // 过渡各步"到位"的容差（关节角）
         float settle_time_s;               // 折叠电机进容差后保持这么久才算完成
@@ -125,6 +138,7 @@ class FoldPosture final
         float follow_bound_rad;               // 这一拍大 yaw 允许的 |θ|
         bool aiming;                          // 小 yaw、pitch 在跟瞄准（过渡期间为 false）
         bool locked;                          // 展开锁止已按实测确认（小陀螺只在这时批准）
+        Lock lock;                            // 锁止的细分状态，给观测用
     };
 
     /** 检查参数并初始化四连杆。无效时返回 false，状态不变。 */
@@ -161,8 +175,9 @@ class FoldPosture final
     float settle_elapsed_s_{0.0F};
     bool locked_{false};
     float lock_elapsed_s_{0.0F};   // 没锁止时：在展开位容差以内的持续时间
-    float unlock_elapsed_s_{0.0F}; // 锁止时：偏离超过两倍容差的持续时间
-    float last_fold_rad_{0.0F};    // 四连杆正解失败（死点附近）时沿用
+    float unlock_elapsed_s_{0.0F}; // 锁止时：在撤销区里的累计时间
+    Lock lock_{Lock::NOT_DEPLOYED};
+    float last_fold_rad_{0.0F}; // 四连杆正解失败（死点附近）时沿用
     float last_ratio_{0.0F};
     YawSplit yaw_{};
     bool initialized_{false};

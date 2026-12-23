@@ -21,6 +21,7 @@ using Stage = FoldPosture::Stage;
 
 constexpr float DT{0.001F};
 constexpr float DEPLOYED_MOTOR{2.68F};
+constexpr float DEPLOYED_LIMIT{2.695F}; // 展开侧的界限：比展开位多 0.015 rad，比到位容差近，确认窗口的上沿取它
 
 bool near(float a, float b, float tolerance = 1e-4F)
 {
@@ -33,6 +34,7 @@ FoldPosture::Parameters parameters()
     p.four_bar = infantry_gimbal::fold();
     p.stowed_motor_rad = 0.0F;
     p.deployed_motor_rad = DEPLOYED_MOTOR;
+    p.deployed_limit_motor_rad = DEPLOYED_LIMIT;
     p.fold_rate_rad_per_second = 3.0F;
     p.fold_acceleration_rad_per_second2 = 10.0F;
     p.settle_tolerance_rad = 0.02F;
@@ -94,6 +96,11 @@ void test_parameters()
     assert(!posture.init(p));
     p = parameters();
     p.deployed_motor_rad = p.stowed_motor_rad;
+    assert(!posture.init(p));
+    p = parameters();
+    p.deployed_limit_motor_rad = DEPLOYED_MOTOR - 0.01F; // 界限要在展开位往死点那一侧
+    assert(!posture.init(p));
+    p.deployed_limit_motor_rad = std::numeric_limits<float>::quiet_NaN();
     assert(!posture.init(p));
     p = parameters();
     p.deployed_motor_rad = -1.95F; // 输入死点之外，四连杆无解
@@ -242,10 +249,41 @@ void test_lock()
     assert(hold_fold(posture, m, DEPLOYED_MOTOR, settle - 5, out) == ChassisMode::FOLLOW);
     assert(hold_fold(posture, m, DEPLOYED_MOTOR, 10, out) == ChassisMode::SPIN);
 
+    assert(out.lock == FoldPosture::Lock::LOCKED);
+
+    // 死点一侧：越过展开侧的界限（还在两倍容差以内）持续 settle_time 也撤销
+    assert(hold_fold(posture, m, DEPLOYED_LIMIT + 0.004F, settle - 5, out) == ChassisMode::SPIN);
+    assert(out.lock == FoldPosture::Lock::DEVIATING);
+    assert(hold_fold(posture, m, DEPLOYED_LIMIT + 0.004F, 10, out) == ChassisMode::FOLLOW);
+    assert(!out.locked && out.lock == FoldPosture::Lock::CONFIRMING);
+    // 停在界限之外（在到位容差以内）确认不了：确认窗口的上沿取界限
+    assert(hold_fold(posture, m, DEPLOYED_LIMIT + 0.004F, 1000, out) == ChassisMode::FOLLOW);
+    assert(hold_fold(posture, m, DEPLOYED_MOTOR, settle + 2, out) == ChassisMode::SPIN);
+
+    // 反馈在撤销阈值附近来回（撤销区与两倍容差以内交替）：计时只在回到确认窗口时清零，累计够了照样撤销
+    int ticks = 0;
+    while (out.locked && ticks < 10 * settle)
+    {
+        const float motor =
+            (ticks / 20) % 2 == 0 ? DEPLOYED_MOTOR - 2.5F * tolerance : DEPLOYED_MOTOR - 1.5F * tolerance;
+        hold_fold(posture, m, motor, 1, out);
+        ++ticks;
+    }
+    assert(!out.locked && ticks <= 2 * settle + 25);
+    assert(hold_fold(posture, m, DEPLOYED_MOTOR, settle + 2, out) == ChassisMode::SPIN);
+
+    // 重新使能时停在界限之外、到位容差以内：判成展开，但一直确认不了
+    FoldPosture beyond = make();
+    FoldPosture::Measurement b = at(0, 0, DEPLOYED_LIMIT + 0.004F, -1.0F);
+    beyond.reset(b);
+    assert(hold_fold(beyond, b, DEPLOYED_LIMIT + 0.004F, 1000, out) == ChassisMode::FOLLOW);
+    assert(out.fold == Fold::DEPLOYED && out.lock == FoldPosture::Lock::CONFIRMING);
+
     // 请求收起的那一拍撤销锁止（底盘没在转，这一拍就从等停转进到准备）
     m.angle_rad[FoldPosture::FOLD_MOTOR] = DEPLOYED_MOTOR;
     assert(posture.step(request(false, ChassisMode::SPIN), m, DT, out));
     assert(!out.locked && out.chassis == ChassisMode::FOLLOW && out.fold == Fold::STOWING);
+    assert(out.lock == FoldPosture::Lock::NOT_DEPLOYED);
 }
 
 void test_stow_waits_for_spin()

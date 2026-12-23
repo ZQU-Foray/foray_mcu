@@ -672,6 +672,7 @@ void DualYawGimbal::finish(hal::os::Microseconds now, const Derived &derived) no
     state.yaw_joint_valid =
         config_.parameters.joints_calibrated && big_yaw.online && big_yaw.feedback_valid && big_yaw.position_absolute;
     state.spin_permitted = spin_permitted_;
+    state.spin_pending = false; // 没有折叠
     state.chassis_inhibited = engaged;
     state.timestamp_us = now;
     state_publisher_.publish(state);

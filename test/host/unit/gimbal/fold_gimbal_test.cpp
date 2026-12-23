@@ -33,6 +33,7 @@ using topics::command::GimbalMode;
 constexpr std::size_t JOINTS{FoldGimbal::JOINT_COUNT};
 constexpr float DT{0.001F};
 constexpr float DEPLOYED_MOTOR{2.68F};
+constexpr float DEPLOYED_LIMIT{2.695F}; // 展开侧的界限：比展开位多 0.015 rad，比到位容差近，确认窗口的上沿取它
 constexpr float GRAVITY{9.80665F};
 constexpr float MAXIMUM_TORQUE{10.0F};
 constexpr float YAW_LEAD{0.5F};
@@ -48,6 +49,7 @@ FoldGimbal::Parameters parameters()
     posture.four_bar = infantry_gimbal::fold();
     posture.stowed_motor_rad = 0.0F;
     posture.deployed_motor_rad = DEPLOYED_MOTOR;
+    posture.deployed_limit_motor_rad = DEPLOYED_LIMIT;
     posture.fold_rate_rad_per_second = 3.0F;
     posture.fold_acceleration_rad_per_second2 = 12.0F;
     posture.settle_tolerance_rad = 0.03F;
@@ -326,17 +328,21 @@ int scenario_spin_permitted(Publishers &publishers)
     rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, true);
     const FoldGimbal::Report &report = rig.gimbal.report();
     bool permitted_early = false;
+    bool pending_wrong = false; // spin_pending 只在正在展开时为真
+    bool pending_seen = false;
     for (int tick = 0; tick < 3000 && report.fold != FoldPosture::Fold::DEPLOYED; ++tick)
     {
         rig.tick();
         permitted_early = permitted_early || (report.spin_permitted && report.fold != FoldPosture::Fold::DEPLOYED);
+        pending_wrong = pending_wrong || (report.spin_pending != (report.fold == FoldPosture::Fold::DEPLOYING));
+        pending_seen = pending_seen || report.spin_pending;
     }
-    assert(!permitted_early);
+    assert(!permitted_early && !pending_wrong && pending_seen);
     assert(report.fold == FoldPosture::Fold::DEPLOYED);
     rig.run(2);
-    assert(report.spin_permitted);
+    assert(report.spin_permitted && !report.spin_pending && report.lock == FoldPosture::Lock::LOCKED);
     topics::gimbal::State message{};
-    assert(state.update(message) && message.spin_permitted);
+    assert(state.update(message) && message.spin_permitted && !message.spin_pending);
     // 枪管过渡时保持水平，展开后仍水平（HOLD 的目标是进入时的指向）
     assert(near(report.barrel_pitch_rad, 0.0F, 0.02F));
     rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, false);
@@ -345,7 +351,7 @@ int scenario_spin_permitted(Publishers &publishers)
     // 马上又请求展开（折叠还没离开展开位）：锁止要重新确认，到位保持 0.1 s 之后才许可
     rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, true);
     rig.run(5);
-    assert(!report.spin_permitted);
+    assert(!report.spin_permitted && !report.spin_pending && report.lock == FoldPosture::Lock::CONFIRMING);
     rig.run(110);
     assert(report.spin_permitted);
     // 安全门锁住（关节不可用）：不出力，不许可

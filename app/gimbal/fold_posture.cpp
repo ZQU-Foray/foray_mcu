@@ -49,7 +49,12 @@ bool FoldPosture::init(const Parameters &parameters) noexcept
     if (!finite(p.stowed_motor_rad) || !finite(p.deployed_motor_rad) || p.stowed_motor_rad == p.deployed_motor_rad ||
         !positive(p.fold_rate_rad_per_second) || !positive(p.fold_acceleration_rad_per_second2) ||
         !positive(p.settle_tolerance_rad) || !finite(p.settle_time_s) || p.settle_time_s < 0.0F ||
-        !positive(p.spin_stop_rate) || !finite(p.transition_barrel_pitch_rad))
+        !positive(p.spin_stop_rate) || !finite(p.transition_barrel_pitch_rad) || !finite(p.deployed_limit_motor_rad))
+    {
+        return false;
+    }
+    // 展开侧的界限要在展开位往死点那一侧（与收起位相反）
+    if ((p.deployed_limit_motor_rad - p.deployed_motor_rad) * (p.deployed_motor_rad - p.stowed_motor_rad) <= 0.0F)
     {
         return false;
     }
@@ -158,15 +163,29 @@ void FoldPosture::update_lock(const float motor, const float dt) noexcept
         locked_ = false;
         lock_elapsed_s_ = 0.0F;
         unlock_elapsed_s_ = 0.0F;
+        lock_ = Lock::NOT_DEPLOYED;
         return;
     }
-    const float error = std::fabs(motor - parameters_.deployed_motor_rad);
-    const float tolerance = parameters_.settle_tolerance_rad;
+    const Parameters &p = parameters_;
+    // 沿"收起 → 展开"的方向量：正值是越过展开位、朝死点
+    const float direction = p.deployed_motor_rad > p.stowed_motor_rad ? 1.0F : -1.0F;
+    const float beyond = (motor - p.deployed_motor_rad) * direction;
+    const float limit = (p.deployed_limit_motor_rad - p.deployed_motor_rad) * direction;
+    const float tolerance = p.settle_tolerance_rad;
+    const bool confirming_window = beyond >= -tolerance && beyond <= std::min(tolerance, limit);
     if (locked_)
     {
-        // 一般的跟踪误差不撤销：超过两倍容差、持续到位保持那么久才撤销
-        unlock_elapsed_s_ = error > 2.0F * tolerance ? unlock_elapsed_s_ + dt : 0.0F;
-        if (unlock_elapsed_s_ >= parameters_.settle_time_s)
+        // 一般的跟踪误差不撤销；在撤销区里累计，回到确认窗口才清零，夹在中间时计时停着
+        const bool revoking = beyond < -2.0F * tolerance || beyond > limit;
+        if (revoking)
+        {
+            unlock_elapsed_s_ += dt;
+        }
+        else if (confirming_window)
+        {
+            unlock_elapsed_s_ = 0.0F;
+        }
+        if (unlock_elapsed_s_ >= p.settle_time_s)
         {
             locked_ = false;
             lock_elapsed_s_ = 0.0F;
@@ -175,12 +194,20 @@ void FoldPosture::update_lock(const float motor, const float dt) noexcept
     }
     else
     {
-        lock_elapsed_s_ = error <= tolerance ? lock_elapsed_s_ + dt : 0.0F;
-        if (lock_elapsed_s_ >= parameters_.settle_time_s)
+        lock_elapsed_s_ = confirming_window ? lock_elapsed_s_ + dt : 0.0F;
+        if (lock_elapsed_s_ >= p.settle_time_s)
         {
             locked_ = true;
             unlock_elapsed_s_ = 0.0F;
         }
+    }
+    if (!locked_)
+    {
+        lock_ = Lock::CONFIRMING;
+    }
+    else
+    {
+        lock_ = unlock_elapsed_s_ > 0.0F ? Lock::DEVIATING : Lock::LOCKED;
     }
 }
 
@@ -350,9 +377,9 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
         {
             fold_ = fold_ == Fold::DEPLOYING ? Fold::DEPLOYED : Fold::STOWED;
             stage_ = Stage::IDLE;
-            // 到位保持就是锁止确认：展开完成的这一拍起许可
-            locked_ = fold_ == Fold::DEPLOYED;
-            lock_elapsed_s_ = 0.0F;
+            // 到位保持就算锁止确认（update_lock 再核对一次确认窗口）：展开完成的这一拍起许可
+            locked_ = false;
+            lock_elapsed_s_ = fold_ == Fold::DEPLOYED ? p.settle_time_s : 0.0F;
             unlock_elapsed_s_ = 0.0F;
         }
         break;
@@ -421,6 +448,7 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
     output.follow_bound_rad = yaw_output.follow_bound_rad;
     output.aiming = aiming;
     output.locked = locked_;
+    output.lock = lock_;
     return true;
 }
 

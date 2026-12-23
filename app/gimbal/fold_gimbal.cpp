@@ -153,6 +153,7 @@ bool FoldGimbal::init(const Config &config) noexcept
     compensation_.fill(0.0F);
     inertia_.fill(0.0F);
     spin_permitted_ = false;
+    spin_pending_ = false;
     enable_failure_count_ = 0U;
     // 参数组先填成 params.hpp 的值，调试器一打开就看到当前值
     parameters_.init(p.tunable);
@@ -699,6 +700,8 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
     }
     // 展开锁止按实测确认（姿态管理）；请求收起的那一拍就离开了"展开、空闲"，锁止随即撤销，不用再看展开请求
     spin_permitted_ = running && !engaged && posture_output_.locked;
+    // 正在展开（包括收起中途掉头再展开）：展开完的那一拍就锁止、许可
+    spin_pending_ = running && !engaged && posture_output_.fold == FoldPosture::Fold::DEPLOYING;
 
     const device::JointState &big_yaw = config_.joints[FoldPosture::BIG_YAW]->state();
     topics::gimbal::State state{};
@@ -715,6 +718,7 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
     state.yaw_joint_valid =
         config_.parameters.joints_calibrated && big_yaw.online && big_yaw.feedback_valid && big_yaw.position_absolute;
     state.spin_permitted = spin_permitted_;
+    state.spin_pending = spin_pending_;
     state.chassis_inhibited = engaged;
     state.timestamp_us = now;
     state_publisher_.publish(state);
@@ -741,6 +745,8 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
     report_.follow_bound_rad = posture_output_.follow_bound_rad;
     report_.aiming = posture_output_.aiming;
     report_.spin_permitted = spin_permitted_;
+    report_.spin_pending = spin_pending_;
+    report_.lock = posture_output_.lock;
     for (std::size_t joint = 0U; joint < JOINT_COUNT; ++joint)
     {
         const device::Joint &motor = *config_.joints[joint];

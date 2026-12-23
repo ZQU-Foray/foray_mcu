@@ -163,6 +163,33 @@ def fold_lock():
     assert hold_fold(rig, deployed, 500) is None  # 回到展开位也不自己重新开始
     toggle_spin(rig, deployed)
     assert hold_fold(rig, deployed, 400) is not None
+    # 越过展开侧的界限（2.6854，死点之前）：撤销，退出小陀螺
+    hold_fold(rig, 2.70, 300)
+    assert rig.row[MODE] == FOLLOW
+    hold_fold(rig, deployed, 300)
+    toggle_spin(rig, deployed)
+    assert hold_fold(rig, deployed, 300) is not None
+    # 反馈在撤销阈值（展开位 −0.06）附近来回：照样撤销
+    ticks = 0
+    while rig.row[MODE] == SPIN and ticks < 1200:
+        hold_fold(rig, 2.594 + 0.012 * math.sin(2 * math.pi * ticks / 160.0), 1)
+        ticks += 1
+    assert rig.row[MODE] == FOLLOW and ticks < 600, ticks
+    rig.close()
+
+    # 展开途中拨的小陀螺：等展开完直接转，不用重新拨
+    rig = Rig("PL truth remote")
+    rig.arm()
+    rig.channels[FOURTH] = UP
+    rig.run(200)
+    rig.channels[CHASSIS] = DOWN
+    first = None
+    for tick in range(3000):
+        rig.run(1)
+        assert rig.row[MODE] != SPIN or rig.row[FOLD] == DEPLOYED
+        if first is None and rig.row[MODE] == SPIN:
+            first = tick
+    assert first is not None
     rig.close()
 
 

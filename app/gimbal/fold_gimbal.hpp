@@ -47,7 +47,8 @@ namespace gimbal
  *   b₀ 按当前折叠电机角在 `inertia` 表里插值）。在线切换的那一拍清掉新控制律的状态。
  *   这一轮没有新姿态时不重复积分，重发上一拍的力矩。
  * - 观测：每轮发布 `gimbal.state`：yaw 关节是大 yaw（底盘跟随把它拉向 0）；`spin_permitted` 只在正在出力、
- *   展开锁止且姿态管理空闲（没有在收起、没有在等底盘停转）时为真，仲裁据此批准小陀螺。
+ *   展开锁止且姿态管理空闲（没有在收起、没有在等底盘停转）时为真，仲裁据此批准小陀螺；`spin_pending` 在正在出力、
+ *   正在展开时为真，仲裁让这期间的小陀螺请求等着。
  * - 调试接口：四个控制律的参数是 `param::Group<Tunable>`，下一份新姿态时统一检查、统一生效，无效时整块拒绝。
  *
  * @note 在拥有这条 CAN 总线的任务里使用（收 → 仲裁 → 算 → 安全门 → 发）。能力零 RTOS。
@@ -347,6 +348,8 @@ class FoldGimbal final
         float follow_bound_rad;
         bool aiming; // 姿态管理在跟瞄准目标（不在折叠过渡、不在等底盘停转）
         bool spin_permitted;
+        bool spin_pending;      // 正在展开，展开完就许可小陀螺
+        FoldPosture::Lock lock; // 展开锁止的细分状态：一直停在 CONFIRMING 就是折叠没到位或卡住
         // 关节（顺序同上）
         std::array<float, JOINT_COUNT> joint_rad;
         std::array<float, JOINT_COUNT> joint_target_rad;
@@ -472,6 +475,7 @@ class FoldGimbal final
     std::array<float, JOINT_COUNT> torque_{};
     std::array<float, JOINT_COUNT> gravity_{};
     bool spin_permitted_{false};
+    bool spin_pending_{false};
     std::uint32_t enable_failure_count_{0U};
     bool initialized_{false};
 

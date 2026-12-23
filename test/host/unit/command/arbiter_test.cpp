@@ -127,7 +127,8 @@ struct Rig
                        float joint_rate = 0.0F,
                        bool joint_valid = true,
                        bool spin_permitted = true,
-                       bool chassis_inhibited = false)
+                       bool chassis_inhibited = false,
+                       bool spin_pending = false)
     {
         topics::gimbal::State message{};
         message.yaw_target_rad = yaw;
@@ -136,6 +137,7 @@ struct Rig
         message.yaw_joint_rate = joint_rate;
         message.yaw_joint_valid = joint_valid;
         message.spin_permitted = spin_permitted;
+        message.spin_pending = spin_pending;
         message.chassis_inhibited = chassis_inhibited;
         message.timestamp_us = hal::os::now_us();
         publishers_.state.publish(message);
@@ -771,6 +773,35 @@ int scenario_spin_latch(Publishers &publishers)
     rig.step_drive(0.0F, 0.0F, false);
     rig.step_drive(0.0F, 0.0F, true);
     assert(rig.last_chassis().mode == ChassisMode::SPIN);
+
+    // 云台报正在展开（spin_pending）：这期间拨的小陀螺不算被拒绝，展开完（许可）直接转，不用重新拨
+    rig.step_drive(0.0F, 0.0F, false);
+    rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, false, false, true);
+    for (int tick = 0; tick < 10; ++tick)
+    {
+        rig.step_drive(0.0F, 0.0F, true);
+        assert(rig.last_chassis().mode == ChassisMode::FOLLOW);
+    }
+    rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, true);
+    rig.step_drive(0.0F, 0.0F, true);
+    assert(rig.last_chassis().mode == ChassisMode::SPIN);
+    // 等着的时候云台不再报正在展开（例如展开中途改成收起）：按被拒绝处理，之后许可也要重新拨
+    rig.step_drive(0.0F, 0.0F, false);
+    rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, false, false, true);
+    rig.step_drive(0.0F, 0.0F, true);
+    rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, false, false, false);
+    rig.step_drive(0.0F, 0.0F, true);
+    rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, true);
+    rig.step_drive(0.0F, 0.0F, true);
+    assert(rig.last_chassis().mode == ChassisMode::FOLLOW);
+    // 运行拨杆拨上的时候小陀螺已经拨着，即使云台正在展开，也要重新拨
+    rig.step_drive(0.0F, 0.0F, false);
+    rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, false, false, true);
+    rig.step_drive(0.0F, 0.0F, true, false, false);
+    rig.step_drive(0.0F, 0.0F, true, false, true);
+    rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, true);
+    rig.step_drive(0.0F, 0.0F, true);
+    assert(rig.last_chassis().mode == ChassisMode::FOLLOW);
     return 0;
 }
 

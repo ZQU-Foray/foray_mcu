@@ -431,15 +431,17 @@ void Arbiter::publish_chassis(hal::os::Microseconds now) noexcept
     const bool locked = function_active_[static_cast<std::size_t>(Function::CHASSIS_LOCK)];
     const bool driving = run_ && !locked && !pc_direct && joint_valid && !gimbal_state_message_.chassis_inhibited;
     // 小陀螺被拒绝或被撤回（没在运行、云台不许可）之后，要拨开再拨回来才重新批准：
-    // 不然云台一恢复许可（例如折叠重新锁止、重新使能），还拨着的小陀螺会突然自己转起来
+    // 不然云台一恢复许可（例如折叠重新锁止、重新使能），还拨着的小陀螺会突然自己转起来。
+    // 例外是云台报"正在展开、展开完就许可"：这期间的请求等着，展开完直接转
     const bool spin_request = function_active_[static_cast<std::size_t>(Function::SPIN)];
     const bool spin_allowed = driving && gimbal_state_message_.spin_permitted;
-    spin_blocked_ = spin_request && (spin_blocked_ || !spin_allowed);
+    const bool spin_waiting = driving && gimbal_state_message_.spin_pending;
+    spin_blocked_ = spin_request && (spin_blocked_ || (!spin_allowed && !spin_waiting));
     if (driving)
     {
         const ChassisDrive &drive = parameters_.chassis;
         // 小陀螺要云台许可（折叠云台只在展开锁止后许可），不许可时按 FREE、FOLLOW 的顺序取
-        if (spin_request && !spin_blocked_)
+        if (spin_request && spin_allowed && !spin_blocked_)
         {
             command.mode = topics::command::ChassisMode::SPIN;
             command.wz = drive.spin_rate;
