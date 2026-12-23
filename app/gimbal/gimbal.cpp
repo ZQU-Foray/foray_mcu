@@ -16,15 +16,8 @@ namespace
 
 constexpr float DEFAULT_DT_SECONDS{0.001F};
 constexpr float MAXIMUM_DT_US{100000.0F}; // 相邻两份姿态相差超过 100 ms 就不当 dt 用
-// pc_link.control.flags 的 bit1：云台子系统的字段有效
-constexpr std::uint16_t GIMBAL_FLAG{0x0002U};
-// flags 的 bit3：PC 请求急停。只当"PC 目标无效"处理，不当急停：急停走遥控 → safety.stop → 安全门，
-// 安全通路要独立于上位机
-constexpr std::uint16_t ESTOP_REQUEST_FLAG{0x0008U};
 // 机械限位的总宽上限：再宽就绕不出一圈，回绕会把目标往回改
 constexpr float MAXIMUM_LIMIT_WIDTH_RAD{2.0F * math::PI + 1.0e-3F};
-// 目标有效期的上限：协议的 validity_hint_ms 不超过 50 ms，参数给大了也按这个上限
-constexpr hal::os::Microseconds TARGET_AGE_LIMIT_US{200000U};
 // pitch 有限位挡着，到不了 ±90°；姿态异常时 yaw_rate 的换算要防止除以 0
 constexpr float MINIMUM_COS_PITCH{0.1F};
 
