@@ -44,7 +44,11 @@ CHASSIS_TORQUE = slice(21, 29)
 class Rig:
     def __init__(self, options, setup=()):
         self.process = subprocess.Popen(
-            [sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+            [sys.argv[1]],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
         )
         for line in setup:
             assert self.ask(f"setup {line}") == "ok"

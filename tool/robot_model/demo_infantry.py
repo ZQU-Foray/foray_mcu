@@ -159,6 +159,7 @@ class Sil:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
             bufsize=1,
         )
         reply = self.ask(f"init {group} {feedback}")

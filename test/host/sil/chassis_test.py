@@ -40,6 +40,7 @@ def simulate(group, feedback, pose=(0, 0, 0, 0)):
         [sys.argv[1]],
         input="\n".join(lines + ["quit", ""]),
         text=True,
+        encoding="utf-8",
         capture_output=True,
         check=True,
     )

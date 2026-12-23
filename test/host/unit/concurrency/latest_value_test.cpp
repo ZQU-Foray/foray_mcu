@@ -121,18 +121,20 @@ void one_writer_many_readers(Fill fill, Verify verify)
 {
     concurrency::LatestValue<Msg> box;
     std::atomic<bool> done{false};
+    std::atomic<int> started{0}; // 读者都读过一次以后才开始写：并行跑全套测试时线程可能很晚才被调度
     std::vector<ReaderResult> results(STRESS_READERS, ReaderResult{0U, 0U, 0U});
 
     std::vector<std::thread> readers;
     for (int r = 0; r < STRESS_READERS; ++r)
     {
         readers.emplace_back(
-            [&box, &done, &verify, &result = results[static_cast<std::size_t>(r)]]
+            [&box, &done, &started, &verify, &result = results[static_cast<std::size_t>(r)]]
             {
                 const Msg zero{};
                 std::uint32_t last = 0U;
                 Msg msg{};
-                while (!done.load(std::memory_order_relaxed))
+                bool first = true;
+                do
                 {
                     const std::uint32_t version = box.read(msg);
                     ++result.reads;
@@ -147,8 +149,17 @@ void one_writer_many_readers(Fill fill, Verify verify)
                         ++result.backwards;
                     }
                     last = version;
-                }
+                    if (first)
+                    {
+                        first = false;
+                        started.fetch_add(1, std::memory_order_relaxed);
+                    }
+                } while (!done.load(std::memory_order_relaxed));
             });
+    }
+    while (started.load(std::memory_order_relaxed) < STRESS_READERS)
+    {
+        std::this_thread::yield();
     }
 
     for (std::uint32_t k = 1U; k <= STRESS_WRITES; ++k)
