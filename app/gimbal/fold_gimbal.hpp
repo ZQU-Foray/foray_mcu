@@ -6,6 +6,7 @@
 #include "gimbal/fold_posture.hpp"
 #include "gimbal/joint_excitation.hpp"
 #include "gimbal/joint_lqr_eso.hpp"
+#include "gimbal/stall_guard.hpp"
 #include "hal/os/clock.hpp"
 #include "lib/kinematics/four_bar.hpp"
 #include "lib/kinematics/serial_chain.hpp"
@@ -46,6 +47,9 @@ namespace gimbal
  *   控制律按 `law[i]` 选：0 是 `AxisLoop`（串级 PID，冻结，验收后删），1 是 `JointLqrEso`（LQR + ESO，
  *   b₀ 按当前折叠电机角在 `inertia` 表里插值）。在线切换的那一拍清掉新控制律的状态。
  *   这一轮没有新姿态时不重复积分，重发上一拍的力矩。
+ * - 卡滞：大小 yaw 与 pitch 各一个 `StallGuard`（判据见那里），判为卡滞后目标停在卡住的位置、不再顶着力矩上限，
+ *   pitch 的世界系目标同时写回；往回推（或折叠目标往回走）就解除，重新使能、激励结束时也解除。
+ *   折叠电机的卡住由 `FoldPosture` 判（`fold_stalled`）。
  * - 观测：每轮发布 `gimbal.state`：yaw 关节是大 yaw（底盘跟随把它拉向 0）；`spin_permitted` 只在正在出力、
  *   展开锁止且姿态管理空闲（没有在收起、没有在等底盘停转）时为真，仲裁据此批准小陀螺；`spin_pending` 在正在出力、
  *   正在展开时为真，仲裁让这期间的小陀螺请求等着。
@@ -302,6 +306,7 @@ class FoldGimbal final
         float maximum_target_rate;                                // rad/s，ABSOLUTE 平滑与 RATE 的角速度上限
         float maximum_yaw_lead_rad;               // RATE：yaw 目标最多领先枪管当前指向这么多
         float pitch_deceleration_rad_per_second2; // pitch 跟瞄准时往展开范围端点走，按这个减速度提前减速
+        StallGuard::Parameters stall; // 大小 yaw 与 pitch 的卡滞判定（折叠电机由 FoldPosture 管）
         hal::os::Microseconds attitude_timeout_us; // 姿态这么久没更新就停
         hal::os::Microseconds enable_timeout_us;   // ENABLING 这么久没确认就回 DISABLED
         hal::os::Microseconds command_timeout_us; // 这么久收不到 command.gimbal 就按 HOLD（展开请求保持最后一次）
@@ -347,9 +352,10 @@ class FoldGimbal final
         FoldPosture::Stage stage;
         float fold_rad;
         float follow_bound_rad;
-        bool aiming;      // 小 yaw 在跟瞄准目标（不在折叠过渡）
-        bool pitch_free;  // pitch 在跟瞄准目标（只在展开锁止时）
-        bool fold_paused; // 折叠移动因 pitch 或小 yaw 跟不上停着
+        bool aiming;       // 小 yaw 在跟瞄准目标（不在折叠过渡）
+        bool pitch_free;   // pitch 在跟瞄准目标（只在展开锁止时）
+        bool fold_paused;  // 折叠移动因 pitch 或小 yaw 跟不上、底盘在转而停着
+        bool fold_stalled; // 折叠电机卡住：停在卡住的位置，等折叠请求改变
         bool spin_permitted;
         bool spin_pending;      // 正在展开，展开完就许可小陀螺
         FoldPosture::Lock lock; // 展开锁止的细分状态：一直停在 CONFIRMING 就是折叠没到位或卡住
@@ -366,6 +372,8 @@ class FoldGimbal final
         std::array<bool, JOINT_COUNT> online;
         std::array<bool, JOINT_COUNT> fault;
         std::array<bool, JOINT_COUNT> enabled;
+        std::array<bool, JOINT_COUNT> stalled; // 判为卡滞、目标停在卡住的位置（折叠电机见 fold_stalled）
+        std::array<std::uint32_t, JOINT_COUNT> stall_count; // 判为卡滞的次数（折叠电机按 FoldPosture 的计数）
         std::uint32_t enable_failure_count;
     };
 
@@ -441,6 +449,8 @@ class FoldGimbal final
     JointExcitation excitation_{};
     record::Recorder<CaptureSample> capture_{};
     std::array<AxisLoop, JOINT_COUNT> loops_{};
+    std::array<StallGuard, JOINT_COUNT> stall_{}; // 折叠电机那一个不用
+    std::uint32_t fold_stall_seen_{0U};           // 已处理过的折叠卡住次数
     std::array<JointLqrEso, JOINT_COUNT> lqr_{};
     std::array<float, JOINT_COUNT> compensation_{};
     std::array<float, JOINT_COUNT> inertia_{};

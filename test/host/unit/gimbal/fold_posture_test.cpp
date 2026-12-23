@@ -51,6 +51,8 @@ FoldPosture::Parameters parameters()
     p.transition_barrel_pitch_rad = 0.0F; // 过渡时枪管水平
     p.transition_tracking_tolerance_rad = 0.12F;
     p.transition_tracking_time_s = 0.05F;
+    p.fold_stall_time_s = 0.5F;
+    p.settle_timeout_s = 2.0F;
     return p;
 }
 
@@ -724,6 +726,77 @@ void test_transition_chassis_turning()
     assert(!out.transition_paused);
 }
 
+// 折叠电机卡住：移动时跟不上曲线 0.5 s 判为卡住，曲线停在电机当时的位置；请求不变就一直停着，掉头解除
+void test_fold_stall()
+{
+    FoldPosture posture = make();
+    FoldPosture::Measurement m = at(0, 0, 0, 0);
+    FoldPosture::Output out{};
+    for (int tick = 0;
+         tick < 600 && !(out.stage == Stage::MOVE && out.joints[FoldPosture::FOLD_MOTOR].angle_rad > 0.3F);
+         ++tick)
+    {
+        assert(posture.step(request(true), m, DT, out));
+        follow(m, out);
+    }
+    assert(out.stage == Stage::MOVE && !out.fold_stalled);
+    const float stuck = m.angle_rad[FoldPosture::FOLD_MOTOR];
+    int ticks = 0;
+    for (; ticks < 2000 && !out.fold_stalled; ++ticks)
+    {
+        assert(posture.step(request(true), m, DT, out));
+        follow(m, out);
+        m.angle_rad[FoldPosture::FOLD_MOTOR] = stuck;
+        m.rate[FoldPosture::FOLD_MOTOR] = 0.0F;
+    }
+    assert(out.fold_stalled && out.fold_stall_count == 1U && out.stage == Stage::MOVE && out.fold == Fold::DEPLOYING);
+    assert(ticks > 500 && ticks < 700); // 差到 0.12 rad 用几十毫秒，再持续 0.5 s
+    assert(near(out.joints[FoldPosture::FOLD_MOTOR].angle_rad, stuck) &&
+           out.joints[FoldPosture::FOLD_MOTOR].rate == 0.0F);
+    assert(!out.pitch_free && !out.locked);
+    // 请求不变：一直停着，电机松开了也不自己接着走
+    for (int i = 0; i < 1000; ++i)
+    {
+        assert(posture.step(request(true), m, DT, out));
+        follow(m, out);
+    }
+    assert(out.fold_stalled && near(out.joints[FoldPosture::FOLD_MOTOR].angle_rad, stuck) && out.stage == Stage::MOVE);
+    // 掉头收起：解除，从卡住的位置往回走完
+    run_until(posture, m, request(false), Fold::STOWED, out);
+    assert(!out.fold_stalled && out.fold_stall_count == 1U);
+    // 再展开：照常完成
+    run_until(posture, m, request(true), Fold::DEPLOYED, out);
+    assert(!out.fold_stalled && out.fold_stall_count == 1U);
+}
+
+// 到位保持超时：电机停在容差外（提前顶住撞块）2 s 判为卡住，不再顶着；掉头解除
+void test_settle_timeout()
+{
+    FoldPosture posture = make();
+    FoldPosture::Measurement m = at(0, 0, 0, 0);
+    FoldPosture::Output out{};
+    for (int tick = 0; tick < 5000 && out.stage != Stage::SETTLE; ++tick)
+    {
+        assert(posture.step(request(true), m, DT, out));
+        follow(m, out);
+    }
+    assert(out.stage == Stage::SETTLE);
+    const float stuck = DEPLOYED_MOTOR - 0.05F; // 容差 0.02 之外
+    int ticks = 0;
+    for (; ticks < 5000 && !out.fold_stalled; ++ticks)
+    {
+        assert(posture.step(request(true), m, DT, out));
+        follow(m, out);
+        m.angle_rad[FoldPosture::FOLD_MOTOR] = stuck;
+        m.rate[FoldPosture::FOLD_MOTOR] = 0.0F;
+    }
+    assert(out.fold_stalled && out.stage == Stage::SETTLE && out.fold == Fold::DEPLOYING);
+    assert(ticks >= 1995 && ticks <= 2005);
+    assert(near(out.joints[FoldPosture::FOLD_MOTOR].angle_rad, stuck) && !out.locked && !out.pitch_free);
+    run_until(posture, m, request(false), Fold::STOWED, out);
+    assert(!out.fold_stalled);
+}
+
 } // namespace
 
 int main()
@@ -744,6 +817,8 @@ int main()
     test_pitch_locked_while_folding();
     test_transition_stall();
     test_transition_chassis_turning();
+    test_fold_stall();
+    test_settle_timeout();
     test_at_deployed();
     return 0;
 }

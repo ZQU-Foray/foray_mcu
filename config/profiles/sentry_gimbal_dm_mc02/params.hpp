@@ -168,8 +168,11 @@ inline constexpr gimbal::DualYawGimbal::Parameters GIMBAL = []
     p.maximum_target_rate = 6.0F; // 目标转动速度上限 rad/s（自瞄吸过去的速度、手动角速度的钳位）
     p.maximum_yaw_lead_rad = 1.57F;               // RATE：yaw 目标最多领先枪管 90°
     p.pitch_deceleration_rad_per_second2 = 10.0F; // 往端点走时提前减速（仿真里定的）
-    p.attitude_timeout_us = 10000U;               // 10 ms 没有新姿态就停
-    p.enable_timeout_us = 200000U;                // 200 ms 没确认就回 DISABLED
+    // 关节卡滞：力矩到限幅的 95%、角速度不超过 0.2 rad/s、误差超过 0.1 rad，同时持续 0.5 s 就停在卡住的位置，
+    // 往回推就解除（仿真值，上车核对正常大动作时不会误判）
+    p.stall = {0.95F, 0.2F, 0.1F, 0.5F};
+    p.attitude_timeout_us = 10000U; // 10 ms 没有新姿态就停
+    p.enable_timeout_us = 200000U;  // 200 ms 没确认就回 DISABLED
     p.command_timeout_us = 20000U; // 20 ms 收不到 command.gimbal 就按 HOLD（仲裁同一个任务里每轮都发）
     // 关节的方向与零点还是占位：false 时云台一直不出力（报 UNCALIBRATED），放开安全门也不动。
     // 用 joint_calibrate.py 标好、填进 GIMBAL_MECHANICS 之后改成 true

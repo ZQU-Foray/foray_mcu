@@ -132,6 +132,7 @@ DualYawGimbal::Parameters gimbal_parameters()
     p.maximum_target_rate = 6.0F;
     p.maximum_yaw_lead_rad = 1.57F;
     p.pitch_deceleration_rad_per_second2 = 10.0F;
+    p.stall = sentry_gimbal_profile::GIMBAL.stall; // 卡滞判定同 profile
     p.attitude_timeout_us = 10000U;
     p.enable_timeout_us = 200000U;
     p.command_timeout_us = 20000U;

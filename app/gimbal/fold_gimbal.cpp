@@ -103,8 +103,8 @@ bool FoldGimbal::init(const Config &config) noexcept
         }
     }
     if (!positive(p.maximum_target_rate) || !positive(p.maximum_yaw_lead_rad) ||
-        !positive(p.pitch_deceleration_rad_per_second2) || p.attitude_timeout_us == 0U || p.enable_timeout_us == 0U ||
-        p.command_timeout_us == 0U || !inertia_valid(p.inertia))
+        !positive(p.pitch_deceleration_rad_per_second2) || !StallGuard::valid(p.stall) || p.attitude_timeout_us == 0U ||
+        p.enable_timeout_us == 0U || p.command_timeout_us == 0U || !inertia_valid(p.inertia))
     {
         return false;
     }
@@ -428,6 +428,10 @@ void FoldGimbal::enter_running(const Derived &derived) noexcept
     {
         loop.reset();
     }
+    for (StallGuard &guard : stall_)
+    {
+        guard.reset();
+    }
     posture_.reset(derived.posture);
     yaw_target_rad_ = derived.barrel_yaw_rad;
     pitch_target_rad_ = derived.barrel_pitch_rad;
@@ -544,6 +548,42 @@ void FoldGimbal::run(hal::os::Microseconds now, const Derived &derived) noexcept
     if (!posture_output_.pitch_free || std::fabs(achieved - request.pitch_rad) > CLAMP_TOLERANCE_RAD)
     {
         pitch_target_rad_ = achieved + derived.tilt_rad;
+        pitch_rate_feedforward_ = 0.0F;
+    }
+
+    // 卡滞：大小 yaw 与 pitch 的目标停在卡住的位置，不再顶着力矩上限。pitch 还往卡住的方向推时世界系目标写回，
+    // 往回推的不写回，攒够解除的距离就照常跟踪
+    const bool pitch_pushing_into =
+        stall_[FoldPosture::PITCH].pushing_into(posture_output_.joints[FoldPosture::PITCH].angle_rad);
+    constexpr std::array<std::size_t, 3U> GUARDED{FoldPosture::BIG_YAW, FoldPosture::SMALL_YAW, FoldPosture::PITCH};
+    for (const std::size_t joint : GUARDED)
+    {
+        FoldPosture::Target &target = posture_output_.joints[joint];
+        const StallGuard::Output guarded = stall_[joint].update(config_.parameters.stall,
+                                                                dt_seconds_,
+                                                                target.angle_rad,
+                                                                target.rate,
+                                                                derived.posture.angle_rad[joint],
+                                                                derived.posture.rate[joint],
+                                                                torque_[joint],
+                                                                config_.parameters.torque_limit_newton_meter[joint]);
+        target = FoldPosture::Target{guarded.angle_rad, guarded.rate};
+        if (guarded.latched)
+        {
+            loops_[joint].reset();
+            lqr_[joint].reset();
+        }
+    }
+    if (posture_output_.fold_stall_count != fold_stall_seen_)
+    {
+        // 折叠电机刚判为卡住：同样清掉它的控制律状态
+        fold_stall_seen_ = posture_output_.fold_stall_count;
+        loops_[FoldPosture::FOLD_MOTOR].reset();
+        lqr_[FoldPosture::FOLD_MOTOR].reset();
+    }
+    if (pitch_pushing_into && stall_[FoldPosture::PITCH].stalled())
+    {
+        pitch_target_rad_ = stall_[FoldPosture::PITCH].held_rad() + posture_output_.fold_rad + derived.tilt_rad;
         pitch_rate_feedforward_ = 0.0F;
     }
 
@@ -769,6 +809,7 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
     report_.aiming = posture_output_.aiming;
     report_.pitch_free = posture_output_.pitch_free;
     report_.fold_paused = posture_output_.transition_paused;
+    report_.fold_stalled = posture_output_.fold_stalled;
     report_.spin_permitted = spin_permitted_;
     report_.spin_pending = spin_pending_;
     report_.lock = posture_output_.lock;
@@ -778,6 +819,10 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
         const device::JointState &joint_state = motor.state();
         report_.joint_rad[joint] = joint_state.position_rad;
         report_.joint_target_rad[joint] = posture_output_.joints[joint].angle_rad;
+        report_.stalled[joint] =
+            joint == FoldPosture::FOLD_MOTOR ? posture_output_.fold_stalled : stall_[joint].stalled();
+        report_.stall_count[joint] =
+            joint == FoldPosture::FOLD_MOTOR ? posture_output_.fold_stall_count : stall_[joint].count();
         report_.torque_newton_meter[joint] = torque_[joint];
         report_.gravity_newton_meter[joint] = gravity_[joint];
         report_.compensation_newton_meter[joint] = compensation_[joint];

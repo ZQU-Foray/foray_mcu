@@ -5,6 +5,7 @@
 #include "gimbal/axis_loop.hpp"
 #include "gimbal/joint_excitation.hpp"
 #include "gimbal/joint_lqr_eso.hpp"
+#include "gimbal/stall_guard.hpp"
 #include "gimbal/yaw_split.hpp"
 #include "hal/os/clock.hpp"
 #include "lib/kinematics/serial_chain.hpp"
@@ -46,8 +47,10 @@ namespace gimbal
  *   钳到 `torque_limit_newton_meter`（不超过关节能力）。控制律按 `law[i]` 选：0 是 `AxisLoop`（串级 PID），
  *   1 是 `JointLqrEso`（LQR + ESO，b₀ 取 `inertia` 里这个关节的等效惯量）。在线切换的那一拍清掉新控制律的状态。
  *   这一轮没有新姿态时不重复积分，重发上一拍的力矩。
- * - 观测：每轮发布 `gimbal.state`：yaw 关节是大 yaw（底盘跟随把它拉向 0）；`spin_permitted` 在正在出力时为真
- *  （没有折叠，不用等形态）。
+ * - 卡滞：每个关节一个 `StallGuard`（判据见那里）。判为卡滞后目标停在卡住的位置、不再顶着力矩上限，
+ *   pitch 的世界系目标同时写回；往回推就解除，重新使能、激励结束时也解除。`Report::stalled` 与 `stall_count` 可看。
+ * - 观测：每轮发布 `gimbal.state`：yaw 关节是大 yaw（底盘跟随把它拉向 0）；`spin_permitted` 与 `follow_permitted`
+ *   在正在出力时为真（没有折叠，不用等形态）。
  * - 调试接口：三个控制律的参数是 `param::Group<Tunable>`，下一份新姿态时统一检查、统一生效，无效时整块拒绝。
  *
  * @note 在拥有这条 CAN 总线的任务里使用（收 → 仲裁 → 算 → 安全门 → 发）。能力零 RTOS。
@@ -258,7 +261,8 @@ class DualYawGimbal final
         Range small_yaw_range; // 小 yaw 行程（关节角），要含 0
         Range pitch_range;     // pitch 关节范围，低头为正
         float pitch_deceleration_rad_per_second2; // pitch 目标往范围端点走时按这个减速度提前减速，到端点速度为零
-        Chain::Config chain;                      // 关节顺序同上；基座是底盘系
+        StallGuard::Parameters stall;                             // 关节卡滞判定，三个关节共用
+        Chain::Config chain;                                      // 关节顺序同上；基座是底盘系
         std::array<float, JOINT_COUNT> torque_limit_newton_meter; // 关节侧，不超过关节的 maximum_torque_newton_meter()
         float maximum_target_rate;                                // rad/s，ABSOLUTE 平滑与 RATE 的角速度上限
         float maximum_yaw_lead_rad;                // RATE：yaw 目标最多领先枪管当前指向这么多
@@ -315,6 +319,8 @@ class DualYawGimbal final
         std::array<bool, JOINT_COUNT> online;
         std::array<bool, JOINT_COUNT> fault;
         std::array<bool, JOINT_COUNT> enabled;
+        std::array<bool, JOINT_COUNT> stalled;              // 判为卡滞、目标停在卡住的位置
+        std::array<std::uint32_t, JOINT_COUNT> stall_count; // 判为卡滞的次数
         std::uint32_t enable_failure_count;
     };
 
@@ -391,6 +397,7 @@ class DualYawGimbal final
     JointExcitation excitation_{};
     record::Recorder<CaptureSample> capture_{};
     std::array<AxisLoop, JOINT_COUNT> loops_{};
+    std::array<StallGuard, JOINT_COUNT> stall_{};
     std::array<JointLqrEso, JOINT_COUNT> lqr_{};
     std::array<float, JOINT_COUNT> compensation_{};
     std::array<float, JOINT_COUNT> joint_target_rad_{};

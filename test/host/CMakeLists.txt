@@ -425,7 +425,7 @@ host_test(fold_gimbal NO_TEST
     SOURCES unit/gimbal/fold_gimbal_test.cpp
     LINK app_gimbal driver_motor_dji platform_mock)
 foreach(scenario enable gravity tilt spin_permitted rate_limits tuning reject lqr feedback_loss uncalibrated
-        excitation excitation_posture)
+        excitation excitation_posture stall)
     add_test(NAME fold_gimbal_${scenario} COMMAND test_fold_gimbal ${scenario})
 endforeach()
 # 双 yaw 云台能力（哨兵）：三个关节用 JointLink 直接接到假电机上，场景按参数分进程运行
@@ -433,7 +433,7 @@ host_test(dual_yaw_gimbal NO_TEST
     SOURCES unit/gimbal/dual_yaw_gimbal_test.cpp
     LINK app_gimbal driver_motor_dji platform_mock)
 foreach(scenario enable gravity tilt follow spin_permitted rate_limits approach_range tuning reject lqr
-        feedback_loss uncalibrated excitation)
+        feedback_loss uncalibrated excitation stall)
     add_test(NAME dual_yaw_gimbal_${scenario} COMMAND test_dual_yaw_gimbal ${scenario})
 endforeach()
 # 步兵整车的软件在环：协议回归只需 Python 标准库，完整物理仿真由 demo_infantry.py 驱动。

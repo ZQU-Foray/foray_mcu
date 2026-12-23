@@ -58,6 +58,7 @@ DualYawGimbal::Parameters parameters()
     p.maximum_target_rate = 6.0F;
     p.maximum_yaw_lead_rad = YAW_LEAD;
     p.pitch_deceleration_rad_per_second2 = 10.0F;
+    p.stall = {0.95F, 0.2F, 0.1F, 0.5F};
     p.attitude_timeout_us = ATTITUDE_TIMEOUT;
     p.enable_timeout_us = 200000U;
     p.command_timeout_us = 100000U;
@@ -566,6 +567,76 @@ int scenario_reject(Publishers &)
 
 } // namespace
 
+// 卡滞：pitch 卡住不动、顶着力矩上限 0.5 s 后目标停在卡住的位置，不再顶；还往那边推就一直停着，往回推解除
+int scenario_stall(Publishers &publishers)
+{
+    Rig rig{publishers};
+    DualYawGimbal::Parameters p = parameters();
+    p.torque_limit_newton_meter = {4.0F, 4.0F, 4.0F}; // 比 PID 的输出上限 5 小：顶住时到得了限幅
+    assert(rig.init(p));
+    rig.run(3);
+    const DualYawGimbal::Report &report = rig.gimbal.report();
+    assert(report.mode == DualYawGimbal::Mode::RUNNING);
+    rig.aim(GimbalMode::ABSOLUTE, 0.0F, PITCH_MAXIMUM); // 关节不动（follow 为假）
+    rig.run(300);
+    assert(!report.stalled[PITCH] && std::fabs(rig.torque[PITCH]) > 3.9F);
+    int ticks = 0;
+    for (; ticks < 1000 && !report.stalled[PITCH]; ++ticks)
+    {
+        rig.tick();
+    }
+    assert(report.stalled[PITCH] && report.stall_count[PITCH] == 1U && ticks > 150);
+    rig.run(2);
+    assert(near(report.joint_target_rad[PITCH], 0.0F, 1e-4F) && near(report.pitch_target_rad, 0.0F, 1e-3F));
+    assert(std::fabs(rig.torque[PITCH] - report.gravity_newton_meter[PITCH]) < 0.05F); // 只剩重力前馈
+    assert(!report.stalled[BIG] && !report.stalled[DualYawGimbal::SMALL_YAW]);
+    // 还往卡住的方向推：一直停着，不重新顶
+    rig.run(1000);
+    assert(report.stalled[PITCH] && report.stall_count[PITCH] == 1U);
+    assert(std::fabs(rig.torque[PITCH] - report.gravity_newton_meter[PITCH]) < 0.05F);
+    // 往回推：解除；关节能动了就照常跟上
+    rig.aim(GimbalMode::ABSOLUTE, 0.0F, -0.2F);
+    rig.run(10);
+    assert(!report.stalled[PITCH]);
+    rig.follow = true;
+    rig.run(500);
+    assert(near(report.barrel_pitch_rad, -0.2F, 0.01F) && !report.stalled[PITCH] && report.stall_count[PITCH] == 1U);
+    // 正常大动作（关节跟得上）不判卡滞
+    rig.aim(GimbalMode::ABSOLUTE, 2.0F, PITCH_MAXIMUM);
+    rig.run(2000);
+    for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+    {
+        assert(report.stall_count[joint] == (joint == PITCH ? 1U : 0U));
+    }
+    // 重新使能也解除
+    rig.follow = false;
+    rig.aim(GimbalMode::ABSOLUTE, 2.0F, -0.45F);
+    rig.run(1200);
+    assert(report.stalled[PITCH] && report.stall_count[PITCH] == 2U);
+    for (device::Joint &joint : rig.joints)
+    {
+        joint.set_inhibited(true);
+    }
+    rig.run(2);
+    for (device::Joint &joint : rig.joints)
+    {
+        joint.set_inhibited(false);
+    }
+    rig.run(5);
+    assert(report.mode == DualYawGimbal::Mode::RUNNING && !report.stalled[PITCH]);
+    // 参数无效（比例超过 1）被拒绝
+    p.stall.torque_ratio = 1.5F;
+    DualYawGimbal other{};
+    DualYawGimbal::Config config{};
+    for (std::size_t joint = 0U; joint < JOINTS; ++joint)
+    {
+        config.joints[joint] = &rig.joints[joint];
+    }
+    config.parameters = p;
+    assert(!other.init(config));
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     Publishers publishers{topics::imu::attitude.claim_publisher(),
@@ -577,7 +648,7 @@ int main(int argc, char **argv)
         std::fprintf(stderr,
                      "用法：%s "
                      "enable|gravity|tilt|follow|spin_permitted|rate_limits|tuning|reject|lqr|feedback_loss|"
-                     "uncalibrated|excitation\n",
+                     "uncalibrated|excitation|stall\n",
                      argv[0]);
         return 2;
     }
@@ -585,6 +656,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "enable") == 0)
     {
         return scenario_enable(publishers);
+    }
+    if (std::strcmp(scenario, "stall") == 0)
+    {
+        return scenario_stall(publishers);
     }
     if (std::strcmp(scenario, "gravity") == 0)
     {

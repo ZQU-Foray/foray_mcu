@@ -67,12 +67,15 @@ FoldGimbal::Parameters parameters()
     posture.transition_barrel_pitch_rad = 0.0F;
     posture.transition_tracking_tolerance_rad = 0.12F;
     posture.transition_tracking_time_s = 0.05F;
+    posture.fold_stall_time_s = 0.5F;
+    posture.settle_timeout_s = 2.0F;
     p.chain = infantry_gimbal::chain();
     p.inertia = FoldGimbal::InertiaTable{infantry_gimbal::INERTIA_MOTOR_RAD, infantry_gimbal::INERTIA};
     p.torque_limit_newton_meter = {7.0F, 7.0F, 7.0F, 7.0F};
     p.maximum_target_rate = 6.0F;
     p.maximum_yaw_lead_rad = YAW_LEAD;
     p.pitch_deceleration_rad_per_second2 = 10.0F;
+    p.stall = {0.95F, 0.2F, 0.1F, 0.5F};
     p.attitude_timeout_us = ATTITUDE_TIMEOUT;
     p.enable_timeout_us = 200000U;
     p.command_timeout_us = 100000U;
@@ -706,6 +709,49 @@ int scenario_excitation_posture(Publishers &publishers)
     return 0;
 }
 
+// 卡滞：展开锁止后 pitch 卡住不动，顶着力矩上限 0.5 s 后目标停在卡住的位置；世界系目标写回，往回推解除
+int scenario_stall(Publishers &publishers)
+{
+    Rig rig{publishers};
+    FoldGimbal::Parameters p = parameters();
+    p.torque_limit_newton_meter = {4.0F, 4.0F, 4.0F, 4.0F}; // 比 PID 的输出上限 5 小：顶住时到得了限幅
+    assert(rig.init(p));
+    rig.follow = true;
+    rig.run(3);
+    rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, true);
+    const FoldGimbal::Report &report = rig.gimbal.report();
+    for (int tick = 0; tick < 5000 && report.lock != FoldPosture::Lock::LOCKED; ++tick)
+    {
+        rig.tick();
+    }
+    assert(report.lock == FoldPosture::Lock::LOCKED && report.pitch_free);
+    const float level = report.barrel_pitch_rad;
+    const float joint = rig.angle[FoldPosture::PITCH];
+    rig.follow = false; // 关节都不动
+    rig.aim(GimbalMode::ABSOLUTE, report.barrel_yaw_rad, level + 0.3F, true);
+    int ticks = 0;
+    for (; ticks < 2000 && !report.stalled[FoldPosture::PITCH]; ++ticks)
+    {
+        rig.tick();
+    }
+    assert(report.stalled[FoldPosture::PITCH] && report.stall_count[FoldPosture::PITCH] == 1U && ticks > 500);
+    rig.run(2);
+    assert(near(report.joint_target_rad[FoldPosture::PITCH], joint, 1e-4F));
+    assert(near(report.pitch_target_rad, level, 2e-3F)); // 写回到卡住的指向
+    assert(std::fabs(rig.torque[FoldPosture::PITCH] - report.gravity_newton_meter[FoldPosture::PITCH]) < 0.05F);
+    assert(!report.fold_stalled && report.lock == FoldPosture::Lock::LOCKED && report.spin_permitted);
+    rig.run(1000);
+    assert(report.stalled[FoldPosture::PITCH] && report.stall_count[FoldPosture::PITCH] == 1U);
+    // 往回推（抬头）：解除
+    rig.aim(GimbalMode::ABSOLUTE, report.barrel_yaw_rad, level - 0.2F, true);
+    rig.run(5);
+    assert(!report.stalled[FoldPosture::PITCH]);
+    rig.follow = true;
+    rig.run(500);
+    assert(near(report.barrel_pitch_rad, level - 0.2F, 0.01F) && report.stall_count[FoldPosture::PITCH] == 1U);
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -720,7 +766,7 @@ int main(int argc, char **argv)
             stderr,
             "用法：%s "
             "enable|gravity|tilt|spin_permitted|rate_limits|tuning|reject|lqr|feedback_loss|uncalibrated|excitation|"
-            "excitation_posture\n",
+            "excitation_posture|stall\n",
             argv[0]);
         return 2;
     }
@@ -728,6 +774,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "enable") == 0)
     {
         return scenario_enable(publishers);
+    }
+    if (std::strcmp(scenario, "stall") == 0)
+    {
+        return scenario_stall(publishers);
     }
     if (std::strcmp(scenario, "gravity") == 0)
     {

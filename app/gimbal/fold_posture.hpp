@@ -38,6 +38,9 @@ namespace gimbal
  * - 折叠电机移动时持续核对 pitch 与小 yaw 的跟踪、底盘的实际转速：任一误差超过 `transition_tracking_tolerance_rad`
  *   或底盘转速到 `spin_stop_rate`，持续 `transition_tracking_time_s`，曲线停在当前位置（`transition_paused`），
  *   恢复同样久再接着走。收展期间云台报不许跟随，底盘只平移；转速检查管的是外力带转。
+ * - 折叠电机卡住：移动时电机测量与曲线差超过 `transition_tracking_tolerance_rad` 持续 `fold_stall_time_s`，
+ *   或到位保持 `settle_timeout_s` 还没完成，判为卡住（`fold_stalled`）：曲线停在电机当时的位置（不再顶着），
+ *   阶段不变，pitch 仍锁着、小陀螺与跟随都不许可。折叠请求改变（掉头）或重新使能才解除，从卡住的位置接着走。
  */
 class FoldPosture final
 {
@@ -107,6 +110,8 @@ class FoldPosture final
         float transition_barrel_pitch_rad; // pitch 锁着时枪管相对底盘平面的俯仰（低头为正），pitch 关节 = 它 − 折叠角
         float transition_tracking_tolerance_rad; // 折叠移动时 pitch、小 yaw 允许的跟踪误差
         float transition_tracking_time_s; // 误差超出（或回到容差内）持续这么久，曲线才停（或接着走）
+        float fold_stall_time_s;          // 折叠电机跟不上曲线持续这么久判为卡住
+        float settle_timeout_s;           // 到位保持这么久还没完成判为卡住
     };
 
     struct Request
@@ -147,8 +152,10 @@ class FoldPosture final
         bool aiming;                          // 小 yaw 在跟瞄准（过渡期间为 false）
         bool pitch_free;        // pitch 在跟瞄准（只在展开锁止时）；为 false 时 pitch 锁着
         bool transition_paused; // 折叠移动因 pitch 或小 yaw 跟不上、底盘在转而停着
-        bool locked;            // 展开锁止已按实测确认（小陀螺只在这时批准）
-        Lock lock;              // 锁止的细分状态，给观测用
+        bool fold_stalled;      // 折叠电机卡住，曲线停在卡住的位置，等折叠请求改变
+        std::uint32_t fold_stall_count;
+        bool locked; // 展开锁止已按实测确认（小陀螺只在这时批准）
+        Lock lock;   // 锁止的细分状态，给观测用
     };
 
     /** 检查参数并初始化四连杆。无效时返回 false，状态不变。 */
@@ -173,6 +180,7 @@ class FoldPosture final
 
   private:
     void start_transition(Fold fold) noexcept;
+    void stall_fold(float motor_rad) noexcept; // 折叠电机卡住：曲线停在电机当时的位置
     void advance_profile(float goal, float dt) noexcept;
     [[nodiscard]] float goal_motor() const noexcept;
     [[nodiscard]] Range small_yaw_range() const noexcept;
@@ -185,6 +193,10 @@ class FoldPosture final
     float profile_angle_{0.0F}; // 折叠电机曲线的当前位置
     float profile_rate_{0.0F};
     float settle_elapsed_s_{0.0F};
+    float settle_total_s_{0.0F}; // 到位保持已经用了多久
+    bool fold_stalled_{false};
+    float fold_stall_elapsed_s_{0.0F}; // 折叠电机跟不上曲线的持续时间
+    std::uint32_t fold_stall_count_{0U};
     bool locked_{false};
     float lock_elapsed_s_{0.0F};   // 没锁止时：在展开位容差以内的持续时间
     float unlock_elapsed_s_{0.0F}; // 锁止时：在撤销区里的累计时间

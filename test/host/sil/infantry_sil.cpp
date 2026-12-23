@@ -109,6 +109,9 @@ FoldPosture::Parameters posture_parameters()
     p.transition_barrel_pitch_rad = 0.0F; // pitch 锁着（收起、折叠变化中）时枪管保持水平，收起时 pitch 关节就是 0
     p.transition_tracking_tolerance_rad = 0.12F; // 折叠移动时 pitch、小 yaw 的跟踪误差上限：仿真里正常最多 0.042 rad
     p.transition_tracking_time_s = 0.05F;
+    // 卡住判定同 profile
+    p.fold_stall_time_s = infantry_gimbal_profile::GIMBAL.posture.fold_stall_time_s;
+    p.settle_timeout_s = infantry_gimbal_profile::GIMBAL.posture.settle_timeout_s;
     return p;
 }
 
@@ -155,6 +158,7 @@ FoldGimbal::Parameters gimbal_parameters()
     p.maximum_target_rate = 6.0F;
     p.maximum_yaw_lead_rad = 1.57F;
     p.pitch_deceleration_rad_per_second2 = 10.0F;
+    p.stall = infantry_gimbal_profile::GIMBAL.stall; // 卡滞判定同 profile
     p.attitude_timeout_us = 10000U;
     p.enable_timeout_us = 200000U;
     p.command_timeout_us = 20000U;

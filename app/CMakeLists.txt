@@ -229,6 +229,8 @@ app_library(app_gimbal
     gimbal/joint_excitation.hpp
     gimbal/joint_lqr_eso.cpp
     gimbal/joint_lqr_eso.hpp
+    gimbal/stall_guard.cpp
+    gimbal/stall_guard.hpp
     gimbal/yaw_split.cpp
     gimbal/yaw_split.hpp)
 target_link_libraries(app_gimbal PUBLIC

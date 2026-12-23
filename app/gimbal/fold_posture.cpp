@@ -51,7 +51,7 @@ bool FoldPosture::init(const Parameters &parameters) noexcept
         !positive(p.settle_tolerance_rad) || !finite(p.settle_time_s) || p.settle_time_s < 0.0F ||
         !positive(p.spin_stop_rate) || !finite(p.transition_barrel_pitch_rad) || !finite(p.deployed_limit_motor_rad) ||
         !positive(p.transition_tracking_tolerance_rad) || !finite(p.transition_tracking_time_s) ||
-        p.transition_tracking_time_s < 0.0F)
+        p.transition_tracking_time_s < 0.0F || !positive(p.fold_stall_time_s) || !positive(p.settle_timeout_s))
     {
         return false;
     }
@@ -109,6 +109,9 @@ void FoldPosture::reset(const Measurement &measurement) noexcept
     const float near = 2.0F * parameters_.settle_tolerance_rad;
     profile_rate_ = 0.0F;
     settle_elapsed_s_ = 0.0F;
+    settle_total_s_ = 0.0F;
+    fold_stalled_ = false;
+    fold_stall_elapsed_s_ = 0.0F;
     paused_ = false;
     tracking_elapsed_s_ = 0.0F;
     // 停在展开位附近只表示"从这里接着保持"，锁止要按实测重新确认（见 update_lock）
@@ -232,6 +235,10 @@ void FoldPosture::start_transition(const Fold fold) noexcept
     const Fold previous = fold_;
     fold_ = fold;
     settle_elapsed_s_ = 0.0F;
+    settle_total_s_ = 0.0F;
+    // 掉头：从卡住的位置往另一头走
+    fold_stalled_ = false;
+    fold_stall_elapsed_s_ = 0.0F;
     if (previous == Fold::DEPLOYED)
     {
         // 离开展开位：底盘可能还在小陀螺，先等它停
@@ -246,6 +253,17 @@ void FoldPosture::start_transition(const Fold fold) noexcept
         // 过渡中途掉头：曲线从当前位置继续，只是换了终点
         stage_ = Stage::MOVE;
     }
+}
+
+void FoldPosture::stall_fold(const float motor_rad) noexcept
+{
+    fold_stalled_ = true;
+    fold_stall_elapsed_s_ = 0.0F;
+    profile_angle_ = motor_rad;
+    profile_rate_ = 0.0F;
+    paused_ = false;
+    tracking_elapsed_s_ = 0.0F;
+    ++fold_stall_count_;
 }
 
 void FoldPosture::advance_profile(const float goal, const float dt) noexcept
@@ -374,6 +392,20 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
         break;
     case Stage::MOVE:
     {
+        if (fold_stalled_)
+        {
+            profile_rate_ = 0.0F;
+            break;
+        }
+        // 折叠电机自己跟不上曲线：判为卡住，曲线停在电机当时的位置
+        const bool lagging =
+            std::fabs(measurement.angle_rad[FOLD_MOTOR] - profile_angle_) > p.transition_tracking_tolerance_rad;
+        fold_stall_elapsed_s_ = lagging ? fold_stall_elapsed_s_ + dt : 0.0F;
+        if (fold_stall_elapsed_s_ >= p.fold_stall_time_s)
+        {
+            stall_fold(measurement.angle_rad[FOLD_MOTOR]);
+            break;
+        }
         // pitch（目标是枪管保持过渡俯仰）或小 yaw（目标回中）跟不上、底盘被外力带着转：曲线停在当前位置，好了再走
         const float pitch_error = std::fabs(measurement.angle_rad[PITCH] - (p.transition_barrel_pitch_rad - fold));
         const float small_yaw_error = std::fabs(measurement.angle_rad[SMALL_YAW]);
@@ -396,10 +428,22 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
         {
             stage_ = Stage::SETTLE;
             settle_elapsed_s_ = 0.0F;
+            settle_total_s_ = 0.0F;
         }
         break;
     }
     case Stage::SETTLE:
+        if (fold_stalled_)
+        {
+            break;
+        }
+        settle_total_s_ += dt;
+        if (settle_total_s_ >= p.settle_timeout_s)
+        {
+            // 到位保持一直完成不了（卡在半路、顶着撞块）：不再顶着
+            stall_fold(measurement.angle_rad[FOLD_MOTOR]);
+            break;
+        }
         if (std::fabs(measurement.angle_rad[FOLD_MOTOR] - goal_motor()) <= p.settle_tolerance_rad)
         {
             settle_elapsed_s_ += dt;
@@ -496,6 +540,8 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
     output.aiming = aiming;
     output.pitch_free = pitch_free;
     output.transition_paused = paused_;
+    output.fold_stalled = fold_stalled_;
+    output.fold_stall_count = fold_stall_count_;
     output.locked = locked_;
     output.lock = lock_;
     return true;

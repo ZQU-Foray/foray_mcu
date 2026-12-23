@@ -63,8 +63,8 @@ bool DualYawGimbal::init(const Config &config) noexcept
         }
     }
     if (!positive(p.maximum_target_rate) || !positive(p.maximum_yaw_lead_rad) ||
-        !positive(p.pitch_deceleration_rad_per_second2) || p.attitude_timeout_us == 0U || p.enable_timeout_us == 0U ||
-        p.command_timeout_us == 0U || !valid(p.small_yaw_range) || !valid(p.pitch_range) ||
+        !positive(p.pitch_deceleration_rad_per_second2) || !StallGuard::valid(p.stall) || p.attitude_timeout_us == 0U ||
+        p.enable_timeout_us == 0U || p.command_timeout_us == 0U || !valid(p.small_yaw_range) || !valid(p.pitch_range) ||
         p.small_yaw_range.minimum_rad > 0.0F || p.small_yaw_range.maximum_rad < 0.0F)
     {
         return false;
@@ -384,6 +384,10 @@ void DualYawGimbal::enter_running(const Derived &derived) noexcept
     {
         loop.reset();
     }
+    for (StallGuard &guard : stall_)
+    {
+        guard.reset();
+    }
     yaw_split_.reset(derived.angle_rad[BIG_YAW]);
     yaw_target_rad_ = derived.barrel_yaw_rad;
     pitch_target_rad_ = derived.barrel_pitch_rad;
@@ -500,8 +504,34 @@ void DualYawGimbal::run(hal::os::Microseconds now, const Derived &derived) noexc
         pitch_rate_feedforward_ = pitch_rate;
     }
 
-    const std::array<float, JOINT_COUNT> target_angle{yaw_output.big_yaw_rad, yaw_output.small_yaw_rad, pitch_joint};
-    const std::array<float, JOINT_COUNT> target_rate{yaw_output.big_yaw_rate, yaw_output.small_yaw_rate, pitch_rate};
+    std::array<float, JOINT_COUNT> target_angle{yaw_output.big_yaw_rad, yaw_output.small_yaw_rad, pitch_joint};
+    std::array<float, JOINT_COUNT> target_rate{yaw_output.big_yaw_rate, yaw_output.small_yaw_rate, pitch_rate};
+    // 卡滞：目标停在卡住的位置，不再顶着力矩上限。pitch 还往卡住的方向推时世界系目标写回（摇杆一直推也不累积），
+    // 往回推的不写回，攒够解除的距离就照常跟踪
+    const bool pitch_pushing_into = stall_[PITCH].pushing_into(target_angle[PITCH]);
+    for (std::size_t joint = 0U; joint < JOINT_COUNT; ++joint)
+    {
+        const StallGuard::Output guarded = stall_[joint].update(config_.parameters.stall,
+                                                                dt_seconds_,
+                                                                target_angle[joint],
+                                                                target_rate[joint],
+                                                                derived.angle_rad[joint],
+                                                                derived.rate[joint],
+                                                                torque_[joint],
+                                                                config_.parameters.torque_limit_newton_meter[joint]);
+        target_angle[joint] = guarded.angle_rad;
+        target_rate[joint] = guarded.rate;
+        if (guarded.latched)
+        {
+            loops_[joint].reset();
+            lqr_[joint].reset();
+        }
+    }
+    if (pitch_pushing_into && stall_[PITCH].stalled())
+    {
+        pitch_target_rad_ = stall_[PITCH].held_rad() + derived.tilt_rad;
+        pitch_rate_feedforward_ = 0.0F;
+    }
     drive(target_angle, target_rate, derived);
 }
 
@@ -712,6 +742,8 @@ void DualYawGimbal::finish(hal::os::Microseconds now, const Derived &derived) no
         const device::JointState &joint_state = motor.state();
         report_.joint_rad[joint] = joint_state.position_rad;
         report_.joint_target_rad[joint] = joint_target_rad_[joint];
+        report_.stalled[joint] = stall_[joint].stalled();
+        report_.stall_count[joint] = stall_[joint].count();
         report_.torque_newton_meter[joint] = torque_[joint];
         report_.gravity_newton_meter[joint] = gravity_[joint];
         report_.compensation_newton_meter[joint] = compensation_[joint];
