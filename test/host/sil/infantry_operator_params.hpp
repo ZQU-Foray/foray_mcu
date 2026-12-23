@@ -71,10 +71,10 @@ inline constexpr command::Parameters COMMAND = []
 
 // 遥控：只有拨杆的布局（ET08A + RF206S，8 个通道；台架上用 ET16S 按同样的通道设）。
 // 通道号从 0 起（遥控器上的第 n 条是 n − 1 号）：0 右摇杆左右（副翼），1 右摇杆上下（升降），2 左摇杆上下（油门），
-// 3 左摇杆左右（方向），4–7 拨杆 1–4（1、3 三档，2、4 两档）。原始值两端 321 / 1663、回中 992（ET16S 实测，ET08A 到手后复核）。
-// 约定摇杆向右、向上为正。2026-12-22 ET16S 按这个布局设好、各通道反向都是"正常"时上板实测：只有右摇杆往上推
-// 原始值变小（inverted）；四个拨杆拨到最上面是 321、中间 992、最下面 1663，所以原始值小的一档记作 UP。
-// 门限取相邻两档的中点。
+// 3 左摇杆左右（方向），4–7 拨杆 1–4（1、3 三档，2、4 两档）。原始值两端 353 / 1694、回中 1024（新遥控器上板实测）。
+// 约定摇杆向右、向上为正。2026-12-22 新遥控器按这个布局设好后上板实测：只有右摇杆往上推原始值变小（inverted）；
+// 四个拨杆拨到最上面是 353、中间 1024、最下面 1694，所以原始值小的一档记作 UP。门限取相邻两档的中点。
+// 两档拨杆换档时会有约 50 ms 输出中间值（读成中档）：底盘拨杆的中档没有绑定，拨杆 4 的中档与下档同义，不影响。
 inline constexpr remote::Remote::Parameters REMOTE = []
 {
     remote::Remote::Parameters p{};
@@ -82,30 +82,30 @@ inline constexpr remote::Remote::Parameters REMOTE = []
     {
         remote::Remote::Stick s{};
         s.channel = channel;
-        s.minimum_raw = 321U;
-        s.center_raw = 992U;
-        s.maximum_raw = 1663U;
+        s.minimum_raw = 353U;
+        s.center_raw = 1024U;
+        s.maximum_raw = 1694U;
         s.inverted = inverted;
         s.deadband = 0.05F;
         return s;
     };
-    p.sticks[topics::STICK_RIGHT_X] = stick(0U, false); // 往右 1663
-    p.sticks[topics::STICK_RIGHT_Y] = stick(1U, true);  // 往上 321
-    p.sticks[topics::STICK_LEFT_Y] = stick(2U, false);  // 往上 1663
-    p.sticks[topics::STICK_LEFT_X] = stick(3U, false);  // 往右 1663
+    p.sticks[topics::STICK_RIGHT_X] = stick(0U, false); // 往右 1694
+    p.sticks[topics::STICK_RIGHT_Y] = stick(1U, true);  // 往上 353
+    p.sticks[topics::STICK_LEFT_Y] = stick(2U, false);  // 往上 1694
+    p.sticks[topics::STICK_LEFT_X] = stick(3U, false);  // 往右 1694
 
     // 拨杆 0–3：通道 4–7。拨杆 0、2 是三档，拨杆 1、3 是两档（只用两端，门限照样）
     for (std::uint8_t index = 0U; index < 4U; ++index)
     {
         p.switches[index].channel = static_cast<std::uint8_t>(4U + index);
-        p.switches[index].lower_raw = 656U;
-        p.switches[index].upper_raw = 1328U;
+        p.switches[index].lower_raw = 688U;
+        p.switches[index].upper_raw = 1359U;
         p.switches[index].low_position = topics::SwitchPosition::UP;
         p.switches[index].high_position = topics::SwitchPosition::DOWN;
     }
 
     p.frame_timeout_us = 100000U; // 100 ms 没有正常帧就当链路断了
-    // 两端 321 / 1663 外各留约 120 的余量（微调、换遥控器）；超出就当坏帧，接收机出错时整帧可能是 0
+    // 两端 353 / 1694 外留 153、106 的余量（微调、换遥控器）；超出就当坏帧，接收机出错时整帧可能是 0
     p.minimum_valid_raw = 200U;
     p.maximum_valid_raw = 1800U;
     return p;

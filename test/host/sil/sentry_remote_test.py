@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 FRAME_TICKS = 14  # 接收机约 14 ms 一帧
-LOW, CENTER, HIGH = 321, 992, 1663
+LOW, CENTER, HIGH = 353, 1024, 1694
 DISABLED, FOLLOW, SPIN, FREE = 0, 1, 2, 3
 # 通道从 0 起（哨兵云台 profile 的遥控布局）：四根摇杆，再是四个三档拨杆
 RIGHT_X, RIGHT_Y, LEFT_Y, LEFT_X = 0, 1, 2, 3

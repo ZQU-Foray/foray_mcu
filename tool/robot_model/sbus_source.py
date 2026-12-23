@@ -57,7 +57,7 @@ class Replay:
         pass
 
 
-LOW, CENTER, HIGH = 321, 992, 1663  # 摇杆两端与回中
+LOW, CENTER, HIGH = 353, 1024, 1694  # 摇杆两端与回中
 # 通道从 0 起，与云台 profile 的遥控布局一致：四根摇杆，再是四个三档拨杆（运行、底盘、瞄准、第四个）。
 # 摇杆：右摇杆往右、左摇杆往上、左摇杆往右是 HIGH，右摇杆往上是 LOW。拨杆拨到最上面是 LOW
 RIGHT_X, RIGHT_Y, LEFT_Y, LEFT_X = 0, 1, 2, 3
