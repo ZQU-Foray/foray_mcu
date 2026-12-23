@@ -25,6 +25,9 @@ struct JointRange
  *   发力矩脉冲（TORQUE_PULSE，开环），核对力矩与角度同号——合闸之前先做，符号反了闭环会直接冲到限位。
  * - **摆动**（`limp` = 0，POSITION_SWING）：被测关节的目标在"起点"与"起点 + 幅度"之间按 (1 − cos)/2 来回，
  *   其余关节锁在开始时的角度，都用现行控制律闭环。起止速度为 0；整数个周期后回到起点。
+ * - **匀速往返**（`limp` = 0，CONSTANT_SPEED）：同样在"起点"与"起点 + 幅度"之间来回，每半个周期按梯形速度走：
+ *   先加速 `RAMP_FRACTION` 的时间，匀速，再减速同样久。匀速段的转速 = |幅度| / ((1 − RAMP_FRACTION) × 半周期)。
+ *   辨识摩擦用：两档转速各走一段，粘性与库仑摩擦才分得开。
  *
  * 自动停下的条件：波形走完、角速度或行程超过上限、角度出了允许范围、收到新的指令（包括 NONE）、云台退出出力状态。
  * 云台按姿态给 `swing_blocked`、`pulse_blocked`：被挡住的关节发来摆动或脉冲指令当场拒绝，报 POSTURE_BLOCKED。
@@ -41,12 +44,14 @@ class JointExcitation final
     static constexpr float MAXIMUM_SWING_PERIOD_S{30.0F};
     static constexpr std::uint32_t MAXIMUM_CYCLES{100U};
     static constexpr float CHASSIS_WAIT_S{0.2F}; // 等底盘指令变成 DISABLED 的时间
+    static constexpr float RAMP_FRACTION{0.2F};  // 匀速往返：每半个周期里加速、减速各占这么多
 
     enum class Waveform : std::uint32_t
     {
         NONE = 0U, // 停止
         TORQUE_PULSE = 1U,
-        POSITION_SWING = 2U
+        POSITION_SWING = 2U,
+        CONSTANT_SPEED = 3U
     };
 
     enum class Result : std::uint32_t
@@ -72,9 +77,9 @@ class JointExcitation final
         std::uint32_t limp{0U};     // 0/1
         std::uint32_t joint{0U};    // 关节下标
         std::uint32_t waveform{0U}; // Waveform 的数值
-        float amplitude{0.0F};      // TORQUE_PULSE：N·m；POSITION_SWING：rad。符号是方向
-        float period_s{0.0F};       // TORQUE_PULSE：脉宽；POSITION_SWING：一个来回
-        std::uint32_t cycles{1U};   // POSITION_SWING 的来回数
+        float amplitude{0.0F};      // TORQUE_PULSE：N·m；POSITION_SWING、CONSTANT_SPEED：rad。符号是方向
+        float period_s{0.0F};       // TORQUE_PULSE：脉宽；POSITION_SWING、CONSTANT_SPEED：一个来回
+        std::uint32_t cycles{1U};   // POSITION_SWING、CONSTANT_SPEED 的来回数
         float abort_rate{0.0F};     // 被测关节的角速度上限，rad/s
         float abort_travel{0.0F};   // 被测关节离起点的最大角度，rad
     };

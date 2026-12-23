@@ -245,6 +245,37 @@ int run_excitation(topic::Publisher<topics::imu::Attitude> &attitude,
     }
     assert(std::fabs(target + 0.3F) < 1e-3F);
 
+    // ---- 匀速往返：匀速段转速 = |幅度| / (0.8 × 半周期)，去程、回程各一段，回到起点，其余关节不动 ----
+    rig.run(300);
+    Excitation::Command steady = swing;
+    steady.waveform = static_cast<std::uint32_t>(Excitation::Waveform::CONSTANT_SPEED);
+    steady.period_s = 1.0F;
+    steady.cycles = 1U;
+    const std::array<float, Rig::JOINTS> steady_start = rig.angle;
+    rig.gimbal.capture().request(1000U, 1U);
+    excitation.request(steady);
+    rig.run(1002);
+    assert(rig.result() == Result::COMPLETED);
+    const float cruise = -0.3F / (0.8F * 0.5F);
+    int going = 0;
+    int returning = 0;
+    float deepest = 0.0F;
+    for (std::size_t index = 1U; index < 1000U; ++index)
+    {
+        const float step = (rig.samples[index].target_rad[SWING] - rig.samples[index - 1U].target_rad[SWING]) / 1e-3F;
+        assert(std::fabs(step) <= std::fabs(cruise) * 1.001F + 1e-3F); // 不超过匀速段转速
+        going += std::fabs(step - cruise) < 0.01F ? 1 : 0;
+        returning += std::fabs(step + cruise) < 0.01F ? 1 : 0;
+        deepest = std::fmin(deepest, rig.samples[index].target_rad[SWING] - steady_start[SWING]);
+    }
+    assert(going >= 280 && going <= 302 && returning >= 280 && returning <= 302); // 各约 0.3 s
+    assert(std::fabs(deepest + 0.3F) < 1e-3F);
+    assert(std::fabs(rig.angle[SWING] - steady_start[SWING]) < 0.05F);
+    for (std::size_t joint = 0U; joint < Rig::JOINTS; ++joint)
+    {
+        assert(joint == SWING || std::fabs(rig.angle[joint] - steady_start[joint]) < 0.01F);
+    }
+
     // ---- 走到一半安全门锁上：打断，恢复后不续做 ----
     rig.run(300);
     excitation.request(swing);

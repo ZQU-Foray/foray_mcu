@@ -13,7 +13,7 @@
 | `chassis_ident_probe.py` | 底盘关节的架空辨识采集（**会写目标、会让关节转**）：经 `g_chassis.command_` 的手动模式给被测关节一正一负两个力矩脉冲，其余关节 0 力矩，同时用 `g_chassis.capture_` 录 1 kHz，读出写成 CSV；转速超过 `--abort` 即清零，结束时总把手动指令清零。拟合用 `tool/control/identify_joint.py`（用法见 `tool/control/README.md`）；需要 arm-none-eabi-gdb |
 | `joint_calibrate.py` | 云台关节的方向、零点与行程标定：按提示用手摆关节，算出要填进 `params.hpp` 的值。全程只读，云台在出力时拒绝读（流程见 `docs/ai/guide/整车标定与辨识流程.md`） |
 | `chassis_calibrate.py` | 底盘的电调 ID、方向与舵零位标定：架空后按提示用手转轮子，算出要填进 `params.hpp` 的值。哨兵（DM-MC01）四个轮，步兵（DM-MC02）四舵四轮。全程只读，底盘在出力时拒绝读 |
-| `gimbal_ident_probe.py` | 云台单关节激励与录制（**会写目标、会让关节转**）：`limp` 松开、`pulse` 核对力矩方向、`swing` 按预设摆动并录 1 kHz。波形在板上生成，调试器断开也会自己停。拟合用 `tool/control/identify_gimbal.py` |
+| `gimbal_ident_probe.py` | 云台单关节激励与录制（**会写目标、会让关节转**）：`limp` 松开、`pulse` 核对力矩方向、`swing` 按预设走两段摆动、两段匀速往返并录 1 kHz。波形在板上生成，调试器断开也会自己停。拟合用 `tool/control/identify_gimbal.py` |
 | `imu_capture_decode.py` | 解码 `ImuDiagnostics` 的陀螺采集结构（Capture 版本 2），输出统计摘要、原始样本 CSV 与原始结构体 |
 | `heater_log_decode.py` | 解析 `swd_poll.py` 记录的 BMI088 加热器日志，输出逐行 CSV 与升温指标（到温时间、过冲、稳定时间、稳态波动） |
 

@@ -412,7 +412,7 @@ class Blind:
                 bench,
                 0,
                 index,
-                capture.POSITION_SWING,
+                swing.waveform,
                 swing.amplitude,
                 swing.period_s,
                 swing.cycles,
@@ -421,9 +421,10 @@ class Blind:
             if not rows:
                 return
             path = self.args.out / f"{joint}_{swing.name}.csv"
-            capture.write_csv(path, 3, rows, meta)
+            segment_meta = {**meta, **swing.meta()}
+            capture.write_csv(path, 3, rows, segment_meta)
             columns, _ = capture.read_csv(path)
-            segments.append(identify_gimbal.segment(columns, joint, meta))
+            segments.append(identify_gimbal.segment(columns, joint, segment_meta))
         found = identify_gimbal.identify(segments, joint)
         inertia = self.truth.inertia(self.truth.data, joint)
         friction = self.truth.effects[joint].coulomb

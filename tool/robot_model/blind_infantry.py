@@ -415,7 +415,7 @@ class Blind:
                 bench,
                 0,
                 index,
-                capture.POSITION_SWING,
+                swing.waveform,
                 swing.amplitude,
                 swing.period_s,
                 swing.cycles,
@@ -424,16 +424,17 @@ class Blind:
             if not rows:
                 return
             path = self.args.out / f"{name}_{swing.name}.csv"
-            capture.write_csv(path, 4, rows, meta)
+            segment_meta = {**meta, **swing.meta()}
+            capture.write_csv(path, 4, rows, segment_meta)
             columns, _ = capture.read_csv(path)
-            segments.append(identify_gimbal.segment(columns, name, meta))
+            segments.append(identify_gimbal.segment(columns, name, segment_meta))
             bench.run(0.4)
         found = identify_gimbal.identify(segments, name)
         inertia = self.truth.inertia(joint)
         measured = found["inertia"]
         if table:
             # 真值在零位比模型多了一个常数，换到摆动行程的中点再比（同 ident_gimbal.py）
-            middle = capture.PRESETS[name][-1].amplitude / 2.0
+            middle = capture.PRESETS[name][1].amplitude / 2.0  # 快的那段摆动
             model = float(np.interp(middle, table["angle_rad"], table["inertia"]))
             inertia += model - self.truth.nominal[index]
             measured *= model

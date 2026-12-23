@@ -265,20 +265,24 @@ def run_swing(args: argparse.Namespace, a: dict[str, int], joints: int) -> int:
         amplitude = swing.amplitude * args.scale
         values = {
             "joint": index,
-            "waveform": capture.POSITION_SWING,
+            "waveform": swing.waveform,
             "amplitude": amplitude,
             "period_s": swing.period_s,
             "cycles": swing.cycles,
             "abort_rate": args.abort_rate,
             "abort_travel": abs(amplitude) + MARGIN_TRAVEL,
         }
-        print(f"{args.joint} {swing.name}：{amplitude:+.2f} rad，{swing.period_s} s")
+        kind = "匀速往返" if swing.steady else "摆动"
+        print(
+            f"{args.joint} {swing.name}（{kind}）：{amplitude:+.2f} rad，{swing.period_s} s，最高 {swing.peak_rate * args.scale:.2f} rad/s"
+        )
         passed, rows = excite(args, a, joints, values, swing.seconds)
         if not passed:
             return 1
         if rows:
             path = args.out / f"{args.joint}_{swing.name}.csv"
-            capture.write_csv(path, joints, rows, joint_meta(model, index, args.joint))
+            meta = {**joint_meta(model, index, args.joint), **swing.meta(amplitude)}
+            capture.write_csv(path, joints, rows, meta)
             paths.append(str(path))
     if paths:
         print("拟合：tool/control/identify_gimbal.py " + " ".join(paths))
@@ -315,7 +319,9 @@ def main() -> int:
     )
     pulse.add_argument("--ms", type=int, help="脉冲时长，默认同上")
     pulse.add_argument("--abort-travel", type=float, default=0.4)
-    swing = commands.add_parser("swing", help="走预设的慢、快两段并录制")
+    swing = commands.add_parser(
+        "swing", help="走预设的慢、快两段摆动与两段匀速往返并录制"
+    )
     swing.add_argument(
         "--scale", type=float, default=1.0, help="幅度缩放，第一次用 0.3"
     )

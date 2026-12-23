@@ -155,7 +155,7 @@ class Bench:
         ask = self.demo.sil.ask
         ask(f"capture {capture.CAPACITY}")
         ask(
-            f"excite 0 {index} {capture.POSITION_SWING} {swing.amplitude} {swing.period_s} {swing.cycles} "
+            f"excite 0 {index} {swing.waveform} {swing.amplitude} {swing.period_s} {swing.cycles} "
             f"8 {abs(swing.amplitude) + 0.3}"
         )
         self.run(capture.CAPACITY / 1000 + 0.01)
@@ -215,9 +215,12 @@ def main() -> int:
         before = bench.tracking(index)
         for swing in capture.PRESETS[joint]:
             path = args.out / f"{args.robot}_{joint}_{swing.name}.csv"
-            capture.write_csv(path, len(bench.joints), bench.record(index, swing), meta)
+            segment_meta = {**meta, **swing.meta()}
+            capture.write_csv(
+                path, len(bench.joints), bench.record(index, swing), segment_meta
+            )
             columns, _ = capture.read_csv(path)
-            segments.append(identify.segment(columns, joint, meta))
+            segments.append(identify.segment(columns, joint, segment_meta))
         found = identify.identify(segments, joint)
         print(f"== {args.robot} {joint}")
         identify.report(found, joint, meta)
@@ -230,7 +233,7 @@ def main() -> int:
         measured = found["inertia"]
         if table:
             # 真值在零位比模型多了一个常数，换到摆动行程的中点再比
-            middle = capture.PRESETS[joint][-1].amplitude / 2.0
+            middle = capture.PRESETS[joint][1].amplitude / 2.0  # 快的那段摆动
             model = float(np.interp(middle, table["angle_rad"], table["inertia"]))
             inertia += model - bench.nominal[index]
             measured *= model

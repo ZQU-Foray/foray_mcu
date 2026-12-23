@@ -23,6 +23,64 @@ bool inside(const JointRange &range, float angle_rad) noexcept
     return angle_rad >= range.minimum_rad - RANGE_TOLERANCE_RAD && angle_rad <= range.maximum_rad + RANGE_TOLERANCE_RAD;
 }
 
+bool moving(std::uint32_t waveform) noexcept
+{
+    return waveform == static_cast<std::uint32_t>(JointExcitation::Waveform::POSITION_SWING) ||
+           waveform == static_cast<std::uint32_t>(JointExcitation::Waveform::CONSTANT_SPEED);
+}
+
+/** 波形的最高转速 / (|幅度| / 周期)。 */
+float peak_factor(std::uint32_t waveform) noexcept
+{
+    return waveform == static_cast<std::uint32_t>(JointExcitation::Waveform::CONSTANT_SPEED)
+               ? 2.0F / (1.0F - JointExcitation::RAMP_FRACTION)
+               : math::PI;
+}
+
+struct Target
+{
+    float offset_rad; // 离起点
+    float rate;
+};
+
+/** 摆动与匀速往返的目标；elapsed_s 是开始以后的时间。 */
+Target waveform_target(const JointExcitation::Command &command, float elapsed_s) noexcept
+{
+    // 时间先收进一圈：跑很多圈以后单精度才不会变粗
+    const float time = std::fmod(elapsed_s, command.period_s);
+    const float amplitude = command.amplitude;
+    if (command.waveform != static_cast<std::uint32_t>(JointExcitation::Waveform::CONSTANT_SPEED))
+    {
+        const float omega = 2.0F * math::PI / command.period_s;
+        const float phase = omega * time;
+        return Target{0.5F * amplitude * (1.0F - std::cos(phase)), 0.5F * amplitude * omega * std::sin(phase)};
+    }
+    // 每半个周期一段梯形速度：加速 ramp、匀速、减速 ramp；去程走到幅度，回程是去程倒过来
+    const float half = 0.5F * command.period_s;
+    const float ramp = JointExcitation::RAMP_FRACTION * half;
+    const float speed = amplitude / (half - ramp);
+    const bool back = time >= half;
+    const float tau = back ? time - half : time;
+    float offset = 0.0F;
+    float rate = speed;
+    if (tau < ramp)
+    {
+        offset = 0.5F * speed * tau * tau / ramp;
+        rate = speed * tau / ramp;
+    }
+    else if (tau <= half - ramp)
+    {
+        offset = 0.5F * speed * ramp + speed * (tau - ramp);
+    }
+    else
+    {
+        const float left = half - tau;
+        offset = amplitude - 0.5F * speed * left * left / ramp;
+        rate = speed * left / ramp;
+    }
+    return back ? Target{amplitude - offset, -rate} : Target{offset, rate};
+}
+
 } // namespace
 
 void JointExcitation::reset() noexcept
@@ -54,13 +112,14 @@ bool JointExcitation::valid(const Command &command, const Input &input) noexcept
         return command.limp != 0U && magnitude <= input.torque_limit_newton_meter[command.joint] &&
                command.period_s <= MAXIMUM_PULSE_S;
     }
-    if (command.waveform == static_cast<std::uint32_t>(Waveform::POSITION_SWING))
+    if (moving(command.waveform))
     {
         const float start = input.angle_rad[command.joint];
         const JointRange &range = input.range[command.joint];
         return command.limp == 0U && command.cycles >= 1U && command.cycles <= MAXIMUM_CYCLES &&
                command.period_s >= MINIMUM_SWING_PERIOD_S && command.period_s <= MAXIMUM_SWING_PERIOD_S &&
-               magnitude < command.abort_travel && magnitude * math::PI / command.period_s < command.abort_rate &&
+               magnitude < command.abort_travel &&
+               magnitude * peak_factor(command.waveform) / command.period_s < command.abort_rate &&
                inside(range, start) && inside(range, start + command.amplitude);
     }
     return false;
@@ -120,7 +179,7 @@ JointExcitation::Result JointExcitation::supervise(const Input &input) noexcept
     {
         return Result::RATE_EXCEEDED;
     }
-    const bool swing = active_.waveform == static_cast<std::uint32_t>(Waveform::POSITION_SWING);
+    const bool swing = moving(active_.waveform);
     if (!(travel <= active_.abort_travel) || (swing && !inside(input.range[joint], input.angle_rad[joint])))
     {
         return Result::TRAVEL_EXCEEDED;
@@ -157,11 +216,9 @@ JointExcitation::Output JointExcitation::step(const Input &input) noexcept
         output.angle_rad = hold_rad_;
         if (active)
         {
-            const float omega = 2.0F * math::PI / active_.period_s;
-            // 相位先收进一圈：跑很多圈以后单精度的 cos 才不会变粗
-            const float phase = omega * std::fmod(report_.elapsed_s, active_.period_s);
-            output.angle_rad[joint] = hold_rad_[joint] + 0.5F * active_.amplitude * (1.0F - std::cos(phase));
-            output.rate[joint] = 0.5F * active_.amplitude * omega * std::sin(phase);
+            const Target target = waveform_target(active_, report_.elapsed_s);
+            output.angle_rad[joint] = hold_rad_[joint] + target.offset_rad;
+            output.rate[joint] = target.rate;
         }
     }
     if (active)
