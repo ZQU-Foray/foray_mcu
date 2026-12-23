@@ -87,6 +87,11 @@ bool parameters_valid(const Remote::Parameters &parameters) noexcept
             return false;
         }
     }
+    if (parameters.lost_burst_frames > Remote::MAXIMUM_LOST_BURST_FRAMES ||
+        (parameters.lost_burst_frames != 0U && parameters.lost_burst_window_us == 0U))
+    {
+        return false;
+    }
     return parameters.frame_timeout_us != 0U && parameters.minimum_valid_raw <= parameters.maximum_valid_raw;
 }
 
@@ -132,9 +137,33 @@ bool Remote::init(const Parameters &parameters) noexcept
     report_ = Report{};
     frame_fresh_.reset();
     normal_fresh_.reset();
+    lost_burst_.reset();
+    lost_next_ = 0U;
+    lost_recorded_ = 0U;
     failsafe_ = false;
     input_publisher_ = topics::remote::input.claim_publisher();
     return static_cast<bool>(input_publisher_);
+}
+
+void Remote::note_lost_frame(hal::os::Microseconds now) noexcept
+{
+    lost_stamps_[lost_next_] = now;
+    lost_next_ = (lost_next_ + 1U) % MAXIMUM_LOST_BURST_FRAMES;
+    lost_recorded_ = lost_recorded_ < MAXIMUM_LOST_BURST_FRAMES ? lost_recorded_ + 1U : lost_recorded_;
+    const std::size_t needed = parameters_.lost_burst_frames;
+    if (lost_recorded_ < needed)
+    {
+        return;
+    }
+    const std::size_t oldest = (lost_next_ + MAXIMUM_LOST_BURST_FRAMES - needed) % MAXIMUM_LOST_BURST_FRAMES;
+    if (now - lost_stamps_[oldest] < parameters_.lost_burst_window_us)
+    {
+        if (!lost_burst_.fresh(parameters_.lost_burst_window_us, now))
+        {
+            ++report_.lost_bursts;
+        }
+        lost_burst_.mark(now);
+    }
 }
 
 void Remote::step(hal::os::Microseconds now) noexcept
@@ -168,10 +197,23 @@ void Remote::step(hal::os::Microseconds now) noexcept
     report_.rejected = parser_.get_statistics().rejected_frame_count;
     report_.port_ready = port_.is_ready();
 
+    // 最新一帧丢帧也过了窗口：环里的都不算了（每轮都清，环里留下的时刻差不会大到回绕）
+    if (lost_recorded_ > 0U)
+    {
+        const std::size_t newest = (lost_next_ + MAXIMUM_LOST_BURST_FRAMES - 1U) % MAXIMUM_LOST_BURST_FRAMES;
+        if (now - lost_stamps_[newest] >= parameters_.lost_burst_window_us)
+        {
+            lost_recorded_ = 0U;
+        }
+    }
     if (received)
     {
         frame_fresh_.mark(now);
         failsafe_ = frame.failsafe;
+        if (frame.frame_lost && !frame.failsafe && parameters_.lost_burst_frames != 0U)
+        {
+            note_lost_frame(now);
+        }
         const bool in_range = channels_in_range(parameters_, frame);
         if (!frame.failsafe && !frame.frame_lost && !in_range)
         {
@@ -201,7 +243,8 @@ void Remote::step(hal::os::Microseconds now) noexcept
     report_.fresh = frame_fresh_.update(parameters_.frame_timeout_us, now);
     // 遥控器关机后，接收机先连发约 1 s 丢帧标志、重复最后的值，才置失控保护：按正常帧判超时，不等失控保护
     const bool normal_fresh = normal_fresh_.update(parameters_.frame_timeout_us, now);
-    report_.connected = report_.fresh && !failsafe_ && normal_fresh;
+    const bool lost_burst = lost_burst_.update(parameters_.lost_burst_window_us, now);
+    report_.connected = report_.fresh && !failsafe_ && normal_fresh && !lost_burst;
 
     topics::OperatorInput input{};
     input.sticks = report_.sticks;

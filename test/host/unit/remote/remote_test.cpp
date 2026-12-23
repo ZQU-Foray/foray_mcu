@@ -126,6 +126,13 @@ int scenario_reject()
     bad.frame_timeout_us = 0U;
     assert(!remote.init(bad));
     bad = parameters();
+    bad.lost_burst_frames = 9U; // 环只有 8 格
+    assert(!remote.init(bad));
+    bad = parameters();
+    bad.lost_burst_frames = 3U;
+    bad.lost_burst_window_us = 0U;
+    assert(!remote.init(bad));
+    bad = parameters();
     bad.minimum_valid_raw = 1200U;
     bad.maximum_valid_raw = 1100U;
     assert(!remote.init(bad));
@@ -262,6 +269,56 @@ int scenario_frame_lost()
     inject(sbus_frame(other, 0x00U));
     const topics::OperatorInput input = harness.publish_input(now);
     assert(input.connected && input.sticks[topics::STICK_RIGHT_X] == 0.0F);
+    return 0;
+}
+
+// 丢帧标志成串（3 帧落在 200 ms 里）就断开：遥控器关机后接收机在丢帧帧之间夹着不带标志的帧，
+// 只靠正常帧超时会被一次次续上；零星的单帧丢帧不断；成串停了、过了窗口才恢复
+int scenario_lost_burst()
+{
+    constexpr std::uint8_t LOST{0x04U};
+    constexpr hal::os::Microseconds PERIOD{10000U};
+    constexpr hal::os::Microseconds WINDOW{200000U};
+    remote::Remote::Parameters configuration = parameters();
+    configuration.lost_burst_frames = 3U;
+    configuration.lost_burst_window_us = WINDOW;
+    Harness harness;
+    assert(harness.init(configuration));
+    const Channels normal = channels_with(500U);
+    hal::os::Microseconds now = PERIOD;
+    inject(sbus_frame(normal, 0x00U));
+    assert(harness.publish_input(now).connected);
+
+    // 零星丢帧：每 100 ms 一帧，200 ms 里最多两帧，一直连着；最后再隔开一个窗口
+    for (std::uint32_t round = 1U; round <= 80U; ++round)
+    {
+        now += PERIOD;
+        inject(sbus_frame(normal, round % 10U == 0U && round <= 50U ? LOST : std::uint8_t{0U}));
+        assert(harness.publish_input(now).connected);
+    }
+    assert(harness.remote.report().lost_bursts == 0U);
+
+    // 关机的样子：丢、丢、好、丢 → 第三帧丢帧就断开；之后好帧夹在丢帧里也不恢复
+    const std::array<std::uint8_t, 12U> pattern{LOST, LOST, 0U, LOST, 0U, LOST, LOST, 0U, LOST, 0U, 0U, LOST};
+    hal::os::Microseconds last_lost = 0U;
+    for (std::size_t index = 0U; index < pattern.size(); ++index)
+    {
+        now += PERIOD;
+        inject(sbus_frame(normal, pattern[index]));
+        const bool connected = harness.publish_input(now).connected;
+        assert(connected == (index < 3U)); // 第 4 帧（第三帧丢帧）起断开
+        last_lost = pattern[index] == LOST ? now : last_lost;
+    }
+    assert(harness.remote.report().lost_bursts == 1U);
+
+    // 成串停了，只剩正常帧：最后一帧丢帧过了窗口才恢复
+    while (now < last_lost + WINDOW + 5U * PERIOD)
+    {
+        now += PERIOD;
+        inject(sbus_frame(normal, 0x00U));
+        assert(harness.publish_input(now).connected == (now - last_lost >= WINDOW));
+    }
+
     return 0;
 }
 
@@ -402,6 +459,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "input") == 0)
     {
         return scenario_input();
+    }
+    if (std::strcmp(scenario, "lost_burst") == 0)
+    {
+        return scenario_lost_burst();
     }
     if (std::strcmp(scenario, "stale_wrap") == 0)
     {

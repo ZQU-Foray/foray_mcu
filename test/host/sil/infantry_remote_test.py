@@ -248,13 +248,14 @@ def main():
             break
     assert rig.row[FOLD] == 0
 
-    # 推着摇杆断开（接收机不再发、只发丢帧标志、失控保护）：约 100 ms 锁住；恢复后保持锁住，重新拨才放开
+    # 推着摇杆断开：接收机不再发约 100 ms 锁住；连发丢帧标志第 3 帧、失控保护第 1 帧就锁住；
+    # 恢复后保持锁住，重新拨才放开
     for cut in ("silent", "lost", "failsafe"):
         rig.channels[LEFT_Y] = HIGH
         assert rig.run(200).released()
         rig.on = cut != "silent"
         rig.flags = {"silent": 0, "lost": 0x04, "failsafe": 0x0C}[cut]
-        assert rig.run(60).released() == (cut != "failsafe")
+        assert rig.run(60).released() == (cut == "silent")
         assert not rig.run(70).released()
         rig.on, rig.flags = True, 0
         rig.channels[LEFT_Y] = CENTER

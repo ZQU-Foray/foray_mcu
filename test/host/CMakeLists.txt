@@ -389,7 +389,7 @@ host_test(remote NO_TEST
     LINK app_remote platform_mock)
 target_compile_definitions(test_remote PRIVATE
     SBUS_CAPTURE_PATH="${PROJECT_SOURCE_DIR}/test/data/sbus/static_20261221.txt")
-foreach(scenario input reject frame_lost out_of_range capture_burst capture_bytes stale_wrap)
+foreach(scenario input reject frame_lost lost_burst out_of_range capture_burst capture_bytes stale_wrap)
     add_test(NAME remote_${scenario} COMMAND test_remote ${scenario})
 endforeach()
 # 仲裁：remote.input、pc_link.control 与 gimbal.state 由测试发布，订阅 safety.stop、command.gimbal 与 command.chassis。

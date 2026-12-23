@@ -26,7 +26,8 @@ inline constexpr std::uint8_t NO_CHANNEL{0xFFU};
  * 每个 step() 都发布一次 `remote.input`：仲裁按自己记下的收到时刻判断这个来源还活着没有。
  * 失控保护帧或超过 `frame_timeout_us` 没有正常帧时 `connected` 为假，摇杆与拨杆保持上一份正常值
  * （失控帧里的值是接收机预设的，不可信）。带丢帧标志的帧不算正常帧：里面是接收机重复的旧值，
- * 偶尔一帧不影响，连续到超时就断开。用到的通道超出 `minimum_valid_raw`–`maximum_valid_raw` 的帧同样不算正常帧。
+ * 偶尔一帧不影响，连续到超时就断开；`lost_burst_frames` 帧落在 `lost_burst_window_us` 以内也断开（接收机在丢帧帧
+ * 之间夹着不带标志的帧时，正常帧超时会被续上），之后一个窗口里不再成串才恢复。用到的通道超出 `minimum_valid_raw`–`maximum_valid_raw` 的帧同样不算正常帧。
  *
  * 帧边界靠帧间空闲认：某一轮 step() 没读到字节就算线路空过（见 `protocol::SbusParser`）。所以周期要大于一个
  * 字节的时间、小于帧间空闲（14 ms 一帧的接收机约 11 ms），上电后第一次空闲之前的字节都不用。
@@ -66,6 +67,11 @@ class Remote final
         std::array<Stick, topics::STICK_COUNT> sticks{};
         std::array<Switch, topics::SWITCH_COUNT> switches{};
         hal::os::Microseconds frame_timeout_us{100000U}; // 这么久没有正常帧就当链路断了
+        // 丢帧标志成串：lost_burst_frames 帧带丢帧标志的帧落在 lost_burst_window_us 以内，就当链路断了，
+        // 之后这么久里不再成串才恢复。遥控器关机后接收机会在丢帧帧之间夹几帧不带标志的帧，只靠正常帧超时
+        // 会被它们一次次续上。平时的丢帧是零星的单帧，不触发。0 = 不用
+        std::uint8_t lost_burst_frames{0U};
+        hal::os::Microseconds lost_burst_window_us{200000U};
         // 用到的通道（摇杆与拨杆）原始值的合理范围：有一个超出就当坏帧，不更新、不算正常帧。
         // 接收机出错时整帧可能是 0；默认 0–2047 不检查
         std::uint16_t minimum_valid_raw{0U};
@@ -86,7 +92,10 @@ class Remote final
         bool connected; // 链路活着：超时以内有正常帧、没有失控保护
         bool fresh;     // 最近一帧在超时以内
         bool port_ready;
+        std::uint32_t lost_bursts; // 丢帧标志成串、判为断开的次数
     };
+
+    static constexpr std::size_t MAXIMUM_LOST_BURST_FRAMES{8U};
 
     constexpr explicit Remote(hal::uart::Port &port) noexcept : port_{port} {}
 
@@ -101,6 +110,8 @@ class Remote final
     }
 
   private:
+    void note_lost_frame(hal::os::Microseconds now) noexcept;
+
     hal::uart::Port &port_;
     Parameters parameters_{};
     protocol::SbusParser parser_{};
@@ -108,6 +119,10 @@ class Remote final
     Report report_{};
     hal::os::Freshness frame_fresh_{};  // 任意一帧（含失控保护、丢帧标志）的新鲜度，超时锁存
     hal::os::Freshness normal_fresh_{}; // 正常帧的新鲜度，超时锁存
+    hal::os::Freshness lost_burst_{};   // 最近一次丢帧标志成串的时刻，过了窗口才恢复
+    std::array<hal::os::Microseconds, MAXIMUM_LOST_BURST_FRAMES> lost_stamps_{}; // 最近几帧丢帧的时刻，环形
+    std::size_t lost_next_{0U};
+    std::size_t lost_recorded_{0U}; // 环里有效的个数：最新一帧丢帧过了窗口就清零
     bool failsafe_{false};
 };
 

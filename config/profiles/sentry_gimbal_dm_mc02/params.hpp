@@ -297,6 +297,8 @@ inline constexpr remote::Remote::Parameters REMOTE = []
     }
 
     p.frame_timeout_us = 100000U; // 100 ms 没有正常帧就当链路断了
+    p.lost_burst_frames = 3U; // 200 ms 里 3 帧带丢帧标志也当断了（ET08A 关机后夹着不带标志的帧）
+    p.lost_burst_window_us = 200000U;
     // 两端 353 / 1694 外留 153、106 的余量（微调、换遥控器）；超出就当坏帧，接收机出错时整帧可能是 0
     p.minimum_valid_raw = 200U;
     p.maximum_valid_raw = 1800U;
