@@ -346,7 +346,9 @@ class FoldGimbal final
         FoldPosture::Stage stage;
         float fold_rad;
         float follow_bound_rad;
-        bool aiming; // 姿态管理在跟瞄准目标（不在折叠过渡、不在等底盘停转）
+        bool aiming;      // 小 yaw 在跟瞄准目标（不在折叠过渡）
+        bool pitch_free;  // pitch 在跟瞄准目标（只在展开锁止时）
+        bool fold_paused; // 折叠移动因 pitch 或小 yaw 跟不上停着
         bool spin_permitted;
         bool spin_pending;      // 正在展开，展开完就许可小陀螺
         FoldPosture::Lock lock; // 展开锁止的细分状态：一直停在 CONFIRMING 就是折叠没到位或卡住

@@ -49,7 +49,9 @@ bool FoldPosture::init(const Parameters &parameters) noexcept
     if (!finite(p.stowed_motor_rad) || !finite(p.deployed_motor_rad) || p.stowed_motor_rad == p.deployed_motor_rad ||
         !positive(p.fold_rate_rad_per_second) || !positive(p.fold_acceleration_rad_per_second2) ||
         !positive(p.settle_tolerance_rad) || !finite(p.settle_time_s) || p.settle_time_s < 0.0F ||
-        !positive(p.spin_stop_rate) || !finite(p.transition_barrel_pitch_rad) || !finite(p.deployed_limit_motor_rad))
+        !positive(p.spin_stop_rate) || !finite(p.transition_barrel_pitch_rad) || !finite(p.deployed_limit_motor_rad) ||
+        !positive(p.transition_tracking_tolerance_rad) || !finite(p.transition_tracking_time_s) ||
+        p.transition_tracking_time_s < 0.0F)
     {
         return false;
     }
@@ -89,6 +91,7 @@ bool FoldPosture::init(const Parameters &parameters) noexcept
         return false;
     }
     four_bar_ = four_bar;
+    stowed_fold_rad_ = stowed_fold;
     yaw_ = yaw;
     parameters_ = parameters;
     initialized_ = true;
@@ -106,6 +109,8 @@ void FoldPosture::reset(const Measurement &measurement) noexcept
     const float near = 2.0F * parameters_.settle_tolerance_rad;
     profile_rate_ = 0.0F;
     settle_elapsed_s_ = 0.0F;
+    paused_ = false;
+    tracking_elapsed_s_ = 0.0F;
     // 停在展开位附近只表示"从这里接着保持"，锁止要按实测重新确认（见 update_lock）
     locked_ = false;
     lock_elapsed_s_ = 0.0F;
@@ -146,14 +151,11 @@ float FoldPosture::goal_motor() const noexcept
     return deploying ? parameters_.deployed_motor_rad : parameters_.stowed_motor_rad;
 }
 
-FoldPosture::Range FoldPosture::pitch_range() const noexcept
-{
-    return fold_ == Fold::DEPLOYED ? parameters_.pitch_deployed : parameters_.pitch_stowed;
-}
-
 FoldPosture::Range FoldPosture::small_yaw_range() const noexcept
 {
-    return fold_ == Fold::DEPLOYED ? parameters_.small_yaw_deployed : parameters_.small_yaw_stowed;
+    // 等底盘停转时状态已是收起中，但折叠还在展开位
+    const bool at_deployed = fold_ == Fold::DEPLOYED || (fold_ == Fold::STOWING && stage_ == Stage::WAIT_SPIN);
+    return at_deployed ? parameters_.small_yaw_deployed : parameters_.small_yaw_stowed;
 }
 
 void FoldPosture::update_lock(const float motor, const float dt) noexcept
@@ -357,6 +359,23 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
         }
         break;
     case Stage::MOVE:
+    {
+        // pitch（目标是枪管保持过渡俯仰）或小 yaw（目标回中）跟不上：曲线停在当前位置，跟上了再走
+        const float pitch_error = std::fabs(measurement.angle_rad[PITCH] - (p.transition_barrel_pitch_rad - fold));
+        const float small_yaw_error = std::fabs(measurement.angle_rad[SMALL_YAW]);
+        const bool off =
+            pitch_error > p.transition_tracking_tolerance_rad || small_yaw_error > p.transition_tracking_tolerance_rad;
+        tracking_elapsed_s_ = off != paused_ ? tracking_elapsed_s_ + dt : 0.0F;
+        if (tracking_elapsed_s_ >= p.transition_tracking_time_s)
+        {
+            paused_ = off;
+            tracking_elapsed_s_ = 0.0F;
+        }
+        if (paused_)
+        {
+            profile_rate_ = 0.0F;
+            break;
+        }
         advance_profile(goal_motor(), dt);
         if (profile_angle_ == goal_motor())
         {
@@ -364,6 +383,7 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
             settle_elapsed_s_ = 0.0F;
         }
         break;
+    }
     case Stage::SETTLE:
         if (std::fabs(measurement.angle_rad[FOLD_MOTOR] - goal_motor()) <= p.settle_tolerance_rad)
         {
@@ -385,6 +405,11 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
         break;
     }
     update_lock(measurement.angle_rad[FOLD_MOTOR], dt);
+    if (stage_ != Stage::MOVE)
+    {
+        paused_ = false;
+        tracking_elapsed_s_ = 0.0F;
+    }
 
     // ---- 底盘模式：小陀螺只在展开锁止后批准 ----
     ChassisMode chassis = request.chassis;
@@ -425,16 +450,23 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
     output.joints[FOLD_MOTOR].angle_rad = profile_angle_;
     output.joints[FOLD_MOTOR].rate = stage_ == Stage::MOVE ? profile_rate_ : 0.0F;
 
-    // ---- pitch：枪管俯仰减去折叠角 ----
-    if (aiming)
+    // ---- pitch：只在展开锁止时跟瞄准（枪管俯仰减去折叠角），其余时候锁着 ----
+    const bool pitch_free = locked_ && request.deploy;
+    if (pitch_free)
     {
         bool clamped = false;
-        output.joints[PITCH].angle_rad = clamp_to(pitch_range(), request.pitch_rad - fold, clamped);
+        output.joints[PITCH].angle_rad = clamp_to(p.pitch_deployed, request.pitch_rad - fold, clamped);
         output.joints[PITCH].rate = clamped ? 0.0F : request.pitch_rate - ratio * measurement.rate[FOLD_MOTOR];
+    }
+    else if (fold_ == Fold::STOWED && stage_ == Stage::IDLE)
+    {
+        // 收起：停在承托位（按名义收起位的折叠角算，不随测量抖）
+        output.joints[PITCH] = Target{p.transition_barrel_pitch_rad - stowed_fold_rad_, 0.0F};
     }
     else
     {
-        // 过渡：枪管相对底盘保持过渡俯仰，pitch 随折叠反着转（不这样的话折叠抬起时枪管跟着低头，会扫到车体前部）
+        // 折叠变化中、展开还没锁止：枪管相对底盘保持过渡俯仰，pitch 随折叠反着转
+        // （不这样的话折叠抬起时枪管跟着低头，会扫到车体前部）
         output.joints[PITCH] = Target{p.transition_barrel_pitch_rad - fold, -ratio * measurement.rate[FOLD_MOTOR]};
     }
 
@@ -447,6 +479,8 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
     output.fold_ratio = ratio;
     output.follow_bound_rad = yaw_output.follow_bound_rad;
     output.aiming = aiming;
+    output.pitch_free = pitch_free;
+    output.transition_paused = paused_;
     output.locked = locked_;
     output.lock = lock_;
     return true;

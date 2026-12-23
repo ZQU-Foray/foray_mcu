@@ -64,6 +64,8 @@ FoldGimbal::Parameters parameters()
     posture.pitch_stowed = {-0.6F, 0.45F};
     posture.pitch_deployed = {-1.75F, 0.05F};
     posture.transition_barrel_pitch_rad = 0.0F;
+    posture.transition_tracking_tolerance_rad = 0.12F;
+    posture.transition_tracking_time_s = 0.05F;
     p.chain = infantry_gimbal::chain();
     p.inertia = FoldGimbal::InertiaTable{infantry_gimbal::INERTIA_MOTOR_RAD, infantry_gimbal::INERTIA};
     p.torque_limit_newton_meter = {7.0F, 7.0F, 7.0F, 7.0F};
@@ -225,14 +227,17 @@ int scenario_enable(Publishers &publishers)
     }
     // 枪管 yaw = 大 yaw 系 yaw + 小 yaw；俯仰 = 倾角 0 + 折叠 0 + pitch
     assert(near(report.barrel_yaw_rad, 1.2F, 1e-5F) && near(report.yaw_target_rad, 1.2F, 1e-5F));
-    assert(near(report.barrel_pitch_rad, 0.1F, 1e-4F) && near(report.pitch_target_rad, 0.1F, 1e-4F));
+    assert(near(report.barrel_pitch_rad, 0.1F, 1e-4F));
+    // 收起：pitch 锁在承托位 0，世界系俯仰目标跟着写回
+    assert(near(report.pitch_target_rad, 0.0F, 1e-4F) && !report.pitch_free);
     // 底盘 yaw = 大 yaw 系 yaw − 大 yaw 关节角
     assert(near(report.chassis_yaw_rad, 0.7F, 1e-5F));
     assert(report.fold == FoldPosture::Fold::STOWED && !report.spin_permitted);
-    // 一使能不甩：目标就是当前角
+    // 一使能不甩：目标就是当前角（pitch 除外：收起时回承托位）
     for (std::size_t joint = 0U; joint < JOINTS; ++joint)
     {
-        assert(near(report.joint_target_rad[joint], rig.angle[joint], 1e-4F));
+        const float expected = joint == FoldPosture::PITCH ? 0.0F : rig.angle[joint];
+        assert(near(report.joint_target_rad[joint], expected, 1e-4F));
     }
     // 姿态过期：四个一起撤销
     rig.publish_attitude = false;
@@ -305,11 +310,22 @@ int scenario_tilt(Publishers &publishers)
     rig.run(3);
     const FoldGimbal::Report &report = rig.gimbal.report();
     assert(near(report.tilt_rad, 0.1F, 1e-5F) && near(report.barrel_pitch_rad, 0.1F, 1e-5F));
-    // 瞄世界系水平：pitch 关节要抬 0.1（收起，折叠 0）
+    // 收起时 pitch 锁在承托位：瞄世界系水平也不动，世界系目标写回成枪管实际的 0.1
     rig.aim(GimbalMode::ABSOLUTE, 0.0F, 0.0F, false);
     rig.run(200);
+    assert(near(report.joint_target_rad[FoldPosture::PITCH], 0.0F, 1e-5F));
+    assert(near(report.pitch_target_rad, 0.1F, 1e-4F));
+    // 展开锁止后瞄世界系水平：pitch 关节要再抬 0.1
+    rig.follow = true;
+    rig.aim(GimbalMode::ABSOLUTE, 0.0F, 0.0F, true);
+    for (int tick = 0; tick < 5000 && !report.pitch_free; ++tick)
+    {
+        rig.tick();
+    }
+    assert(report.fold == FoldPosture::Fold::DEPLOYED && report.pitch_free);
+    rig.run(200);
     assert(near(report.pitch_target_rad, 0.0F, 1e-5F));
-    assert(near(report.joint_target_rad[FoldPosture::PITCH], -0.1F, 1e-4F));
+    assert(near(report.joint_target_rad[FoldPosture::PITCH], -0.1F - report.fold_rad, 1e-3F));
     // 小 yaw 转 90°：枪管水平方向是大 yaw 系的 y，车头朝下的倾斜不再影响俯仰
     rig.angle[FoldPosture::SMALL_YAW] = 0.5F * math::PI;
     rig.run(1);
@@ -375,16 +391,28 @@ int scenario_rate_limits(Publishers &publishers)
     rig.aim(GimbalMode::RATE, 0.0F, 0.0F, false, 3.0F, 0.0F);
     rig.run(2000);
     assert(near(math::wrap_pi(report.yaw_target_rad - report.barrel_yaw_rad), YAW_LEAD, 1e-4F));
-    // 关节跟着走：一直往下推，收起时 pitch 最多低头 0.45；目标钳在那里，不越积越多
+    // 关节跟着走：收起时一直往下推，pitch 锁在承托位，目标不累积
     rig.follow = true;
     rig.aim(GimbalMode::RATE, 0.0F, 0.0F, false, 0.0F, 2.0F);
     rig.run(2000);
-    assert(near(report.joint_target_rad[FoldPosture::PITCH], 0.45F, 1e-4F));
-    assert(near(report.pitch_target_rad, 0.45F, 1e-3F));
+    assert(near(report.joint_target_rad[FoldPosture::PITCH], 0.0F, 1e-5F));
+    assert(near(report.pitch_target_rad, 0.0F, 1e-4F));
+    // 展开锁止后一直往下推：pitch 最多到展开上限 0.05；目标钳在那里，不越积越多
+    rig.aim(GimbalMode::RATE, 0.0F, 0.0F, true);
+    for (int tick = 0; tick < 5000 && !report.pitch_free; ++tick)
+    {
+        rig.tick();
+    }
+    assert(report.pitch_free);
+    rig.aim(GimbalMode::RATE, 0.0F, 0.0F, true, 0.0F, 2.0F);
+    rig.run(2000);
+    assert(near(report.joint_target_rad[FoldPosture::PITCH], 0.05F, 1e-4F));
+    const float bottom = 0.05F + report.fold_rad;
+    assert(near(report.pitch_target_rad, bottom, 1e-3F));
     // 反推：下一拍目标就往回走
-    rig.aim(GimbalMode::RATE, 0.0F, 0.0F, false, 0.0F, -2.0F);
+    rig.aim(GimbalMode::RATE, 0.0F, 0.0F, true, 0.0F, -2.0F);
     rig.run(10);
-    assert(report.pitch_target_rad < 0.45F - 0.015F);
+    assert(report.pitch_target_rad < bottom - 0.015F);
     return 0;
 }
 
@@ -449,8 +477,8 @@ int scenario_lqr(Publishers &publishers)
     assert(near(report.inertia[0], infantry_gimbal::INERTIA[0][0], 1.0e-7F));
     rig.angle[FoldPosture::FOLD_MOTOR] = 0.0F;
 
-    // 关节被卡住（假电机不动）而 pitch 目标变了：ESO 把出不去的那部分估成扰动
-    rig.aim(GimbalMode::ABSOLUTE, report.yaw_target_rad, report.pitch_target_rad + 0.1F, false);
+    // 关节被卡住（假电机不动）、离目标 0.1：ESO 把出不去的那部分估成扰动（收起时 pitch 目标是承托位 0）
+    rig.angle[FoldPosture::PITCH] = report.joint_target_rad[FoldPosture::PITCH] - 0.1F;
     rig.run(200);
     assert(std::fabs(report.disturbance[FoldPosture::PITCH]) > 1.0F);
     assert(std::fabs(report.compensation_newton_meter[FoldPosture::PITCH]) > 0.0F);

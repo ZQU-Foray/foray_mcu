@@ -9,13 +9,14 @@ Python 这边只做两件事：
 MuJoCo 提供大 yaw 刚体的姿态与角速度、十二个关节的角度与角速度，接收关节侧力矩。
 
 剧本一个循环 40 s：
-   0–4  s  收起；瞄准左右摆，大 yaw 被钳在跟随窗口里、底盘跟着转；2 s 起请求小陀螺（应被拒绝）
+   0–4  s  收起；瞄准左右摆，大 yaw 被钳在跟随窗口里、底盘跟着转；2 s 起请求小陀螺（应被拒绝）；
+           俯仰请求被忽略，pitch 锁在承托位（收起时只有展开锁止后 pitch 才跟瞄准）
    4–8  s  请求展开：小 yaw 回中、枪管保持水平（pitch 随折叠反着转），折叠抬到锁止位
    8–12 s  展开、跟随；瞄准突然左转 1.5 rad，大 yaw 被窗口钳住等底盘；云台系向前平移
   12–22 s  小陀螺；瞄准固定在世界系，边转边平移
   22–26 s  退出小陀螺：跟随窗口从当前夹角起收紧
   26–32 s  请求收起（底盘停转后才开始）；收起后再请求小陀螺（应被拒绝）
-  32–40 s  收起、跟随，瞄准慢摆
+  32–40 s  收起、跟随，瞄准慢摆（俯仰同样被忽略）
 
 用法（先编出 C++ 程序 test_infantry_sil，见 README）：
     python tool/robot_model/demo_infantry.py            # 打开窗口（关掉窗口结束）
@@ -520,7 +521,10 @@ def check(sil_path: Path, group: str, feedback: str, ideal: bool, seed: int) -> 
                     n for n, at in PUSHES.items() if at + 0.2 <= phase < at + 1.0
                 )
                 _, pitch = demo.pointing()
-                pushed[name] = max(pushed[name], abs(pitch - demo.request.aim_pitch))
+                aim_pitch = (
+                    demo.request.aim_pitch if name == "展开" else 0.0
+                )  # 收起时 pitch 锁着
+                pushed[name] = max(pushed[name], abs(pitch - aim_pitch))
             if not reply.valid:
                 not_running += 1
                 enable_ticks = max(enable_ticks, not_running)
@@ -568,7 +572,10 @@ def check(sil_path: Path, group: str, feedback: str, ideal: bool, seed: int) -> 
                 yaw, pitch = demo.pointing()
                 entry = worst_aim[name]
                 entry[0] = max(entry[0], abs(wrap(yaw - demo.request.aim_yaw)))
-                entry[1] = max(entry[1], abs(pitch - demo.request.aim_pitch))
+                aim_pitch = (
+                    demo.request.aim_pitch if name == "展开" else 0.0
+                )  # 收起时 pitch 锁着
+                entry[1] = max(entry[1], abs(pitch - aim_pitch))
             if steady and reply.mode == SPIN:
                 yaw, pitch = demo.pointing()
                 spin_aim.append(

@@ -114,9 +114,15 @@ inline constexpr gimbal::FoldGimbal::Parameters GIMBAL = []
     p.posture.spin_stop_rate = 0.6F;
     p.posture.small_yaw_stowed = {-0.6F, 0.6F}; // 小 yaw 行程（线缆），待核对
     p.posture.small_yaw_deployed = {-0.6F, 0.6F};
-    p.posture.pitch_stowed = {-0.6F, 0.45F};      // 枪管抬头 34°、低头 26°，待核对
-    p.posture.pitch_deployed = {-1.75F, 0.05F};   // 折叠 61° 时枪管俯仰约 −40°…+20°，待核对
-    p.posture.transition_barrel_pitch_rad = 0.0F; // 过渡时枪管保持水平（pitch 随折叠反着转）
+    p.posture.pitch_stowed = {-0.6F, 0.45F}; // 收起时 pitch 固定在承托位 0，这个范围只给单关节激励与参数检查用
+    // 折叠 61.15° 时枪管抬头 39°、低头 9.9°。模型里最坏的大小 yaw 组合低头 14.2° 就碰到发射机构下方的固定板，
+    // 先用保守的固定上限，实测机械余量后再定
+    p.posture.pitch_deployed = {-1.75F, -0.895F};
+    p.posture.transition_barrel_pitch_rad =
+        0.0F; // pitch 锁着（收起、折叠变化中）时枪管保持水平，收起时 pitch 关节就是 0
+    p.posture.transition_tracking_tolerance_rad =
+        0.12F; // 折叠移动时 pitch、小 yaw 的跟踪误差上限：仿真里正常最多 0.042 rad
+    p.posture.transition_tracking_time_s = 0.05F;
 
     p.torque_limit_newton_meter = {
         MOTOR_TORQUE_LIMIT, MOTOR_TORQUE_LIMIT, MOTOR_TORQUE_LIMIT, MOTOR_TORQUE_LIMIT * PITCH_RATIO};

@@ -30,8 +30,13 @@ namespace gimbal
  *   上电、重新使能时即使停在展开位，也要重新确认；离开展开、空闲（开始收起）时立刻撤销。
  *   失去锁止不自动收起，折叠照旧保持在展开位。
  * - 大小 yaw 的分配（跟随窗口、大 yaw 目标曲线、失步重同步、小 yaw 补偿）由 `YawSplit` 算，见那里的说明；
- *   小 yaw 的行程按当前形态取，过渡期间小 yaw 回中。
- * - pitch 关节目标 = 瞄准俯仰 − 折叠角（测量电机角经四连杆正解），钳到当前形态的范围。
+ *   小 yaw 的行程按折叠实际所在的形态取（等底盘停转时折叠还在展开位，用展开的行程），过渡期间小 yaw 回中。
+ * - pitch 只在展开锁止（且请求展开）时跟瞄准：关节目标 = 瞄准俯仰 − 折叠角（测量电机角经四连杆正解），钳到展开的范围。
+ *   其余时候 pitch 锁着、不接瞄准：收起时停在承托位（枪管保持 `transition_barrel_pitch_rad`，按名义收起位的折叠角算）；
+ *   折叠变化的指令下发之后（等底盘停转、准备、移动、到位保持，包括中途掉头）以及展开了还没锁止时，
+ *   枪管保持 `transition_barrel_pitch_rad`，pitch 随折叠反着转。
+ * - 折叠电机移动时持续核对 pitch 与小 yaw 的跟踪：任一误差超过 `transition_tracking_tolerance_rad` 持续
+ *   `transition_tracking_time_s`，曲线停在当前位置（`transition_paused`），误差回到容差内同样久再接着走。
  */
 class FoldPosture final
 {
@@ -98,7 +103,9 @@ class FoldPosture final
         Range small_yaw_deployed; // 小 yaw 行程（展开）
         Range pitch_stowed;       // pitch 关节范围（收起）
         Range pitch_deployed;     // pitch 关节范围（展开）
-        float transition_barrel_pitch_rad; // 过渡期间枪管相对底盘平面的俯仰（低头为正），pitch 关节 = 它 − 折叠角
+        float transition_barrel_pitch_rad; // pitch 锁着时枪管相对底盘平面的俯仰（低头为正），pitch 关节 = 它 − 折叠角
+        float transition_tracking_tolerance_rad; // 折叠移动时 pitch、小 yaw 允许的跟踪误差
+        float transition_tracking_time_s; // 误差超出（或回到容差内）持续这么久，曲线才停（或接着走）
     };
 
     struct Request
@@ -136,9 +143,11 @@ class FoldPosture final
         float fold_rad;                       // 测量的折叠角（四连杆正解）
         float fold_ratio;                     // d折叠/d电机
         float follow_bound_rad;               // 这一拍大 yaw 允许的 |θ|
-        bool aiming;                          // 小 yaw、pitch 在跟瞄准（过渡期间为 false）
-        bool locked;                          // 展开锁止已按实测确认（小陀螺只在这时批准）
-        Lock lock;                            // 锁止的细分状态，给观测用
+        bool aiming;                          // 小 yaw 在跟瞄准（过渡期间为 false）
+        bool pitch_free;        // pitch 在跟瞄准（只在展开锁止时）；为 false 时 pitch 锁着
+        bool transition_paused; // 折叠移动因 pitch 或小 yaw 跟不上而停着
+        bool locked;            // 展开锁止已按实测确认（小陀螺只在这时批准）
+        Lock lock;              // 锁止的细分状态，给观测用
     };
 
     /** 检查参数并初始化四连杆。无效时返回 false，状态不变。 */
@@ -162,7 +171,6 @@ class FoldPosture final
     void start_transition(Fold fold) noexcept;
     void advance_profile(float goal, float dt) noexcept;
     [[nodiscard]] float goal_motor() const noexcept;
-    [[nodiscard]] Range pitch_range() const noexcept;
     [[nodiscard]] Range small_yaw_range() const noexcept;
     void update_lock(float motor, float dt) noexcept;
 
@@ -177,7 +185,10 @@ class FoldPosture final
     float lock_elapsed_s_{0.0F};   // 没锁止时：在展开位容差以内的持续时间
     float unlock_elapsed_s_{0.0F}; // 锁止时：在撤销区里的累计时间
     Lock lock_{Lock::NOT_DEPLOYED};
-    float last_fold_rad_{0.0F}; // 四连杆正解失败（死点附近）时沿用
+    bool paused_{false};             // 折叠曲线因跟踪误差停着
+    float tracking_elapsed_s_{0.0F}; // 跟踪误差与 paused_ 不一致（该停或该走）的持续时间
+    float stowed_fold_rad_{0.0F};    // 名义收起位的折叠角
+    float last_fold_rad_{0.0F};      // 四连杆正解失败（死点附近）时沿用
     float last_ratio_{0.0F};
     YawSplit yaw_{};
     bool initialized_{false};

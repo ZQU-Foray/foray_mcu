@@ -49,6 +49,8 @@ FoldPosture::Parameters parameters()
     p.pitch_stowed = {-0.6F, 0.45F};
     p.pitch_deployed = {-1.8F, 0.1F};
     p.transition_barrel_pitch_rad = 0.0F; // 过渡时枪管水平
+    p.transition_tracking_tolerance_rad = 0.12F;
+    p.transition_tracking_time_s = 0.05F;
     return p;
 }
 
@@ -299,7 +301,8 @@ void test_stow_waits_for_spin()
         assert(posture.step(request(false, ChassisMode::SPIN), m, DT, out));
         assert(out.fold == Fold::STOWING && out.stage == Stage::WAIT_SPIN);
         assert(out.chassis == ChassisMode::FOLLOW); // 收起请求一来就不再批准小陀螺
-        assert(out.aiming);                         // 还没离开展开位，照常瞄准
+        assert(out.aiming);                         // 还没离开展开位，小 yaw 照常瞄准
+        assert(!out.pitch_free && near(out.joints[FoldPosture::PITCH].angle_rad, -out.fold_rad)); // pitch 锁着、水平
         assert(near(out.joints[FoldPosture::FOLD_MOTOR].angle_rad, DEPLOYED_MOTOR));
         follow(m, out);
     }
@@ -549,23 +552,128 @@ void test_big_yaw_resync()
 
 void test_pitch()
 {
+    const int settle = static_cast<int>(parameters().settle_time_s / DT);
     FoldPosture posture = make();
     FoldPosture::Measurement m = at(0, 0, DEPLOYED_MOTOR, -1.0F);
     posture.reset(m);
     FoldPosture::Output out{};
-    // 展开后枪管水平：pitch 关节 = −折叠角
+    // 重新使能在展开位、还没锁止：pitch 锁着，枪管水平（pitch 关节 = −折叠角），不接瞄准
+    assert(posture.step(request(true, ChassisMode::FOLLOW, 0.0F, -0.3F), m, DT, out));
+    assert(!out.pitch_free && near(out.joints[FoldPosture::PITCH].angle_rad, -out.fold_rad));
+    hold_fold(posture, m, DEPLOYED_MOTOR, settle + 2, out);
+    assert(out.locked);
+    // 锁止后跟瞄准：展开后枪管水平
     assert(posture.step(request(true, ChassisMode::FOLLOW, 0.0F, 0.0F), m, DT, out));
-    assert(near(out.joints[FoldPosture::PITCH].angle_rad, -out.fold_rad));
+    assert(out.pitch_free && near(out.joints[FoldPosture::PITCH].angle_rad, -out.fold_rad));
     // 抬头 0.3：再减 0.3
     assert(posture.step(request(true, ChassisMode::FOLLOW, 0.0F, -0.3F), m, DT, out));
     assert(near(out.joints[FoldPosture::PITCH].angle_rad, -0.3F - out.fold_rad));
     // 超出展开时的范围：钳住
     assert(posture.step(request(true, ChassisMode::FOLLOW, 0.0F, -1.5F), m, DT, out));
     assert(near(out.joints[FoldPosture::PITCH].angle_rad, -1.8F) && out.joints[FoldPosture::PITCH].rate == 0.0F);
-    // 收起时用收起的范围
+    // 收起：pitch 停在承托位 0，不接瞄准
     FoldPosture stowed = make();
-    assert(stowed.step(request(false, ChassisMode::FOLLOW, 0.0F, 0.8F), at(0, 0, 0, 0), DT, out));
-    assert(near(out.joints[FoldPosture::PITCH].angle_rad, 0.45F));
+    assert(stowed.step(request(false, ChassisMode::FOLLOW, 0.0F, 0.8F), at(0, 0, 0, 0.3F), DT, out));
+    assert(!out.pitch_free && near(out.joints[FoldPosture::PITCH].angle_rad, 0.0F));
+    assert(out.joints[FoldPosture::PITCH].rate == 0.0F);
+}
+
+// 折叠变化的指令下发之后，到完成对应目标之前 pitch 都锁着：枪管保持水平，不接瞄准；中途掉头也一样
+void test_pitch_locked_while_folding()
+{
+    FoldPosture posture = make();
+    FoldPosture::Measurement m = at(0, 0, 0, 0);
+    FoldPosture::Output out{};
+    const auto check_locked = [&out]()
+    {
+        assert(!out.pitch_free);
+        if (out.fold == Fold::STOWED && out.stage == Stage::IDLE)
+        {
+            assert(near(out.joints[FoldPosture::PITCH].angle_rad, 0.0F)); // 承托位
+        }
+        else
+        {
+            assert(near(out.joints[FoldPosture::PITCH].angle_rad, -out.fold_rad)); // 枪管水平
+        }
+    };
+    // 展开到一半掉头收起，再掉头展开；瞄准一直要低头 0.3
+    int tick = 0;
+    for (; tick < 700; ++tick)
+    {
+        assert(posture.step(request(true, ChassisMode::FOLLOW, 0.0F, 0.3F), m, DT, out));
+        check_locked();
+        follow(m, out);
+    }
+    assert(out.fold == Fold::DEPLOYING && out.stage == Stage::MOVE);
+    for (int back = 0; back < 200; ++back)
+    {
+        assert(posture.step(request(false, ChassisMode::FOLLOW, 0.0F, 0.3F), m, DT, out));
+        check_locked();
+        follow(m, out);
+    }
+    assert(out.fold == Fold::STOWING);
+    for (; tick < 10000 && !out.locked; ++tick)
+    {
+        assert(posture.step(request(true, ChassisMode::FOLLOW, 0.0F, 0.3F), m, DT, out));
+        if (!out.locked)
+        {
+            check_locked();
+        }
+        follow(m, out);
+    }
+    // 展开到位锁止：解锁，开始跟瞄准
+    assert(out.fold == Fold::DEPLOYED && out.locked && out.pitch_free);
+    assert(posture.step(request(true, ChassisMode::FOLLOW, 0.0F, 0.3F), m, DT, out));
+    assert(near(out.joints[FoldPosture::PITCH].angle_rad, 0.3F - out.fold_rad));
+    // 底盘还在转时请求收起（等停转）：折叠还在展开位，pitch 已经锁着回到水平
+    m.chassis_yaw_rate = 3.0F;
+    for (int wait = 0; wait < 100; ++wait)
+    {
+        assert(posture.step(request(false, ChassisMode::FOLLOW, 0.0F, 0.3F), m, DT, out));
+        assert(out.stage == Stage::WAIT_SPIN);
+        check_locked();
+        follow(m, out);
+    }
+    // 收起完成：停在承托位
+    m.chassis_yaw_rate = 0.0F;
+    run_until(posture, m, request(false, ChassisMode::FOLLOW, 0.0F, 0.3F), Fold::STOWED, out);
+    check_locked();
+}
+
+// 折叠移动时 pitch 跟不上（卡住）：曲线停在当前位置；跟上后接着走，照常展开完成
+void test_transition_stall()
+{
+    FoldPosture posture = make();
+    FoldPosture::Measurement m = at(0, 0, 0, 0);
+    FoldPosture::Output out{};
+    int tick = 0;
+    for (; tick < 600 && !(out.stage == Stage::MOVE && out.joints[FoldPosture::FOLD_MOTOR].angle_rad > 0.5F); ++tick)
+    {
+        assert(posture.step(request(true), m, DT, out));
+        follow(m, out);
+    }
+    assert(out.stage == Stage::MOVE && !out.transition_paused);
+    // pitch 卡住：测量不再跟目标，误差随折叠变大，超过 0.12 rad 持续 0.05 s 后曲线停住
+    const float stuck = m.angle_rad[FoldPosture::PITCH];
+    float paused_at = -1.0F;
+    for (int i = 0; i < 1000; ++i)
+    {
+        assert(posture.step(request(true), m, DT, out));
+        follow(m, out);
+        m.angle_rad[FoldPosture::PITCH] = stuck;
+        m.rate[FoldPosture::PITCH] = 0.0F;
+        if (out.transition_paused && paused_at < 0.0F)
+        {
+            paused_at = out.joints[FoldPosture::FOLD_MOTOR].angle_rad;
+        }
+    }
+    assert(paused_at > 0.0F && out.transition_paused && out.stage == Stage::MOVE);
+    assert(near(out.joints[FoldPosture::FOLD_MOTOR].angle_rad, paused_at) &&
+           out.joints[FoldPosture::FOLD_MOTOR].rate == 0.0F);
+    assert(out.joints[FoldPosture::FOLD_MOTOR].angle_rad < DEPLOYED_MOTOR - 0.3F);
+    // 松开：pitch 跟上，0.05 s 后接着走，照常展开完成
+    run_until(posture, m, request(true), Fold::DEPLOYED, out);
+    assert(!out.transition_paused);
 }
 
 } // namespace
@@ -585,5 +693,7 @@ int main()
     test_big_yaw_continuous();
     test_big_yaw_resync();
     test_pitch();
+    test_pitch_locked_while_folding();
+    test_transition_stall();
     return 0;
 }

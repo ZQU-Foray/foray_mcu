@@ -215,11 +215,11 @@ def main():
     assert row[VY] < -0.3 and abs(row[VX]) < 0.1
     row = rig.run(1500).row
     assert abs(row[VX]) < 0.01 and abs(row[VY]) < 0.01
-    # 右摇杆：右 → 小 yaw 目标往右（左转为正，减小），上 → 抬头（pitch 低头为正，减小）
+    # 右摇杆：右 → 小 yaw 目标往右（左转为正，减小）；收起时 pitch 锁在承托位 0，推上推下都不动
     before = rig.row[SMALL_YAW_TARGET]
     assert rig.hold(RIGHT_X, HIGH, 200)[SMALL_YAW_TARGET] < before - 0.05
-    before = rig.row[PITCH_TARGET]
-    assert rig.hold(RIGHT_Y, LOW, 100)[PITCH_TARGET] < before - 0.05
+    for value in (LOW, HIGH):
+        assert abs(rig.hold(RIGHT_Y, value, 300)[PITCH_TARGET]) < 1e-4
     rig.run(100)
 
     # 收起时拨小陀螺：云台不许可，仍是跟随
@@ -232,6 +232,10 @@ def main():
         if rig.run(100).row[FOLD] == DEPLOYED:
             break
     assert rig.row[FOLD] == DEPLOYED
+    # 展开锁止后 pitch 跟摇杆：上 → 抬头（pitch 低头为正，减小）
+    rig.run(200)
+    before = rig.row[PITCH_TARGET]
+    assert rig.hold(RIGHT_Y, LOW, 100)[PITCH_TARGET] < before - 0.05
     rig.channels[CHASSIS] = DOWN
     assert rig.run(100).row[MODE] == SPIN
     # 自转指令从跟随时的 wz（这时大 yaw 偏着，约 −2 rad/s）按 4 rad/s² 爬到 2 rad/s

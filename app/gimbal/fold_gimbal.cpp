@@ -521,15 +521,13 @@ void FoldGimbal::run(hal::os::Microseconds now, const Derived &derived) noexcept
         disable(DisableReason::POSTURE_FAILED);
         return;
     }
-    // pitch 被形态范围钳住：把钳完的值写回世界系目标（摇杆一直推也不积分饱和）
-    if (posture_output_.aiming)
+    // pitch 被展开范围钳住：把钳完的值写回世界系目标（摇杆一直推也不积分饱和）。
+    // pitch 锁着（收起、折叠变化中、展开还没锁止）：目标就是锁着的姿态，每拍写回，摇杆、自瞄都不累积，解锁时从这里开始
+    const float achieved = posture_output_.joints[FoldPosture::PITCH].angle_rad + posture_output_.fold_rad;
+    if (!posture_output_.pitch_free || std::fabs(achieved - request.pitch_rad) > CLAMP_TOLERANCE_RAD)
     {
-        const float achieved = posture_output_.joints[FoldPosture::PITCH].angle_rad + posture_output_.fold_rad;
-        if (std::fabs(achieved - request.pitch_rad) > CLAMP_TOLERANCE_RAD)
-        {
-            pitch_target_rad_ = achieved + derived.tilt_rad;
-            pitch_rate_feedforward_ = 0.0F;
-        }
+        pitch_target_rad_ = achieved + derived.tilt_rad;
+        pitch_rate_feedforward_ = 0.0F;
     }
 
     drive(derived);
@@ -615,6 +613,8 @@ bool FoldGimbal::run_excitation(const Derived &derived) noexcept
     yaw_rate_feedforward_ = 0.0F;
     pitch_rate_feedforward_ = 0.0F;
     posture_output_.aiming = false;
+    posture_output_.pitch_free = false;
+    posture_output_.transition_paused = false;
     posture_output_.follow_bound_rad = math::PI;
     float fold = 0.0F;
     float ratio = 0.0F;
@@ -744,6 +744,8 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
     report_.fold_rad = derived.fold_rad;
     report_.follow_bound_rad = posture_output_.follow_bound_rad;
     report_.aiming = posture_output_.aiming;
+    report_.pitch_free = posture_output_.pitch_free;
+    report_.fold_paused = posture_output_.transition_paused;
     report_.spin_permitted = spin_permitted_;
     report_.spin_pending = spin_pending_;
     report_.lock = posture_output_.lock;
