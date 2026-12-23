@@ -82,6 +82,10 @@ bool BasicChassis<DriveType>::init(const Config &config) noexcept
     steer_reference_ = {};
     steer_reference_valid_ = false;
     rearm_required_ = false;
+    arm_sequence_ = 0U;
+    has_arm_sequence_ = false;
+    rearm_baseline_ = 0U;
+    rearm_baseline_known_ = false;
     align_start_us_ = 0U;
     vehicle_ = VehicleReport{};
     last_step_us_ = 0U;
@@ -140,6 +144,12 @@ void BasicChassis<DriveType>::step(const hal::os::Microseconds now) noexcept
         has_command_ = true;
         vehicle_.mode = message.mode;
         ++vehicle_.commands;
+    }
+    topics::safety::Stop stop_message{};
+    if (stop_sub_.update(stop_message))
+    {
+        arm_sequence_ = stop_message.arm_sequence;
+        has_arm_sequence_ = true;
     }
 
     // 每个关节的测量：反馈计数与这一份反馈的物理量，出力在下面按模式算
@@ -257,9 +267,17 @@ void BasicChassis<DriveType>::vehicle_step(const hal::os::Microseconds now, cons
     capture_wz_ = 0.0F;
 
     vehicle_.command_age_us = has_command_ ? static_cast<hal::os::Microseconds>(now - command_received_us_) : 0U;
-    if (has_command_ && command_message_.mode == topics::command::ChassisMode::DISABLED)
+    if (rearm_required_ && has_arm_sequence_)
     {
-        rearm_required_ = false; // 操作手停过一次（运行拨杆拨下），之后再给的指令算重新确认
+        if (!rearm_baseline_known_)
+        {
+            rearm_baseline_ = arm_sequence_;
+            rearm_baseline_known_ = true;
+        }
+        else if (arm_sequence_ != rearm_baseline_)
+        {
+            rearm_required_ = false; // 操作手停够再拨上过一次（arm_sequence 只在这时变）
+        }
     }
     const DisableReason blocked = blocked_reason(now);
     if (blocked != DisableReason::NONE)
@@ -492,10 +510,13 @@ void BasicChassis<DriveType>::stop(const DisableReason reason) noexcept
     {
         vehicle_.stop_reason = reason;
         // 出力中自己出的故障：故障消失后不自己恢复。指令、安全门那几类由仲裁与安全门管重新确认
-        if (reason == DisableReason::JOINT_FAULT || reason == DisableReason::JOINT_UNAVAILABLE ||
-            reason == DisableReason::DRIVE_FAILED || reason == DisableReason::OUTPUT_FAILED)
+        const bool self_fault = reason == DisableReason::JOINT_FAULT || reason == DisableReason::JOINT_UNAVAILABLE ||
+                                reason == DisableReason::DRIVE_FAILED || reason == DisableReason::OUTPUT_FAILED;
+        if (self_fault && !rearm_required_)
         {
             rearm_required_ = true;
+            rearm_baseline_ = arm_sequence_;
+            rearm_baseline_known_ = has_arm_sequence_;
         }
     }
     phase_ = Phase::DISABLED;

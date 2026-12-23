@@ -8,6 +8,7 @@
 #include "mock_os.hpp"
 #include "topics/chassis.hpp"
 #include "topics/command.hpp"
+#include "topics/safety.hpp"
 #include "utils/math/basic_math.hpp"
 
 #include <array>
@@ -130,6 +131,8 @@ struct Rig
         mock::reset();
         publisher = topics::command::chassis.claim_publisher();
         require(static_cast<bool>(publisher), "拿不到 command.chassis 的发布者");
+        stop_publisher = topics::safety::stop.claim_publisher();
+        require(static_cast<bool>(stop_publisher), "拿不到 safety.stop 的发布者");
         for (device::Joint &joint : wheels)
         {
             device::JointLink::Binding binding{};
@@ -191,6 +194,10 @@ struct Rig
             message.yaw_joint_rate = static_cast<float>(gimbal_rate - plant.wz);
             message.timestamp_us = now;
             publisher.publish(message);
+            topics::safety::Stop stop{};
+            stop.arm_sequence = arm_sequence; // 操作手每确认一次加 1
+            stop.timestamp_us = now;
+            stop_publisher.publish(stop);
         }
         chassis.step(now);
         status.step(now);
@@ -239,6 +246,8 @@ struct Rig
     chassis::Status status{};
     std::array<Chassis::CaptureSample, 64U> capture{};
     topic::Publisher<topics::command::Chassis> publisher{};
+    topic::Publisher<topics::safety::Stop> stop_publisher{};
+    std::uint32_t arm_sequence{3U};
     topic::Subscriber<topics::chassis::State> subscriber{topics::chassis::state};
     topics::command::Chassis message{};
     double gimbal_yaw{0.0};
@@ -344,12 +353,16 @@ void test_stops(Rig &rig)
     require(rig.state().joint_fault == 0x04U, "故障位该是右下轮");
     rig.offline = WHEEL_COUNT;
     rig.run(0.01);
-    // 反馈恢复了也不自己转起来：先来一次 DISABLED（重新拨运行拨杆）
+    // 反馈恢复了也不自己转起来：要操作手重新确认（arm_sequence 变了），只来 DISABLED 不算
     require(rig.stopped() && rig.chassis.report().vehicle.reason == chassis::DisableReason::REARM_REQUIRED,
             "轮子恢复后该等重新确认");
     rig.command(ChassisMode::DISABLED, 0.0F, 0.0F, 0.0F);
     rig.run(0.004);
     rig.command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(0.01);
+    require(rig.stopped() && rig.chassis.report().vehicle.reason == chassis::DisableReason::REARM_REQUIRED,
+            "只来 DISABLED 不该算重新确认");
+    ++rig.arm_sequence;
     rig.run(0.01);
     require(rig.chassis.report().phase == chassis::Phase::RUN, "重新确认后该继续");
 

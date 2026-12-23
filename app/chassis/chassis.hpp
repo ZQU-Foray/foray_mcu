@@ -15,6 +15,7 @@
 #include "middleware/record/recorder.hpp"
 #include "middleware/topic/topic.hpp"
 #include "topics/command.hpp"
+#include "topics/safety.hpp"
 
 #include <array>
 #include <cstddef>
@@ -333,7 +334,14 @@ class BasicChassis final
     Phase phase_{Phase::DISABLED};
     std::array<float, STEER_COUNT> steer_reference_{}; // 上一拍的舵目标（逆解的"当前角"）
     bool steer_reference_valid_{false};
-    bool rearm_required_{false}; // 出力中因故障停过，等一次 DISABLED 指令
+    // 出力中因故障停过：等操作手重新确认（safety.stop 的 arm_sequence 比停下时变了）。
+    // 不看 DISABLED 指令：仲裁在大 yaw 不可信、底盘锁住时也发 DISABLED，那不是人确认过
+    bool rearm_required_{false};
+    topic::Subscriber<topics::safety::Stop> stop_sub_{topics::safety::stop};
+    std::uint32_t arm_sequence_{0U};
+    bool has_arm_sequence_{false};
+    std::uint32_t rearm_baseline_{0U};
+    bool rearm_baseline_known_{false}; // 停下时还没收到过 safety.stop：以之后收到的第一个值为基线
     hal::os::Microseconds align_start_us_{0U};
     VehicleReport vehicle_{};
     float capture_vx_{0.0F}; // 这一拍交给逆解的车体系速度，录到 CSV 里

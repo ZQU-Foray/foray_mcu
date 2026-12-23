@@ -6,6 +6,7 @@
 #include "mock_hal.hpp"
 #include "mock_os.hpp"
 #include "topics/command.hpp"
+#include "topics/safety.hpp"
 #include "unit/chassis/vehicle_sim.hpp"
 #include "utils/math/basic_math.hpp"
 
@@ -134,6 +135,14 @@ struct Rig
         require(initialized, "底盘 init 失败");
         publisher = topics::command::chassis.claim_publisher();
         require(static_cast<bool>(publisher), "拿不到 command.chassis 的发布者");
+        stop_publisher = topics::safety::stop.claim_publisher();
+        require(static_cast<bool>(stop_publisher), "拿不到 safety.stop 的发布者");
+    }
+
+    /** 操作手确认一次（运行拨杆停够再拨上）：arm_sequence 加 1，随下一帧 safety.stop 发出。 */
+    void operator_rearm()
+    {
+        ++arm_sequence;
     }
 
     void set_command(ChassisMode new_mode, float vx, float vy, float wz)
@@ -194,6 +203,11 @@ struct Rig
             message.timestamp_us = now;
             publisher.publish(message);
             last_publish_us = now;
+            topics::safety::Stop stop{};
+            stop.stop = false;
+            stop.arm_sequence = arm_sequence;
+            stop.timestamp_us = now;
+            stop_publisher.publish(stop);
         }
         // 3. 底盘算一拍
         chassis.step(now);
@@ -261,6 +275,8 @@ struct Rig
     Chassis::Parameters chassis_parameters;
     Chassis chassis;
     topic::Publisher<topics::command::Chassis> publisher{};
+    topic::Publisher<topics::safety::Stop> stop_publisher{};
+    std::uint32_t arm_sequence{7U};
     std::array<Chassis::CaptureSample, 256U> capture{};
     std::array<bool, JOINT_COUNT> online{};
     std::array<double, WHEEL_COUNT> wheel_torque{};
@@ -618,7 +634,7 @@ void scenario_drive_failed()
     require(rig.phase() == Chassis::Phase::RUN, "指令正常后该跑起来");
     require(rig.chassis.report().vehicle.enable_count == 1U, "只该进一次 ALIGN");
 
-    // 运行中换算失败：停下、原因保留；指令正常了也不自己恢复，要先来一次 DISABLED（重新拨运行拨杆）
+    // 运行中换算失败：停下、原因保留；指令正常了也不自己恢复，要操作手重新确认（arm_sequence 变了）
     rig.set_command(static_cast<ChassisMode>(7U), 1.0F, 0.0F, 0.0F);
     rig.run(0.01);
     require(rig.phase() == Chassis::Phase::DISABLED, "运行中换算失败该停");
@@ -631,9 +647,14 @@ void scenario_drive_failed()
     require(rig.phase() == Chassis::Phase::DISABLED, "指令正常了也不该自己恢复");
     require(rig.reason() == Chassis::DisableReason::REARM_REQUIRED, "原因该是 REARM_REQUIRED");
     require(no_joint_requested(rig), "等重新确认时不该有出力请求");
+    // 只来一次 DISABLED 不算（仲裁在大 yaw 不可信、底盘锁住时也会发）
     rig.set_command(ChassisMode::DISABLED, 0.0F, 0.0F, 0.0F);
     rig.run(0.05);
     rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(0.3);
+    require(rig.phase() == Chassis::Phase::DISABLED, "只来 DISABLED 不该算重新确认");
+    require(rig.reason() == Chassis::DisableReason::REARM_REQUIRED, "原因该还是 REARM_REQUIRED");
+    rig.operator_rearm();
     rig.run(0.3);
     require(rig.phase() == Chassis::Phase::RUN, "重新确认后该跑起来");
     require(rig.chassis.report().vehicle.enable_count == 2U, "恢复该重新进一次 ALIGN");
@@ -711,7 +732,7 @@ void scenario_joint_fault()
     require(rig.reason() == Chassis::DisableReason::JOINT_FAULT, "原因该是 JOINT_FAULT");
     require(no_joint_requested(rig), "停之后不该有任何出力请求");
 
-    // 反馈恢复了也不自己转起来（叠加故障复查 C：还拨着的小陀螺会突然起转），要先来一次 DISABLED
+    // 反馈恢复了也不自己转起来（还拨着的小陀螺会突然起转），要操作手重新确认
     rig.online[1] = true;
     rig.run(0.4);
     require(rig.phase() == Chassis::Phase::DISABLED, "反馈恢复后不该自己跑起来");
@@ -719,9 +740,28 @@ void scenario_joint_fault()
     require(rig.stop_reason() == Chassis::DisableReason::JOINT_FAULT, "停下来的原因该保留");
     require(no_joint_requested(rig), "等重新确认时不该有出力请求");
 
+    // 轮掉线叠加大 yaw 不可信：仲裁发 DISABLED、之后恢复成 FREE，都不算重新确认（两种恢复顺序）
     rig.set_command(ChassisMode::DISABLED, 0.0F, 0.0F, 0.0F);
     rig.run(0.05);
     rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(0.4);
+    require(rig.phase() == Chassis::Phase::DISABLED, "仲裁发过 DISABLED 也不该自己跑起来");
+    require(rig.reason() == Chassis::DisableReason::REARM_REQUIRED, "原因该还是 REARM_REQUIRED");
+    rig.online[1] = false;
+    rig.set_command(ChassisMode::DISABLED, 0.0F, 0.0F, 0.0F);
+    rig.run(0.05);
+    rig.online[1] = true;
+    rig.run(0.05);
+    rig.set_command(ChassisMode::FREE, 1.0F, 0.0F, 0.0F);
+    rig.run(0.4);
+    require(rig.phase() == Chassis::Phase::DISABLED, "反着恢复也不该自己跑起来");
+
+    // 关节还掉着时操作手先确认：故障消失后照常跑（确认发生在故障之后）
+    rig.online[1] = false;
+    rig.run(0.05);
+    rig.operator_rearm();
+    rig.run(0.05);
+    rig.online[1] = true;
     rig.run(0.4);
     require(rig.phase() == Chassis::Phase::RUN, "重新确认后该跑起来");
 
