@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import re
 import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -51,6 +52,20 @@ RATIO = {j: drive.Assembly.ratio(j) for j in sim.GIMBAL}
 POSITIVE = {"big_yaw": 0.4, "small_yaw": 0.4, "fold_motor": 0.4, "pitch": 0.15}
 STEER_NAMES = [f"{p}舵" for p in chassis_calibrate.POSITIONS]
 CHASSIS_JOINTS_PER_SAMPLE = 8
+PROFILE = (
+    Path(__file__).resolve().parents[2]
+    / "config/profiles/infantry_gimbal_dm_mc02/params.hpp"
+)
+
+
+def deployed_motor_rad() -> float:
+    """profile 里的展开位（折叠电机角）：pitch 的力矩脉冲要在这里做。"""
+    found = re.search(
+        r"deployed_motor_rad\s*=\s*([-0-9.]+)F", PROFILE.read_text(encoding="utf-8")
+    )
+    if found is None:
+        raise SystemExit(f"{PROFILE} 里找不到 deployed_motor_rad")
+    return float(found.group(1))
 
 
 @dataclass
@@ -325,7 +340,17 @@ class Blind:
         bench.arm()
         for index, joint in enumerate(sim.GIMBAL):
             name = CAPTURE_NAMES[joint]
-            bench.held = {j: 0.0 for j in sim.GIMBAL if j != joint}
+            pose = {j: 0.0 for j in sim.GIMBAL}
+            if joint == "pitch":
+                # pitch 在展开位做（收起时枪管压在承托位上，固件拒绝）：手把折叠扶到展开位，枪管扶平再放开
+                pose["fold_motor"] = deployed_motor_rad()
+                pose["pitch"] = -1.0
+                bench.held = pose
+                bench.settle()
+                pose["pitch"] = -bench.q("fold")
+                bench.held = pose
+                bench.settle()
+            bench.held = {j: angle for j, angle in pose.items() if j != joint}
             torque, ms = capture.PULSES[name]
             rows = self.excite(
                 bench, 1, index, capture.TORQUE_PULSE, torque, ms / 1000, 1, 0.4
@@ -333,6 +358,10 @@ class Blind:
             if rows:
                 passed, text = gimbal_probe.pulse_verdict(rows, 4, name, torque)
                 self.expect(passed, f"{name} {text}")
+            if joint == "pitch":
+                # 先收折叠、枪管跟着抬，再把 pitch 放回零位：不让枪管朝下扫过车体
+                bench.held = {**pose, "fold_motor": 0.0, "pitch": bench.q("pitch")}
+                bench.settle()
             bench.held = {j: 0.0 for j in sim.GIMBAL}
             bench.settle()
 

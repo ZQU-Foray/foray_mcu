@@ -158,6 +158,21 @@ FoldPosture::Range FoldPosture::small_yaw_range() const noexcept
     return at_deployed ? parameters_.small_yaw_deployed : parameters_.small_yaw_stowed;
 }
 
+bool FoldPosture::at_deployed(const float motor_rad) const noexcept
+{
+    if (!initialized_ || !finite(motor_rad))
+    {
+        return false;
+    }
+    const Parameters &p = parameters_;
+    // 沿"收起 → 展开"的方向量：正值是越过展开位、朝死点
+    const float direction = p.deployed_motor_rad > p.stowed_motor_rad ? 1.0F : -1.0F;
+    const float beyond = (motor_rad - p.deployed_motor_rad) * direction;
+    const float limit = (p.deployed_limit_motor_rad - p.deployed_motor_rad) * direction;
+    const float tolerance = p.settle_tolerance_rad;
+    return beyond >= -tolerance && beyond <= std::min(tolerance, limit);
+}
+
 void FoldPosture::update_lock(const float motor, const float dt) noexcept
 {
     if (fold_ != Fold::DEPLOYED || stage_ != Stage::IDLE)
@@ -169,12 +184,11 @@ void FoldPosture::update_lock(const float motor, const float dt) noexcept
         return;
     }
     const Parameters &p = parameters_;
-    // 沿"收起 → 展开"的方向量：正值是越过展开位、朝死点
     const float direction = p.deployed_motor_rad > p.stowed_motor_rad ? 1.0F : -1.0F;
     const float beyond = (motor - p.deployed_motor_rad) * direction;
     const float limit = (p.deployed_limit_motor_rad - p.deployed_motor_rad) * direction;
     const float tolerance = p.settle_tolerance_rad;
-    const bool confirming_window = beyond >= -tolerance && beyond <= std::min(tolerance, limit);
+    const bool confirming_window = at_deployed(motor);
     if (locked_)
     {
         // 一般的跟踪误差不撤销；在撤销区里累计，回到确认窗口才清零，夹在中间时计时停着

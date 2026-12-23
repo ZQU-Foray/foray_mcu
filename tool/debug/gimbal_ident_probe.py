@@ -5,8 +5,8 @@
 - 波形在板上生成：调试器中途断开也会走完自己停；超过角速度、行程上限或锁上安全门立刻停。
 - 激励期间仲裁给底盘 DISABLED；车还是要架稳，否则底盘被带着转，yaw 的惯量会偏小。
 - 顺序：先松开（limp on）用 joint_calibrate.py 标方向与零点 → 重新烧录 → 松开后用 pulse 核对力矩方向
-  → limp off → 逐个关节 swing。步兵的 pitch 在展开锁止后摆（收起时枪管压在承托位上，固件拒绝），
-  其余关节在收起位摆。
+  → limp off → 逐个关节 swing。步兵的 pitch 在展开位做（收起时枪管压在承托位上，固件拒绝）：
+  脉冲时手把折叠扶到展开位、枪管扶平；摆动在展开锁止后。其余关节在收起位做。
 
     gimbal_ident_probe.py --elf <固件.elf> limp on|off
     gimbal_ident_probe.py --elf <固件.elf> pulse --joint pitch
@@ -231,6 +231,10 @@ def pulse_verdict(
 
 def run_pulse(args: argparse.Namespace, a: dict[str, int], joints: int) -> int:
     index = capture.JOINTS[joints].index(args.joint)
+    if joints == 4 and args.joint == "pitch":
+        print(
+            "步兵的 pitch：手先把折叠扶到展开位、枪管扶平（折叠不在展开位时固件拒绝）"
+        )
     values = {
         "limp": 1,
         "joint": index,

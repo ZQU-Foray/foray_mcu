@@ -612,8 +612,10 @@ bool FoldGimbal::run_excitation(const Derived &derived) noexcept
     input.joint_count = JOINT_COUNT;
     input.chassis_disabled = chassis_mode_ == topics::command::ChassisMode::DISABLED;
     input.dt_seconds = dt_seconds_;
-    // pitch 只在展开锁止后摆：收起时枪管压在承托位上，折叠变化中与展开还没锁止时要保持水平
+    // pitch 只在展开位激励：收起时枪管压在承托位上，折叠变化中与展开还没锁止时要保持水平。
+    // 摆动看锁止；力矩脉冲在松开时做（姿态管理不走），看折叠电机这一拍是否在展开到位的窗口里
     input.swing_blocked[FoldPosture::PITCH] = !(deployed && posture_output_.locked);
+    input.pulse_blocked[FoldPosture::PITCH] = !posture_.at_deployed(derived.posture.angle_rad[FoldPosture::FOLD_MOTOR]);
     const JointExcitation::Output output = excitation_.step(input);
     if (output.action == JointExcitation::Action::PASS)
     {

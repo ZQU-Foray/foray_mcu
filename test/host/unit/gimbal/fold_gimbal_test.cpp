@@ -662,6 +662,38 @@ int scenario_excitation_posture(Publishers &publishers)
     request(swing);
     rig.run(600);
     assert(excitation.report().result == Result::COMPLETED);
+    // 力矩脉冲（松开时做，姿态管理不走）：看折叠电机这一拍在不在展开到位的窗口里
+    rig.follow = false;
+    Excitation::Command limp{};
+    limp.limp = 1U;
+    request(limp);
+    rig.run(5);
+    Excitation::Command pulse{};
+    pulse.limp = 1U;
+    pulse.joint = FoldPosture::PITCH;
+    pulse.waveform = static_cast<std::uint32_t>(Excitation::Waveform::TORQUE_PULSE);
+    pulse.amplitude = 0.3F;
+    pulse.period_s = 0.05F;
+    pulse.abort_rate = 6.0F;
+    pulse.abort_travel = 0.5F;
+    const auto pulse_result = [&](float fold_motor, std::uint32_t joint)
+    {
+        rig.angle[FoldPosture::FOLD_MOTOR] = fold_motor;
+        rig.run(2);
+        Excitation::Command command = pulse;
+        command.joint = joint;
+        request(command);
+        rig.run(1);
+        const Result result = excitation.report().result;
+        rig.run(60);
+        return result;
+    };
+    assert(pulse_result(0.0F, FoldPosture::PITCH) == Result::POSTURE_BLOCKED);            // 收起
+    assert(pulse_result(deployed - 0.1F, FoldPosture::PITCH) == Result::POSTURE_BLOCKED); // 离展开位 0.1
+    assert(pulse_result(0.0F, FoldPosture::SMALL_YAW) == Result::ACTIVE);                 // 别的关节照常
+    assert(excitation.report().result == Result::COMPLETED);
+    assert(pulse_result(deployed, FoldPosture::PITCH) == Result::ACTIVE); // 手扶到展开位
+    assert(excitation.report().result == Result::COMPLETED);
     return 0;
 }
 

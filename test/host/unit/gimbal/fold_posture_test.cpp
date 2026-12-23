@@ -640,6 +640,20 @@ void test_pitch_locked_while_folding()
     check_locked();
 }
 
+// 只看角度的到位判断：与锁止的确认窗口相同，init 之前一律 false
+void test_at_deployed()
+{
+    const FoldPosture::Parameters p = parameters();
+    assert(!FoldPosture{}.at_deployed(DEPLOYED_MOTOR));
+    const FoldPosture posture = make();
+    assert(posture.at_deployed(DEPLOYED_MOTOR));
+    assert(posture.at_deployed(DEPLOYED_MOTOR - 0.9F * p.settle_tolerance_rad));
+    assert(!posture.at_deployed(DEPLOYED_MOTOR - 1.1F * p.settle_tolerance_rad));
+    assert(posture.at_deployed(std::fmin(DEPLOYED_MOTOR + p.settle_tolerance_rad, DEPLOYED_LIMIT) - 1e-4F));
+    assert(!posture.at_deployed(DEPLOYED_LIMIT + 1e-3F));
+    assert(!posture.at_deployed(0.0F) && !posture.at_deployed(std::nanf("")));
+}
+
 // 折叠移动时 pitch 跟不上（卡住）：曲线停在当前位置；跟上后接着走，照常展开完成
 void test_transition_stall()
 {
@@ -695,5 +709,6 @@ int main()
     test_pitch();
     test_pitch_locked_while_folding();
     test_transition_stall();
+    test_at_deployed();
     return 0;
 }

@@ -167,6 +167,9 @@ class FoldPosture final
         return fold_;
     }
 
+    /** 折叠电机角在展开到位的确认窗口里（与锁止的确认条件相同，只看这一拍的角度）。init 之前一律 false。 */
+    [[nodiscard]] bool at_deployed(float motor_rad) const noexcept;
+
   private:
     void start_transition(Fold fold) noexcept;
     void advance_profile(float goal, float dt) noexcept;

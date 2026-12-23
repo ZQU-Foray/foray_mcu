@@ -377,7 +377,7 @@ class FoldGimbal final
         return report_;
     }
 
-    /** 单关节激励与录制：调试器直接写它们的控制块，测试与软件在环经这里。pitch 只在展开锁止后能摆。 */
+    /** 单关节激励与录制：调试器直接写它们的控制块，测试与软件在环经这里。pitch 只在展开位能激励（摆动要锁止，脉冲要折叠在到位窗口里）。 */
     [[nodiscard]] JointExcitation &excitation() noexcept
     {
         return excitation_;
