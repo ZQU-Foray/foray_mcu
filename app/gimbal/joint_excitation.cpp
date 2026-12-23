@@ -189,10 +189,6 @@ JointExcitation::Result JointExcitation::supervise(const Input &input) noexcept
     {
         return Result::POSTURE_BLOCKED;
     }
-    if (input.coupled_lost)
-    {
-        return Result::TRACKING_LOST;
-    }
     if (!input.chassis_disabled)
     {
         if (report_.result == Result::ACTIVE)
@@ -222,6 +218,32 @@ JointExcitation::Result JointExcitation::supervise(const Input &input) noexcept
 JointExcitation::Output JointExcitation::step(const Input &input) noexcept
 {
     Output output{};
+    // 在换指令前检查上一拍，避免同拍的停止、换轴或重试覆盖故障及中止点。
+    if (input.coupled_lost && busy())
+    {
+        hold_rad_ = input.angle_rad;
+        report_.result = Result::TRACKING_LOST;
+    }
+    if (tracking_lost())
+    {
+        const bool fresh = command_.sequence != report_.applied_sequence;
+        report_.applied_sequence = command_.sequence;
+        if (fresh && report_.limp != 0U && input.recovery_ready && command_.limp == 0U &&
+            command_.waveform == static_cast<std::uint32_t>(Waveform::NONE))
+        {
+            report_.limp = 0U;
+            report_.result = Result::STOPPED;
+            return output;
+        }
+        // 调试器逐字段写入，limp 置位立即松开，清零本身不能恢复出力。
+        if (command_.limp != 0U)
+        {
+            report_.limp = 1U;
+        }
+        output.action = report_.limp != 0U ? Action::LIMP : Action::DRIVE;
+        output.angle_rad = hold_rad_;
+        return output;
+    }
     if (command_.sequence != report_.applied_sequence)
     {
         start(input);
@@ -261,6 +283,12 @@ JointExcitation::Output JointExcitation::step(const Input &input) noexcept
 
 void JointExcitation::idle() noexcept
 {
+    if (tracking_lost())
+    {
+        report_.applied_sequence = command_.sequence;
+        report_.limp = 1U; // 失能期间机构可能已被移动，回来不再追原来的中止点
+        return;
+    }
     if (busy())
     {
         report_.result = Result::INTERRUPTED;

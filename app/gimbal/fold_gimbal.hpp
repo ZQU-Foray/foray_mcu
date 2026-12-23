@@ -437,6 +437,7 @@ class FoldGimbal final
     void run(hal::os::Microseconds now, const Derived &derived) noexcept;
     /** 单关节激励：返回 true 表示这一拍由它接管（力矩已经写下去）。 */
     [[nodiscard]] bool run_excitation(const Derived &derived) noexcept;
+    [[nodiscard]] bool fold_recovery_ready(const Derived &derived) noexcept;
     /** 四个关节闭环到 posture_output_ 里的关节目标，加重力前馈与总限幅，写给关节。 */
     void drive(const Derived &derived) noexcept;
     void capture_sample(const Derived &derived) noexcept;
@@ -474,7 +475,9 @@ class FoldGimbal final
     float dt_seconds_{0.001F};
     bool has_attitude_{false};
     bool new_attitude_{false};
-    bool excited_{false}; // 上一拍由单关节激励接管
+    bool excited_{false};              // 上一拍由单关节激励接管
+    bool recovery_pitch_moved_{false}; // 松开后在收起位观察到 pitch 抬起
+    float recovery_settled_s_{0.0F};   // 随后回到承托位的连续确认时间
     float deployed_window_s_{0.0F}; // 出力期间折叠电机连续待在展开到位窗口里的时间（pitch 力矩脉冲的入口）
     bool deploy_{false}; // 最后一次收到的展开请求（指令超时也保持，不因丢包收起）
 

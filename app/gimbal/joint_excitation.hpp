@@ -35,7 +35,8 @@ struct JointRange
  * 云台退出出力状态、被测关节被姿态挡住、随它一起动的关节跟不上（`coupled_lost`）。
  * 云台按姿态每拍给 `swing_blocked`、`pulse_blocked`：被挡住的关节发来摆动或脉冲指令当场拒绝，进行中的当拍停下，
  * 都报 POSTURE_BLOCKED。松开本身不受影响。
- * 停下以后云台从当时的角度接着保持；没在出力时发来的指令直接拒绝，不会等到使能后才动。
+ * 跟踪丢失时锁存，保持中止点，允许松开。松开后由云台确认恢复条件，再收一次明确的恢复命令。
+ * 其他停止由云台从当时的角度接着保持；没在出力时发来的指令直接拒绝，不会等到使能后才动。
  * @note 只算目标，不碰关节；在云台的 step() 里每份新姿态调一次。
  */
 class JointExcitation final
@@ -112,7 +113,8 @@ class JointExcitation final
         float dt_seconds;
         std::array<bool, MAXIMUM_JOINTS> swing_blocked; // 当前姿态不许摆的关节：摆动指令拒绝，进行中的停
         std::array<bool, MAXIMUM_JOINTS> pulse_blocked; // 当前姿态不许给力矩脉冲的关节：脉冲指令拒绝，进行中的停
-        bool coupled_lost; // 随被测关节一起动的关节跟不上（云台判）：进行中的当拍停
+        bool coupled_lost;   // 随被测关节一起动的关节跟不上（云台判）：进行中的当拍停
+        bool recovery_ready; // 松开后已确认机构可以恢复闭环
     };
 
     enum class Action : std::uint8_t
@@ -138,10 +140,15 @@ class JointExcitation final
 
     void reset() noexcept;
 
-    /** 松开，或正在等待、走波形：底盘这时不许出力。 */
+    [[nodiscard]] bool tracking_lost() const noexcept
+    {
+        return report_.result == Result::TRACKING_LOST;
+    }
+
+    /** 松开、等待、走波形或跟踪丢失：底盘这时不许出力。 */
     [[nodiscard]] bool engaged() const noexcept
     {
-        return command_.limp != 0U || busy();
+        return command_.limp != 0U || busy() || tracking_lost();
     }
 
     [[nodiscard]] const Report &report() const noexcept

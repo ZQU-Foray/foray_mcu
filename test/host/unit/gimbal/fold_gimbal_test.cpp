@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <limits>
 
 namespace
@@ -781,6 +782,110 @@ int scenario_excitation_fold(Publishers &publishers)
     }
     assert(excitation.report().result == Result::TRACKING_LOST);
     assert(largest_error < 0.07F); // 停在刚越过 0.05 的地方
+    // 保持卡住的现场，不能回到收展控制继续压 pitch，也不能重新取偏斜的起点。
+    rig.follow = false;
+    const float stopped = rig.angle[FoldPosture::FOLD_MOTOR];
+    // 卡死时角度量化或卸载引起的小偏差不能让积分或扰动补偿持续增长。
+    auto tunable = parameters().tunable;
+    tunable.lqr[FoldPosture::PITCH] = {3600.0F, 120.0F, 10.0F, 240.0F, 1.0F, 1.0F, 7.0F, 0.0F, 0.5F};
+    rig.angle[FoldPosture::PITCH] = stuck + 0.002F;
+    for (const auto law : {FoldGimbal::Law::PID, FoldGimbal::Law::LQR_ESO})
+    {
+        tunable.law[FoldPosture::PITCH] = static_cast<std::uint32_t>(law);
+        rig.gimbal.parameters().request(tunable);
+        rig.run(2500);
+        assert(report.law[FoldPosture::PITCH] == static_cast<std::uint32_t>(law));
+        assert(near(rig.torque[FoldPosture::PITCH], report.gravity_newton_meter[FoldPosture::PITCH], 0.1F));
+        assert(report.compensation_newton_meter[FoldPosture::PITCH] == 0.0F);
+    }
+    rig.angle[FoldPosture::PITCH] = stuck;
+    for (int attempt = 0; attempt < 3; ++attempt)
+    {
+        rig.run(2500);
+        assert(excitation.engaged());
+        assert(near(report.joint_target_rad[FoldPosture::PITCH], stuck, 1e-5F));
+        assert(near(rig.torque[FoldPosture::PITCH], report.gravity_newton_meter[FoldPosture::PITCH], 1e-4F));
+        excitation.request(fold);
+        rig.run(10);
+        assert(excitation.report().result == Result::TRACKING_LOST);
+        assert(near(report.joint_target_rad[FoldPosture::FOLD_MOTOR], stopped, 1e-5F));
+    }
+    // 停止、换轴与展开请求都不能解除故障。
+    excitation.request(Excitation::Command{});
+    rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, true);
+    rig.run(5);
+    Excitation::Command other = fold;
+    other.joint = FoldPosture::BIG_YAW;
+    excitation.request(other);
+    rig.run(5);
+    assert(excitation.report().result == Result::TRACKING_LOST && !report.spin_permitted);
+    assert(near(report.joint_target_rad[FoldPosture::FOLD_MOTOR], stopped, 1e-5F));
+    // 允许松开。带力矩的脉冲、提前恢复、断反馈期间的恢复都不能带来出力。
+    Excitation::Command limp{};
+    limp.limp = 1U;
+    excitation.request(limp);
+    rig.run(2);
+    Excitation::Command pulse = limp;
+    pulse.joint = FoldPosture::FOLD_MOTOR;
+    pulse.waveform = static_cast<std::uint32_t>(Excitation::Waveform::TORQUE_PULSE);
+    pulse.amplitude = 0.8F;
+    pulse.period_s = 0.04F;
+    pulse.abort_rate = 6.0F;
+    pulse.abort_travel = 0.3F;
+    excitation.request(pulse);
+    rig.tick();
+    assert(rig.torque[FoldPosture::FOLD_MOTOR] == 0.0F);
+    excitation.request(Excitation::Command{});
+    rig.run(200);
+    assert(excitation.report().result == Result::TRACKING_LOST && excitation.report().limp == 1U);
+    rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, false);
+    rig.angle.fill(0.0F);
+    rig.rate.fill(0.0F);
+    rig.run(200);
+    excitation.request(Excitation::Command{});
+    rig.tick();
+    assert(excitation.engaged()); // 只搬回折叠轴，pitch 还没有活动过
+    rig.angle[FoldPosture::PITCH] = -0.0301F;
+    rig.tick();
+    rig.angle[FoldPosture::PITCH] = -0.0299F;
+    rig.run(200);
+    excitation.request(Excitation::Command{});
+    rig.tick();
+    assert(excitation.engaged()); // 在同一个边界上抖动不能算抬起后回中
+    rig.angle[FoldPosture::PITCH] = -0.06F;
+    rig.run(20);
+    rig.angle[FoldPosture::PITCH] = 0.0F;
+    rig.run(80);
+    rig.online = false;
+    excitation.request(Excitation::Command{});
+    rig.run(10);
+    rig.online = true;
+    rig.run(200);
+    assert(excitation.report().result == Result::TRACKING_LOST && excitation.engaged());
+    rig.angle.fill(0.0F);
+    rig.run(200);
+    excitation.request(Excitation::Command{});
+    rig.tick();
+    assert(excitation.engaged()); // 掉线前的活动证明已失效
+    rig.angle[FoldPosture::PITCH] = -0.06F;
+    rig.run(20);
+    rig.angle[FoldPosture::PITCH] = 0.0F;
+    rig.run(80);
+    excitation.request(Excitation::Command{});
+    rig.tick();
+    assert(excitation.engaged()); // 确认窗口还没走完
+    rig.run(150);
+    for (float torque : rig.torque)
+    {
+        assert(torque == 0.0F);
+    }
+    excitation.request(fold);
+    rig.tick();
+    assert(excitation.report().result == Result::TRACKING_LOST); // 不能用摆动代替恢复
+    excitation.request(Excitation::Command{});
+    rig.tick();
+    assert(excitation.report().result == Result::STOPPED && !excitation.engaged());
+    rig.follow = true;
     rig.run(300);
     // 起点停在收起端外（容差以内）：往返两端都不出范围，回程不回到端点外
     rig.follow = false;

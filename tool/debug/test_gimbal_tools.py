@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import math
 import struct
 import sys
@@ -17,6 +18,33 @@ import joint_calibrate as calibrate
 from gimbal_target import f2u, u2f
 
 import gimbal_capture as capture  # isort: skip
+
+
+@pytest.mark.parametrize(
+    ("state", "reply", "expected"),
+    [
+        ("off", "L 5 5 0x0 4", 0),
+        ("on", "L 5 5 0x1 12", 0),
+        ("off", "L 5 5 0x1 12", 1),
+        ("off", "L 5 5 0x0 12", 1),
+        ("off", "L 5 bad 0 4", 1),
+        ("off", "L 5 4 0 4", 1),
+        ("off", "", 1),
+    ],
+)
+def test_limp_checks_applied_state(monkeypatch, state, reply, expected):
+    """恢复命令可能被故障锁存拒绝，不能只看调试器刚写下的值。"""
+    addresses = dict.fromkeys(ident.COMMAND, 0)
+    addresses.update(sequence=4, applied=8, actual_limp=12, result=16)
+
+    def fake_target(args, script):
+        assert "read_memory 0xc 32 1" in script
+        return reply
+
+    monkeypatch.setattr(ident.target, "run_tcl", fake_target)
+    args = argparse.Namespace(state=state, dry_run=False)
+    assert ident.run_limp(args, addresses) == expected
+
 
 TURN = 2.0 * math.pi
 

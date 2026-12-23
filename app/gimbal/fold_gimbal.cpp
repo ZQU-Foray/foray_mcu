@@ -618,12 +618,24 @@ void FoldGimbal::drive(const Derived &derived) noexcept
         const FoldPosture::Target &target = posture_output_.joints[joint];
         const float angle = derived.posture.angle_rad[joint];
         const float rate = derived.posture.rate[joint];
+        const float limit = config_.parameters.torque_limit_newton_meter[joint];
+        if (joint == FoldPosture::PITCH && excitation_.tracking_lost())
+        {
+            // 卡死时微小的静差也会让积分或扰动补偿持续增长。只保留重力、限速的位置反馈和阻尼。
+            const auto &gains = config_.parameters.tunable.pitch;
+            const float speed = std::min(gains.angle.output_limit, config_.parameters.stall.rate_rad_per_second);
+            const float desired = math::limit(gains.angle.kp * (target.angle_rad - angle), -speed, speed);
+            const float feedback =
+                math::limit(gains.rate.kp * (desired - rate), -gains.rate.output_limit, gains.rate.output_limit);
+            torque_[joint] = math::limit(gravity_[joint] + feedback, -limit, limit);
+            compensation_[joint] = 0.0F;
+            continue;
+        }
         const AxisLoop::Measurement measurement{angle, rate, rate};
         const AxisLoop::Reference reference{target.angle_rad, target.rate, 0.0F};
         const bool lqr = config_.parameters.tunable.law[joint] == static_cast<std::uint32_t>(Law::LQR_ESO);
         const AxisLoop::Output output = lqr ? lqr_[joint].update(measurement, reference, inertia_[joint], dt_seconds_)
                                             : loops_[joint].update(measurement, reference, dt_seconds_);
-        const float limit = config_.parameters.torque_limit_newton_meter[joint];
         const float total = math::limit(output.torque + gravity_[joint], -limit, limit);
         // apply() 收到的是总限幅之后、去掉重力前馈的那一份
         if (lqr)
@@ -638,6 +650,36 @@ void FoldGimbal::drive(const Derived &derived) noexcept
         compensation_[joint] = output.diagnostics.compensation_newton_meter;
     }
     (void)command_torque();
+}
+
+bool FoldGimbal::fold_recovery_ready(const Derived &derived) noexcept
+{
+    const FoldPosture::Parameters &p = config_.parameters.posture;
+    const auto &angle = derived.posture.angle_rad;
+    const auto &rate = derived.posture.rate;
+    const float tolerance = p.settle_tolerance_rad;
+    const float error = angle[FoldPosture::PITCH] + derived.fold_rad - p.transition_barrel_pitch_rad;
+    // 仅在松开且折叠已收起时观察俯仰活动。只把折叠轴推回原点，卡死的 pitch 也能看起来水平。
+    if (!excitation_.tracking_lost() || excitation_.report().limp == 0U || deploy_ ||
+        chassis_mode_ != topics::command::ChassisMode::DISABLED ||
+        std::fabs(angle[FoldPosture::FOLD_MOTOR] - p.stowed_motor_rad) > tolerance)
+    {
+        recovery_pitch_moved_ = false;
+        recovery_settled_s_ = 0.0F;
+        return false;
+    }
+    if (angle[FoldPosture::PITCH] < p.transition_barrel_pitch_rad - tolerance)
+    {
+        recovery_pitch_moved_ = true;
+    }
+    // 回中窗口比抬起门槛窄，边缘量化抖动不能同时满足两个条件。
+    const float centered = 0.5F * tolerance;
+    const bool settled = recovery_pitch_moved_ && std::fabs(error) <= centered &&
+                         std::fabs(angle[FoldPosture::PITCH] - p.transition_barrel_pitch_rad) <= centered &&
+                         std::fabs(rate[FoldPosture::PITCH]) <= config_.parameters.stall.rate_rad_per_second &&
+                         std::fabs(rate[FoldPosture::FOLD_MOTOR]) <= config_.parameters.stall.rate_rad_per_second;
+    recovery_settled_s_ = settled ? recovery_settled_s_ + dt_seconds_ : 0.0F;
+    return recovery_settled_s_ >= p.settle_time_s;
 }
 
 bool FoldGimbal::run_excitation(const Derived &derived) noexcept
@@ -667,13 +709,23 @@ bool FoldGimbal::run_excitation(const Derived &derived) noexcept
     input.swing_blocked[FoldPosture::PITCH] =
         !(deployed && posture_output_.locked) || posture_.leaving_deployed(fold_motor);
     input.pulse_blocked[FoldPosture::PITCH] = deployed_window_s_ < posture.settle_time_s;
-    // 折叠激励：pitch 随折叠反着转，跟不上（卡住、掉力）时枪管跟着折叠杆低头，会压到缓冲板。
-    // 上一拍是激励给的目标时才比（松开时目标就是测量值）
-    input.coupled_lost =
-        excited_ && excitation_.report().joint == FoldPosture::FOLD_MOTOR &&
-        std::fabs(derived.posture.angle_rad[FoldPosture::PITCH] -
-                  posture_output_.joints[FoldPosture::PITCH].angle_rad) > FOLD_EXCITATION_PITCH_TOLERANCE_RAD;
+    // 折叠只在枪管接近过渡姿态时开始。运行中同时看补偿误差和绝对偏角，不能逐段累积偏差。
+    const bool lost = excitation_.tracking_lost();
+    const bool tracking =
+        excited_ && !lost && excitation_.report().limp == 0U && excitation_.report().joint == FoldPosture::FOLD_MOTOR;
+    const float pitch = derived.posture.angle_rad[FoldPosture::PITCH];
+    const float deviation = std::fabs(pitch + derived.fold_rad - posture.transition_barrel_pitch_rad);
+    input.swing_blocked[FoldPosture::FOLD_MOTOR] = !tracking && deviation > posture.settle_tolerance_rad;
+    input.coupled_lost = tracking && (deviation > FOLD_EXCITATION_PITCH_TOLERANCE_RAD ||
+                                      std::fabs(pitch - posture_output_.joints[FoldPosture::PITCH].angle_rad) >
+                                          FOLD_EXCITATION_PITCH_TOLERANCE_RAD);
+    input.recovery_ready = fold_recovery_ready(derived);
     const JointExcitation::Output output = excitation_.step(input);
+    if (!lost && excitation_.tracking_lost())
+    {
+        // 不把跟踪时的积分或扰动估计带到中止点。保留位置保持和重力前馈，避免机构自由下落。
+        enter_running(derived);
+    }
     if (output.action == JointExcitation::Action::PASS)
     {
         if (excited_)
@@ -719,7 +771,7 @@ bool FoldGimbal::run_excitation(const Derived &derived) noexcept
     {
         posture_output_.joints[joint] = {output.angle_rad[joint], output.rate[joint]};
     }
-    if (excitation_.report().joint == FoldPosture::FOLD_MOTOR)
+    if (!excitation_.tracking_lost() && excitation_.report().joint == FoldPosture::FOLD_MOTOR)
     {
         // 折叠激励：pitch 与正常收展一样随折叠反着转，枪管相对底盘的俯仰保持开始时的角度。
         // 定住 pitch 关节的话枪管跟着折叠杆低头，收起位附近会压到缓冲板
@@ -773,6 +825,8 @@ void FoldGimbal::disable(DisableReason reason) noexcept
     yaw_rate_feedforward_ = 0.0F;
     pitch_rate_feedforward_ = 0.0F;
     deployed_window_s_ = 0.0F;
+    recovery_pitch_moved_ = false;
+    recovery_settled_s_ = 0.0F;
 }
 
 void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexcept
@@ -814,7 +868,7 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
     state.spin_pending = spin_pending_;
     state.chassis_inhibited = engaged;
     // 撤力时、折叠收展过程中不许跟随：撤力的大 yaw 会被底盘带着走；收展时底盘不该转
-    state.follow_permitted = running && posture_output_.stage == FoldPosture::Stage::IDLE;
+    state.follow_permitted = running && !engaged && posture_output_.stage == FoldPosture::Stage::IDLE;
     state.timestamp_us = now;
     state_publisher_.publish(state);
 

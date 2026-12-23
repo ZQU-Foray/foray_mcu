@@ -64,6 +64,7 @@ def resolve(args: argparse.Namespace) -> tuple[dict[str, int], int]:
         "sequence": f"{GIMBAL}.excitation_.command_.sequence",
         **{name: f"{GIMBAL}.excitation_.command_.{name}" for name in COMMAND},
         "applied": f"{GIMBAL}.excitation_.report_.applied_sequence",
+        "actual_limp": f"{GIMBAL}.excitation_.report_.limp",
         "result": f"{GIMBAL}.excitation_.report_.result",
         "peak_rate": f"{GIMBAL}.excitation_.report_.peak_rate",
         "peak_travel": f"{GIMBAL}.excitation_.report_.peak_travel",
@@ -291,19 +292,40 @@ def run_swing(args: argparse.Namespace, a: dict[str, int], joints: int) -> int:
 
 def run_limp(args: argparse.Namespace, a: dict[str, int]) -> int:
     script = "\n".join(write_command(a, {"limp": int(args.state == "on")}))
+    script += (
+        f'\nsleep 50\necho "L $next [read_memory {a["applied"]:#x} 32 1] '
+        f'[read_memory {a["actual_limp"]:#x} 32 1] [read_memory {a["result"]:#x} 32 1]"'
+    )
     if args.dry_run:
         print(script)
         return 0
-    text = target.run_tcl(
-        args, script + f'\nsleep 50\necho "L [read_memory {a["limp"]:#x} 32 1]"'
+    text = target.run_tcl(args, script)
+    reply = next(
+        (line.split()[1:] for line in text.splitlines() if line.startswith("L ")), []
     )
-    on = "L 0x1" in text or "L 1" in text
+    if len(reply) != 4:
+        print("未读到松开状态，不能确认命令生效")
+        return 1
+    try:
+        sequence, applied, on, result = (int(word, 0) for word in reply)
+    except ValueError:
+        print("松开状态回读无效，不能确认命令生效")
+        return 1
+    if sequence != applied:
+        print("固件尚未确认这条命令")
+        return 1
+    if on != int(args.state == "on") or (not on and result == capture.TRACKING_LOST):
+        print(
+            "命令未生效",
+            capture.RESULTS[result] if 0 <= result < len(capture.RESULTS) else result,
+        )
+        return 1
     print(
         "已松开：全部关节 0 力矩（先扶住枪管再放开安全门）"
         if on
         else "已恢复闭环：安全门放开时从当前角度保持"
     )
-    return 0 if on == (args.state == "on") else 1
+    return 0
 
 
 def main() -> int:
