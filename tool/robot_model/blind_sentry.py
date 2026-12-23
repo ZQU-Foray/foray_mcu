@@ -203,7 +203,7 @@ class Bench(drive.RemoteDemo):
 
     def arm(self) -> None:
         self.panel.run = False
-        self.run(0.2)
+        self.run(0.4)  # 下档要连续停够 0.3 s，拨上才算
         self.panel.run = True
         self.run(0.4)
         gimbal, chassis = self.sil.boards()

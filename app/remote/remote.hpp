@@ -26,7 +26,7 @@ inline constexpr std::uint8_t NO_CHANNEL{0xFFU};
  * 每个 step() 都发布一次 `remote.input`：仲裁按自己记下的收到时刻判断这个来源还活着没有。
  * 失控保护帧或超过 `frame_timeout_us` 没有正常帧时 `connected` 为假，摇杆与拨杆保持上一份正常值
  * （失控帧里的值是接收机预设的，不可信）。带丢帧标志的帧不算正常帧：里面是接收机重复的旧值，
- * 偶尔一帧不影响，连续到超时就断开。
+ * 偶尔一帧不影响，连续到超时就断开。用到的通道超出 `minimum_valid_raw`–`maximum_valid_raw` 的帧同样不算正常帧。
  *
  * 帧边界靠帧间空闲认：某一轮 step() 没读到字节就算线路空过（见 `protocol::SbusParser`）。所以周期要大于一个
  * 字节的时间、小于帧间空闲（14 ms 一帧的接收机约 11 ms），上电后第一次空闲之前的字节都不用。
@@ -66,16 +66,21 @@ class Remote final
         std::array<Stick, topics::STICK_COUNT> sticks{};
         std::array<Switch, topics::SWITCH_COUNT> switches{};
         hal::os::Microseconds frame_timeout_us{100000U}; // 这么久没有正常帧就当链路断了
+        // 用到的通道（摇杆与拨杆）原始值的合理范围：有一个超出就当坏帧，不更新、不算正常帧。
+        // 接收机出错时整帧可能是 0；默认 0–2047 不检查
+        std::uint16_t minimum_valid_raw{0U};
+        std::uint16_t maximum_valid_raw{2047U};
     };
 
     /** 统计，调试器可读（只有运行 step() 的任务写）。 */
     struct Report
     {
-        std::uint32_t bytes;      // 读到的字节
-        std::uint32_t frames;     // 解析出的帧
-        std::uint32_t rejected;   // 格式不对的帧
-        std::uint32_t failsafe;   // 接收机报告失控保护的帧
-        std::uint32_t frame_lost; // 接收机报告丢帧、没到失控保护的帧
+        std::uint32_t bytes;        // 读到的字节
+        std::uint32_t frames;       // 解析出的帧
+        std::uint32_t rejected;     // 格式不对的帧
+        std::uint32_t failsafe;     // 接收机报告失控保护的帧
+        std::uint32_t frame_lost;   // 接收机报告丢帧、没到失控保护的帧
+        std::uint32_t out_of_range; // 用到的通道超出合理范围、当坏帧扔掉的帧
         std::array<float, topics::STICK_COUNT> sticks;
         std::array<topics::SwitchPosition, topics::SWITCH_COUNT> switches;
         bool connected; // 链路活着：超时以内有正常帧、没有失控保护

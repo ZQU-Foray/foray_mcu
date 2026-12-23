@@ -60,7 +60,21 @@ command::Parameters parameters()
     parameters.engage_range_rad = ENGAGE_RANGE;
     parameters.input_timeout_us = INPUT_TIMEOUT;
     parameters.target_timeout_us = TARGET_TIMEOUT;
+    // 拨上确认关掉：这里的场景测基线、重连与各功能；确认本身由 arm_confirm 用 profile 的取值测
+    parameters.arm_stop_hold_us = 0U;
+    parameters.arm_run_hold_us = 0U;
+    parameters.arm_stick_deadband = 1.0F;
     return parameters;
+}
+
+/** 拨上确认按 profile：停止档停够 300 ms、运行档稳住 100 ms、摇杆在 ±0.1 以内。 */
+command::Parameters confirm_parameters()
+{
+    command::Parameters confirm = parameters();
+    confirm.arm_stop_hold_us = 300000U;
+    confirm.arm_run_hold_us = 100000U;
+    confirm.arm_stick_deadband = 0.1F;
+    return confirm;
 }
 
 /** PC_DIRECT：遥控短路。接管范围设 0，测试里不用发 gimbal.state。 */
@@ -276,6 +290,69 @@ int scenario_run_baseline(Publishers &publishers)
     const topics::safety::Stop again = rig.last_stop();
     assert(!again.stop && again.arm_sequence == 1U);
     assert(rig.arbiter.report().release_count == 1U);
+    return 0;
+}
+
+// 拨上确认：停止立即生效；放开要先停够、再稳住、摇杆回中。接收机一帧异常的拨杆值放不开安全门
+int scenario_arm_confirm(Publishers &publishers)
+{
+    Rig rig{publishers, confirm_parameters()};
+    assert(rig.init());
+    const auto hold = [&](int milliseconds, bool run, float forward = 0.0F, bool connected = true)
+    {
+        for (int step = 0; step < milliseconds; ++step)
+        {
+            rig.step_drive(forward, 0.0F, false, false, run, connected);
+        }
+    };
+
+    // 上电就在运行档：一直不放开；中间一拍下档再回来也不算（之前没停够）
+    hold(500, true);
+    assert(rig.last_stop().arm_sequence == 0U);
+    hold(1, false);
+    assert(rig.last_stop().stop);
+    hold(500, true);
+    assert(rig.last_stop().arm_sequence == 0U);
+    assert(rig.arbiter.report().short_stop_count == 1U && !rig.arbiter.report().arm_pending);
+
+    // 停够 300 ms 再拨上：拨上那一拍起算的 100 ms 在等，稳住后加 1
+    hold(300, false);
+    hold(100, true);
+    assert(rig.last_stop().arm_sequence == 0U && rig.arbiter.report().arm_pending);
+    hold(1, true);
+    assert(!rig.last_stop().stop && rig.last_stop().arm_sequence == 1U);
+    assert(!rig.arbiter.report().arm_pending && rig.arbiter.report().release_count == 1U);
+
+    // 停止当拍生效；停了 299 ms 就拨上不算
+    hold(1, false);
+    assert(rig.last_stop().stop);
+    hold(298, false);
+    hold(300, true);
+    assert(rig.last_stop().arm_sequence == 1U && rig.arbiter.report().short_stop_count == 2U);
+
+    // 停止档里只来一拍运行：stop 当拍为假，但没有确认，arm_sequence 不变（安全门不放开），下一拍又停
+    hold(400, false);
+    hold(1, true);
+    assert(!rig.last_stop().stop && rig.last_stop().arm_sequence == 1U);
+    hold(1, false);
+    assert(rig.last_stop().stop && rig.last_stop().arm_sequence == 1U);
+
+    // 停够了，但拨上时摇杆推着：一直等，回中才放开
+    hold(400, false);
+    hold(300, true, 0.5F);
+    assert(rig.last_stop().arm_sequence == 1U && rig.arbiter.report().arm_pending);
+    hold(1, true);
+    assert(rig.last_stop().arm_sequence == 2U);
+
+    // 断开后重连：停止档从重连那一刻重新计时
+    hold(400, false);
+    hold(10, false, 0.0F, false);
+    hold(200, false);
+    hold(200, true);
+    assert(rig.last_stop().arm_sequence == 2U);
+    hold(300, false);
+    hold(101, true);
+    assert(rig.last_stop().arm_sequence == 3U);
     return 0;
 }
 
@@ -983,6 +1060,13 @@ int scenario_reject(Publishers &)
     bad.input_timeout_us = 0U;
     assert(!arbiter.init(bad));
     bad = parameters();
+    bad.arm_stick_deadband = -0.1F;
+    assert(!arbiter.init(bad));
+    bad.arm_stick_deadband = 1.5F;
+    assert(!arbiter.init(bad));
+    bad.arm_stick_deadband = NAN;
+    assert(!arbiter.init(bad));
+    bad = parameters();
     bad.target_timeout_us = 0U;
     assert(!arbiter.init(bad));
     bad = parameters();
@@ -1136,6 +1220,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "chassis_pc_direct") == 0)
     {
         return scenario_chassis_pc_direct(publishers);
+    }
+    if (std::strcmp(scenario, "arm_confirm") == 0)
+    {
+        return scenario_arm_confirm(publishers);
     }
     if (std::strcmp(scenario, "reject") == 0)
     {

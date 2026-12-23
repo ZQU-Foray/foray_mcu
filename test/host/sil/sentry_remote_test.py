@@ -84,8 +84,20 @@ def main():
     # 上电时运行拨杆已经在上档：连上了也不放开，要拨回下档再拨上
     rig.channels[RUN] = UP
     assert not rig.run(300).released() and rig.status[0] == 1
+    # 接收机一帧异常的下档：之前没停够，回到上档也不算拨上
     rig.channels[RUN] = DOWN
-    assert not rig.run(100).released()
+    rig.run(FRAME_TICKS)
+    rig.channels[RUN] = UP
+    assert not rig.run(300).released()
+    # 用到的通道全是 0（接收机出错）：当坏帧扔掉，不会被当成上档；断开后要重新停够
+    rig.channels[RUN] = DOWN
+    rig.run(400)
+    saved = rig.channels[:8]
+    rig.channels[:8] = [0] * 8
+    assert not rig.run(300).released() and rig.status[0] == 0
+    rig.channels[:8] = saved
+    rig.channels[RUN] = DOWN
+    assert not rig.run(400).released()  # 下档要停够 300 ms，拨上才算
     rig.channels[RUN] = UP
     assert rig.run(200).released()
     assert rig.row[0] == 1 and rig.row[1] == FOLLOW and rig.row[13] == 2
@@ -120,7 +132,7 @@ def main():
         rig.channels[LEFT_Y] = CENTER
         assert not rig.run(300).released() and rig.status[0] == 1
         rig.channels[RUN] = DOWN
-        rig.run(100)
+        rig.run(400)
         rig.channels[RUN] = UP
         assert rig.run(200).released()
     assert rig.status[2] == 0  # 一帧都没有拒收
@@ -139,7 +151,7 @@ def main():
     # 大 yaw 角不可信，底盘也不跟随（指令 DISABLED，轮不出力）
     rig = Rig("P remote", ("gimbal 1 0 0 1 0 0 1 0 -0.3",))
     rig.channels[RUN] = DOWN
-    rig.run(200)
+    rig.run(400)
     rig.channels[RUN] = UP
     assert rig.run(300).released()
     assert rig.row[0] == 0 and rig.row[1] == DISABLED

@@ -139,6 +139,12 @@ struct Parameters
     InputPolicy input_policy{InputPolicy::REMOTE}; // 调试用；PC_DIRECT 时不要求遥控
     // 自瞄接管还要开火成立（按住开火才吸过去）。遥控只有拨杆、没有自复位按键时设 false：自瞄档就接管
     bool engage_requires_fire{true};
+    // 拨上确认（REMOTE）：拨上之前 RUN 连续不成立至少 arm_stop_hold_us、拨上之后连续成立至少 arm_run_hold_us、
+    // 这时每根摇杆都在 ±arm_stick_deadband 以内，arm_sequence 才加 1。接收机一帧异常的拨杆值因此放不开安全门，
+    // 摇杆偏着也不会一放开就走。停止不受影响，RUN 一不成立当拍就停。0、0、1 表示不要求（只给单元测试用）
+    hal::os::Microseconds arm_stop_hold_us{300000U};
+    hal::os::Microseconds arm_run_hold_us{100000U};
+    float arm_stick_deadband{0.1F};
 };
 
 /** 统计与诊断，调试器可读（只有运行 step() 的任务写）。 */
@@ -155,11 +161,13 @@ struct Report
     float engage_error_rad; // PC 目标离当前瞄准方向多远（yaw 回绕后的绝对值与 pitch 的较大者）
     topics::command::GimbalMode mode;
     topics::command::ChassisMode chassis_mode;
-    bool chassis_locked;         // CHASSIS_LOCK 成立
-    bool yaw_joint_valid;        // 收到过 gimbal.state 且关节角可信；为假时底盘指令是 DISABLED
-    std::uint32_t release_count; // 从"没运行"变成"运行"的次数
-    std::uint32_t stop_count;    // 从"运行"变成"没运行"的次数
-    std::uint32_t engage_count;  // 进入自瞄接管的次数
+    bool chassis_locked;            // CHASSIS_LOCK 成立
+    bool yaw_joint_valid;           // 收到过 gimbal.state 且关节角可信；为假时底盘指令是 DISABLED
+    std::uint32_t release_count;    // 从"没运行"变成"运行"的次数
+    std::uint32_t stop_count;       // 从"运行"变成"没运行"的次数
+    std::uint32_t engage_count;     // 进入自瞄接管的次数
+    bool arm_pending;               // 拨上了、停止档也停够了，在等运行档稳定或摇杆回中
+    std::uint32_t short_stop_count; // 停止档没停够就拨上、这次拨上不算的次数
     hal::os::Microseconds last_input_us;
 };
 
@@ -168,8 +176,9 @@ struct Report
  *
  * - 功能（RUN、AUTO_AIM、FIRE、SPIN、FREE、DEPLOY、CHASSIS_LOCK）各有最多两条绑定，任一条成立即成立；`TOGGLE` 在控件上升沿翻转，
  *   来源断开时清零。
- * - 安全：`stop = !(连着 && RUN)`；`arm_sequence` 只在 RUN 的上升沿加 1；上电后的第一条消息与
- *   断开后重连都取基线（不算上升沿，要拨回去再拨上）。每轮都发布，安全门靠超时判断发布者挂了。
+ * - 安全：`stop = !(连着 && RUN)`；`arm_sequence` 只在确认过的拨上时加 1：拨上之前 RUN 连续不成立
+ *   `arm_stop_hold_us`，拨上之后连续成立 `arm_run_hold_us`，且摇杆都回中（PC_DIRECT 不要求）。上电后的第一条消息与
+ *   断开后重连都取基线（不算上升沿，要拨回去停够再拨上）。每轮都发布，安全门靠超时判断发布者挂了。
  * - 连着：收到过消息、最近一次**收到**的时刻在 `input_timeout_us` 内、消息里的 `connected` 为真。
  *   不用消息里的时间戳：别的任务填的时刻可能晚于本轮的 now，而且发布任务挂掉时最后一条消息还写着"连着"。
  * - 云台指令：不在运行 → HOLD；自瞄开着、按住开火（`engage_requires_fire` 为 false 时不要求）、PC 目标有效、
@@ -207,6 +216,8 @@ class Arbiter final
     [[nodiscard]] bool pc_target_valid(hal::os::Microseconds now) const noexcept;
     [[nodiscard]] float engage_error() const noexcept;
     [[nodiscard]] float manual_rate(std::size_t stick, float full_scale) const noexcept;
+    [[nodiscard]] bool sticks_centered() const noexcept;
+    void update_arm(hal::os::Microseconds now, bool pc_direct) noexcept;
     void publish_stop(hal::os::Microseconds now) noexcept;
     void publish_command(hal::os::Microseconds now) noexcept;
     void publish_chassis(hal::os::Microseconds now) noexcept;
@@ -231,6 +242,10 @@ class Arbiter final
     bool run_{false};
     bool run_known_{false};
     bool run_last_{false};
+    bool stop_started_{false}; // RUN 连续不成立的计时开始了
+    bool arm_pending_{false};  // 这次拨上之前停够了，等运行档稳定、摇杆回中
+    hal::os::Microseconds stop_since_{0U};
+    hal::os::Microseconds run_since_{0U};
     bool engaged_{false};
     bool spin_blocked_{false}; // 小陀螺请求被拒绝或撤回过，要先松开
     bool was_running_{false};

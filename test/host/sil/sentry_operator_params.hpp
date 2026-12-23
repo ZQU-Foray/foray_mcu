@@ -63,6 +63,10 @@ inline constexpr command::Parameters COMMAND = []
     // 太短的话 USB 抖一下就会"接管 → 放开 → 再接"来回闪（上限见仲裁里的 200 ms）
     p.target_timeout_us = 100000U;
     p.input_policy = command::InputPolicy::REMOTE;
+    // 拨上确认：下档停够 0.3 s 再拨上、上档稳住 0.1 s（约 7 帧）、摇杆都回中，安全门才放开
+    p.arm_stop_hold_us = 300000U;
+    p.arm_run_hold_us = 100000U;
+    p.arm_stick_deadband = 0.1F;
     return p;
 }();
 
@@ -102,6 +106,9 @@ inline constexpr remote::Remote::Parameters REMOTE = []
     }
 
     p.frame_timeout_us = 100000U; // 100 ms 没有正常帧就当链路断了
+    // 两端 321 / 1663 外各留约 120 的余量（微调、换遥控器）；超出就当坏帧，接收机出错时整帧可能是 0
+    p.minimum_valid_raw = 200U;
+    p.maximum_valid_raw = 1800U;
     return p;
 }();
 

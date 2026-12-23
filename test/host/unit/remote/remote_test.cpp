@@ -1,6 +1,6 @@
 // remote::Remote 在 platform/mock 上：UART 替身注入 SBUS 帧，测试核对发布的 two 个 topic。
 // 每个 topic 只能有一个发布者，场景按参数分进程运行（与 imu 相同）。
-// 覆盖：remote.input 的摇杆归一化/死区/反向、拨杆门限、失控保护与超时保持上一份正常值、参数检查；
+// 覆盖：remote.input 的摇杆归一化/死区/反向、拨杆门限、失控保护与超时保持上一份正常值、通道超出合理范围、参数检查；
 // 实测数据按接收机的时序回放，连接不断、没有错位的指令。
 // 安全门那条路（拨杆上升沿、arm_sequence）已经搬到仲裁，见 unit/command/arbiter_test.cpp。
 #include "mock_hal.hpp"
@@ -24,8 +24,6 @@ namespace
 mock::uart::Port g_port;
 constexpr hal::os::Microseconds FRAME_TIMEOUT{100000U};
 constexpr std::uint8_t RUN_CHANNEL{6U};
-constexpr std::uint16_t RUN_MINIMUM{1500U};
-constexpr std::uint16_t RUN_MAXIMUM{1900U};
 
 using Channels = std::array<std::uint16_t, protocol::SbusParser::CHANNEL_COUNT>;
 
@@ -86,9 +84,9 @@ struct Harness
     remote::Remote remote{g_port};
     topic::Subscriber<topics::OperatorInput> input{topics::remote::input};
 
-    bool init()
+    bool init(const remote::Remote::Parameters &configuration = parameters())
     {
-        if (!remote.init(parameters()))
+        if (!remote.init(configuration))
         {
             return false;
         }
@@ -126,6 +124,10 @@ int scenario_reject()
     assert(!remote.init(bad));
     bad = parameters();
     bad.frame_timeout_us = 0U;
+    assert(!remote.init(bad));
+    bad = parameters();
+    bad.minimum_valid_raw = 1200U;
+    bad.maximum_valid_raw = 1100U;
     assert(!remote.init(bad));
     std::puts("remote reject: 全部通过");
     return 0;
@@ -243,6 +245,50 @@ int scenario_frame_lost()
     return 0;
 }
 
+// 用到的通道超出合理范围（接收机出错时整帧是 0）：当坏帧，不更新值、不续连接；没用到的通道不管
+int scenario_out_of_range()
+{
+    constexpr hal::os::Microseconds PERIOD{10000U};
+    remote::Remote::Parameters configuration = parameters();
+    configuration.minimum_valid_raw = 10U;
+    configuration.maximum_valid_raw = 1700U;
+    Harness harness;
+    assert(harness.init(configuration));
+    Channels normal = channels_with(500U);
+    normal[0] = 1000U;
+    normal[4] = 1600U; // 拨杆 0 在 UP
+    normal[10] = 0U;   // 没用到的通道是 0：不影响
+    hal::os::Microseconds now = PERIOD;
+    inject(sbus_frame(normal, 0x00U));
+    topics::OperatorInput input = harness.publish_input(now);
+    assert(input.connected && input.sticks[topics::STICK_RIGHT_X] == 1.0F);
+    assert(input.switches[0] == topics::SwitchPosition::UP);
+
+    const hal::os::Microseconds last_normal = now;
+    const Channels zero = channels_with(0U);
+    while (now < last_normal + 2U * FRAME_TIMEOUT)
+    {
+        now += PERIOD;
+        inject(sbus_frame(zero, 0x00U));
+        input = harness.publish_input(now);
+        assert(input.connected == (now < last_normal + FRAME_TIMEOUT));
+        assert(input.sticks[topics::STICK_RIGHT_X] == 1.0F && input.switches[0] == topics::SwitchPosition::UP);
+        assert(input.timestamp_us == last_normal);
+    }
+    assert(harness.remote.report().out_of_range == 20U);
+
+    Channels high = normal;
+    high[5] = 1800U; // 用到的拨杆超出上限
+    now += PERIOD;
+    inject(sbus_frame(high, 0x00U));
+    assert(!harness.publish_input(now).connected && harness.remote.report().out_of_range == 21U);
+
+    now += PERIOD;
+    inject(sbus_frame(normal, 0x00U));
+    assert(harness.publish_input(now).connected);
+    return 0;
+}
+
 /**
  * 实测数据按时序回放：14.2 ms 一帧，5 ms 一轮。数据是静态的（摇杆回中、总开关关），把总开关改成开。
  * 上电时正在一帧中间。第一帧合格之后不能断开，摇杆一直是 0，总开关一直是开。
@@ -325,7 +371,7 @@ int main(int argc, char **argv)
 {
     if (argc != 2)
     {
-        std::fprintf(stderr, "用法：%s input|reject|frame_lost|capture_burst|capture_bytes\n", argv[0]);
+        std::fprintf(stderr, "用法：%s input|reject|frame_lost|out_of_range|capture_burst|capture_bytes\n", argv[0]);
         return 2;
     }
     const char *scenario = argv[1];
@@ -340,6 +386,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "frame_lost") == 0)
     {
         return scenario_frame_lost();
+    }
+    if (std::strcmp(scenario, "out_of_range") == 0)
+    {
+        return scenario_out_of_range();
     }
     if (std::strcmp(scenario, "capture_burst") == 0)
     {

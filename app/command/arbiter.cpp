@@ -97,6 +97,11 @@ bool parameters_valid(const Parameters &parameters) noexcept
     {
         return false;
     }
+    if (!std::isfinite(parameters.arm_stick_deadband) || parameters.arm_stick_deadband < 0.0F ||
+        parameters.arm_stick_deadband > 1.0F)
+    {
+        return false;
+    }
     return parameters.input_timeout_us != 0U && parameters.target_timeout_us != 0U;
 }
 
@@ -124,6 +129,10 @@ bool Arbiter::init(const Parameters &parameters) noexcept
     run_ = false;
     run_known_ = false;
     run_last_ = false;
+    stop_started_ = false;
+    arm_pending_ = false;
+    stop_since_ = 0U;
+    run_since_ = 0U;
     spin_blocked_ = false;
     engaged_ = false;
     was_running_ = false;
@@ -192,25 +201,7 @@ void Arbiter::step(hal::os::Microseconds now) noexcept
     }
 
     run_ = connected_ && function_active_[static_cast<std::size_t>(Function::RUN)];
-    if (!connected_)
-    {
-        // 断开期间不取基线：等重新连上来的第一轮再取（这时看到的才是恢复时的状态）
-        run_last_ = false;
-    }
-    else if (!run_known_)
-    {
-        run_known_ = true; // 上电第一条消息、断开后重连：取基线，不算上升沿
-        run_last_ = run_;
-    }
-    else
-    {
-        if (run_ && !run_last_)
-        {
-            ++arm_sequence_;
-            ++report_.release_count;
-        }
-        run_last_ = run_;
-    }
+    update_arm(now, pc_direct);
     if (was_running_ && !run_)
     {
         ++report_.stop_count;
@@ -228,7 +219,65 @@ void Arbiter::step(hal::os::Microseconds now) noexcept
     report_.auto_aim = function_active_[static_cast<std::size_t>(Function::AUTO_AIM)];
     report_.fire = function_active_[static_cast<std::size_t>(Function::FIRE)];
     report_.pc_target_valid = pc_target_valid(now);
+    report_.arm_pending = arm_pending_;
     report_.last_input_us = input_received_us_;
+}
+
+void Arbiter::update_arm(hal::os::Microseconds now, bool pc_direct) noexcept
+{
+    if (!connected_)
+    {
+        // 断开期间不取基线：等重新连上来的第一轮再取（这时看到的才是恢复时的状态）。停止档的计时也作废：
+        // 断开时看不到拨杆，重连后要重新停够
+        run_last_ = false;
+        stop_started_ = false;
+        arm_pending_ = false;
+        return;
+    }
+    if (!run_)
+    {
+        if (!stop_started_)
+        {
+            stop_started_ = true;
+            stop_since_ = now;
+        }
+        arm_pending_ = false;
+    }
+    if (!run_known_)
+    {
+        run_known_ = true; // 上电第一条消息、断开后重连：取基线，不算上升沿
+        run_last_ = run_;
+        return;
+    }
+    if (run_ && !run_last_)
+    {
+        // 拨上：之前的停止档要连续停够，不然这次不算（接收机一帧异常的下档、上电就在上档时一帧抖动）
+        arm_pending_ =
+            pc_direct || (stop_started_ && hal::os::has_elapsed(stop_since_, parameters_.arm_stop_hold_us, now));
+        report_.short_stop_count += arm_pending_ ? 0U : 1U;
+        run_since_ = now;
+        stop_started_ = false;
+    }
+    run_last_ = run_;
+    if (run_ && arm_pending_ &&
+        (pc_direct || (hal::os::has_elapsed(run_since_, parameters_.arm_run_hold_us, now) && sticks_centered())))
+    {
+        arm_pending_ = false;
+        ++arm_sequence_;
+        ++report_.release_count;
+    }
+}
+
+bool Arbiter::sticks_centered() const noexcept
+{
+    for (const float stick : input_.sticks)
+    {
+        if (!(std::fabs(stick) <= parameters_.arm_stick_deadband))
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 void Arbiter::read_inputs(hal::os::Microseconds now) noexcept

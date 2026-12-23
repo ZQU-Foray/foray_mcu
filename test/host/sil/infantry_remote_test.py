@@ -98,7 +98,7 @@ class Rig:
 
     def arm(self):
         self.channels[RUN] = DOWN
-        self.run(100)
+        self.run(400)  # 下档要停够 300 ms，拨上才算
         self.channels[RUN] = UP
         assert self.run(300).released()
 
@@ -136,7 +136,7 @@ def fold_lock():
         rig.channels[CHASSIS] = DOWN
         rig.channels[RUN] = DOWN
         rig.joints = [0.0, 0.0, motor, -1.06]
-        rig.run(150)
+        rig.run(400)
         rig.channels[RUN] = UP
         # 2.61 离展开位 0.052 rad，确认不了锁止；展开位上也不接着上电前就拨着的小陀螺
         assert hold_fold(rig, motor, 400, -1.06) is None, motor

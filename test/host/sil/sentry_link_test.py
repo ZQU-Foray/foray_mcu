@@ -55,7 +55,7 @@ class Rig:
 
     def arm(self):
         self.channels[RUN] = DOWN
-        self.run(100)
+        self.run(400)  # 下档要停够 300 ms，拨上才算
         self.channels[RUN] = UP
         assert self.run(200).gates() == (1, 1)
 

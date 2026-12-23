@@ -87,7 +87,36 @@ bool parameters_valid(const Remote::Parameters &parameters) noexcept
             return false;
         }
     }
-    return parameters.frame_timeout_us != 0U;
+    return parameters.frame_timeout_us != 0U && parameters.minimum_valid_raw <= parameters.maximum_valid_raw;
+}
+
+/** 用到的通道都在合理范围里。 */
+bool channels_in_range(const Remote::Parameters &parameters, const protocol::SbusParser::Frame &frame) noexcept
+{
+    const auto in_range = [&](std::uint8_t channel) noexcept
+    {
+        if (channel == NO_CHANNEL)
+        {
+            return true;
+        }
+        const std::uint16_t raw = frame.channels[channel];
+        return raw >= parameters.minimum_valid_raw && raw <= parameters.maximum_valid_raw;
+    };
+    for (const Remote::Stick &stick : parameters.sticks)
+    {
+        if (!in_range(stick.channel))
+        {
+            return false;
+        }
+    }
+    for (const Remote::Switch &sw : parameters.switches)
+    {
+        if (!in_range(sw.channel))
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -146,7 +175,12 @@ void Remote::step(hal::os::Microseconds now) noexcept
         has_frame_ = true;
         last_frame_us_ = now;
         failsafe_ = frame.failsafe;
-        if (!frame.failsafe && !frame.frame_lost)
+        const bool in_range = channels_in_range(parameters_, frame);
+        if (!frame.failsafe && !frame.frame_lost && !in_range)
+        {
+            ++report_.out_of_range;
+        }
+        if (!frame.failsafe && !frame.frame_lost && in_range)
         {
             // 只有正常帧才更新摇杆与拨杆：失控保护帧里的值是预设的，丢帧标志的帧里是接收机重复的旧值
             has_normal_frame_ = true;
