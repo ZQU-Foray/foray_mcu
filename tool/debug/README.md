@@ -10,7 +10,7 @@
 | `board_link_probe.py` | 板间链路（L3）的双板探测：云台、底盘两个固件同时读，按调试器序列号区分两块板（Decision-20261203-04）。默认隔 10 s 读两次并判定（帧率、应答、往返、错误合计、链路与底盘任务的周期）；`--watch N` 逐秒列出；`--inject` 写云台的 `g_board_link.injection_` 注入一条指令（含 stop 与 arm_sequence，全是对齐的 32 位量），再读底盘端发布的指令逐字段核对；`--reset` 配合 `--watch` 复位一块板；`--cut` 停住一块板的内核 1.5 s 再放开（对另一块板就是拔线），连续读另一块板，夹出安全门锁住、链路判离线离最后一次收到的时间。底盘的任务统计按 `BOARDS` 里的名单读（S2 起末尾有 `imu`，Decision-20261204-01）。与 `bringup_probe.py`、`link_check_probe.py` 共用读内存的代码 |
 | `imu_mount_probe.py` | 核对板载 IMU 的安装方向（`mounting.source`/`sign`）：读 `g_imu` 的加速度、角速度与固件里的映射，换回传感器轴，按"静止 → 车头压低 → 左转"三段推断正确的映射，与 profile 的 `params.hpp` 对照；只插一个调试器时可以不给 `--serial`。全程只读 |
 | `swd_poll.py` | 周期读取若干内存区域写成文本日志；可先等目标断电、上电后立即开始（记录冷启动过程）；结束后可整块转储内存 |
-| `chassis_ident_probe.py` | 底盘关节的架空辨识采集（**会写目标、会让关节转**）：经 `g_chassis.command_` 的手动模式给被测关节一正一负两个力矩脉冲，其余关节 0 力矩，同时用 `g_chassis.capture_` 录 1 kHz，读出写成 CSV；转速超过 `--abort` 即清零，结束时总把手动指令清零。拟合用 `tool/control/identify_joint.py`（用法见 `tool/control/README.md`）；需要 arm-none-eabi-gdb |
+| `chassis_ident_probe.py` | 底盘关节的架空辨识采集（**会写目标、会让关节转**）：经 `g_chassis.command_` 的手动模式给被测关节一正一负两个力矩脉冲（`--speed` 时改为转速闭环 ±1、±2 rad/s 的匀速段），其余关节 0 力矩，同时用 `g_chassis.capture_` 录 1 kHz，读出写成 CSV；转速超过 `--abort` 即清零，结束时总把手动指令清零。拟合用 `tool/control/identify_joint.py`（用法见 `tool/control/README.md`）；需要 arm-none-eabi-gdb |
 | `joint_calibrate.py` | 云台关节的方向、零点与行程标定：按提示用手摆关节，算出要填进 `params.hpp` 的值。全程只读，云台在出力时拒绝读（流程见 `docs/ai/guide/整车标定与辨识流程.md`） |
 | `chassis_calibrate.py` | 底盘的电调 ID、方向与舵零位标定：架空后按提示用手转轮子，算出要填进 `params.hpp` 的值。哨兵（DM-MC01）四个轮，步兵（DM-MC02）四舵四轮。全程只读，底盘在出力时拒绝读 |
 | `gimbal_ident_probe.py` | 云台单关节激励与录制（**会写目标、会让关节转**）：`limp` 松开、`pulse` 核对力矩方向、`swing` 按预设走两段摆动、两段匀速往返并录 1 kHz。波形在板上生成，调试器断开也会自己停。拟合用 `tool/control/identify_gimbal.py` |

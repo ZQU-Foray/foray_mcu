@@ -10,12 +10,17 @@
 正反向的摩擦分开报：正向 Fc + c、反向 Fc − c（c 是两向不对称的部分，如线缆、偏紧的轴承）。
 B 与 Fc 在窄的转速范围里分不太开，B 只作参考。
 
+匀速段（--steady，chassis_ident_probe.py --speed 录的转速闭环段）：转稳以后下发的力矩就是这个转速下的
+总阻力，每段取平均，按 τ = B·ω + Fc·sign(ω) + c 拟合；给了匀速段时摩擦以它为准，脉冲只拟合 J 与延迟。
+轮子的 Fc、B 只靠脉冲分不开（两者之和在有的轮上也差到一成半以上），要摩擦就采匀速段：±1、±2 rad/s 各一段。
+
 为什么用脉冲：开关激励（来回换向）大部分时间在恒速段，减速段只有十几毫秒，J 估不准。
 脉冲从静止起，加速段与滑行段都有几十毫秒（轮子 J/B 约 13 ms，靠回归而不是分段二次拟合）。
 
 用法：
     tool/control/identify_joint.py build/ident/steer3_w*.csv
     tool/control/identify_joint.py build/ident/wheel1_w*.csv --max-delay 10
+    tool/control/identify_joint.py build/ident/wheel1_w*.csv --steady build/ident/wheel1_s*.csv
     tool/control/identify_joint.py --selftest
 """
 
@@ -111,10 +116,90 @@ def fit(segments: list[Segment], delay: int, moving: float, window: int) -> dict
     }
 
 
+def fit_steady(segments: list[Segment], window: int) -> dict:
+    """匀速段：每段转稳以后的平均转速与平均力矩，拟合 τ = B·ω + Fc·sign(ω) + c。"""
+    points = []
+    for segment in segments:
+        rate = segment.rate[window:-window]
+        torque = segment.torque[window:-window]
+        mean_rate = float(np.mean(rate))
+        if abs(mean_rate) < 0.1 or np.std(rate) > 0.25 * abs(mean_rate):
+            raise SystemExit(
+                f"匀速段没转稳（平均 {mean_rate:.2f} rad/s、波动 {np.std(rate):.2f}）："
+                "转速闭环跟上了吗？先等它转稳再录"
+            )
+        points.append((mean_rate, float(np.mean(torque))))
+    speeds = sorted({round(abs(r), 1) for r, _ in points})
+    signs = {math.copysign(1.0, r) for r, _ in points}
+    if len(points) < 3 or len(speeds) < 2 or len(signs) < 2:
+        raise SystemExit(
+            "匀速段不够：正反两个方向、至少两档转速（±1、±2 rad/s 各一段）"
+        )
+    design = np.array([[r, math.copysign(1.0, r), 1.0] for r, _ in points])
+    values = np.array([t for _, t in points])
+    solution, *_ = np.linalg.lstsq(design, values, rcond=None)
+    viscous, coulomb, constant = (float(x) for x in solution)
+    return {
+        "viscous": viscous,
+        "coulomb": coulomb,
+        "constant": constant,
+        "steady_points": points,
+        "steady_residual": float(np.std(values - design @ solution)),
+    }
+
+
+def fit_inertia(
+    segments: list[Segment], delay: int, moving: float, window: int, friction: dict
+) -> dict | None:
+    """摩擦已知（匀速段）：τ[k−d] − (B·ω + Fc·sign(ω) + c) = J·ω̇，只拟合 J。"""
+    rows, target = [], []
+    for segment in segments:
+        for k in range(window + delay, len(segment.torque) - window):
+            rate = segment.rate[k]
+            if abs(rate) > moving:
+                drag = (
+                    friction["viscous"] * rate
+                    + friction["coulomb"] * math.copysign(1.0, rate)
+                    + friction["constant"]
+                )
+                rows.append(segment.acceleration[k])
+                target.append(segment.torque[k - delay] - drag)
+    if len(rows) < 20:
+        return None
+    acceleration = np.array(rows)
+    values = np.array(target)
+    inertia = float(acceleration @ values / (acceleration @ acceleration))
+    residual = values - inertia * acceleration
+    return {
+        "delay": delay,
+        "inertia": inertia,
+        "viscous": friction["viscous"],
+        "coulomb": friction["coulomb"],
+        "constant": friction["constant"],
+        "friction_from": "steady",
+        "steady_points": friction["steady_points"],
+        "r2": float(1.0 - residual.var() / values.var()),
+        "residual": float(residual.std()),
+        "samples": len(values),
+        "peak_rate": max(float(np.max(np.abs(s.rate))) for s in segments),
+    }
+
+
 def identify(
-    segments: list[Segment], max_delay: int, moving: float, window: int
+    segments: list[Segment],
+    max_delay: int,
+    moving: float,
+    window: int,
+    friction: dict | None = None,
 ) -> tuple[dict, list[dict]]:
-    scans = [fit(segments, delay, moving, window) for delay in range(max_delay + 1)]
+    """friction 给了（fit_steady 的结果）时摩擦以它为准，脉冲只拟合 J 与延迟。"""
+    if friction is None:
+        scans = [fit(segments, delay, moving, window) for delay in range(max_delay + 1)]
+    else:
+        scans = [
+            fit_inertia(segments, delay, moving, window, friction)
+            for delay in range(max_delay + 1)
+        ]
     scans = [scan for scan in scans if scan is not None]
     if not scans:
         raise SystemExit(
@@ -140,7 +225,18 @@ def report(best: dict, scans: list[dict], max_delay: int) -> None:
         f"反向 {best['coulomb'] - best['constant']:.4f}）"
     )
     print(f"c  = {best['constant']:+.4f} N·m")
-    print(f"B  = {best['viscous']:.5f} N·m·s/rad（与 Fc 分不太开，参考）")
+    if best.get("friction_from") == "steady":
+        print(
+            "摩擦取自匀速段："
+            + "、".join(
+                f"{r:+.2f} rad/s {t:+.4f} N·m" for r, t in best["steady_points"]
+            )
+        )
+        print(f"B  = {best['viscous']:.5f} N·m·s/rad")
+    else:
+        print(
+            f"B  = {best['viscous']:.5f} N·m·s/rad（与 Fc 分不太开，参考；要准就采匀速段）"
+        )
     print(f"R² = {best['r2']:.4f}，残差标准差 {best['residual']:.4f} N·m")
 
 
@@ -227,6 +323,13 @@ def main() -> int:
         "csv", nargs="*", type=Path, help="chassis_ident_probe.py 输出的 CSV（可多段）"
     )
     parser.add_argument(
+        "--steady",
+        nargs="*",
+        type=Path,
+        default=[],
+        help="匀速段 CSV（chassis_ident_probe.py --speed 录的）：摩擦以它为准",
+    )
+    parser.add_argument(
         "--window", type=int, default=SAVGOL_WINDOW, help="SG 窗口（奇数）"
     )
     parser.add_argument(
@@ -245,7 +348,12 @@ def main() -> int:
     if args.window % 2 == 0 or args.window <= SAVGOL_POLY + 2:
         parser.error(f"--window 取大于 {SAVGOL_POLY + 2} 的奇数")
     segments = [load(path, args.window) for path in args.csv]
-    best, scans = identify(segments, args.max_delay, args.moving, args.window)
+    friction = (
+        fit_steady([load(path, args.window) for path in args.steady], args.window)
+        if args.steady
+        else None
+    )
+    best, scans = identify(segments, args.max_delay, args.moving, args.window, friction)
     print(f"{len(segments)} 段：" + "、".join(path.name for path in args.csv))
     report(best, scans, args.max_delay)
     return 0

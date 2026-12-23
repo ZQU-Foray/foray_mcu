@@ -154,6 +154,43 @@ def test_wheel_pulse_sign() -> None:
     assert wheel_probe.same_sign(rows(0.0)) is None
 
 
+def test_wheel_steady_segments_fix_friction() -> None:
+    """匀速段直接给出总阻力；扣掉它以后脉冲只拟合 J。"""
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("scipy")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "control"))
+    import identify_joint as joint  # isort: skip
+
+    inertia, viscous, coulomb, constant, delay, *_ = joint.PRESETS["wheel"]
+    window = joint.SAVGOL_WINDOW
+    steady = []
+    for speed in wheel_probe.STEADY_SPEEDS:
+        time_s = [k * 1e-3 for k in range(1024)]
+        drag = viscous * speed + math.copysign(coulomb, speed) + constant
+        position = [speed * t for t in time_s]
+        steady.append(
+            joint.prepare(
+                np.array(time_s), np.array(position), np.full(1024, drag), window
+            )
+        )
+    friction = joint.fit_steady(steady, window)
+    assert friction["viscous"] == pytest.approx(viscous, abs=1e-6)
+    assert friction["coulomb"] == pytest.approx(coulomb, abs=1e-6)
+    assert friction["constant"] == pytest.approx(constant, abs=1e-6)
+    best, _ = joint.identify(
+        joint.simulate("wheel", 1),
+        joint.MAX_DELAY_SAMPLES,
+        joint.MOVING_SPEED,
+        window,
+        friction,
+    )
+    assert best["friction_from"] == "steady"
+    assert abs(best["inertia"] / inertia - 1.0) < 0.15
+    assert abs(best["delay"] - delay) <= 1
+    with pytest.raises(SystemExit):
+        joint.fit_steady(steady[:2], window)  # 只有一档转速
+
+
 def test_solve_rejects_bad_data() -> None:
     with pytest.raises(ValueError, match="太小"):
         calibrate.solve(1.0, 1.0, 1.05, None)

@@ -12,12 +12,15 @@
 
 开关激励（按位置或转速来回换向）试过：大部分时间在恒速段，减速段只有十几毫秒，J 估不准，所以只做脉冲。
 
+- 匀速段（--speed）：被测关节转速闭环，依次 ±1、±2 rad/s，每档转稳 0.5 s 后录一段，存 <关节>_s<段>.csv。
+  轮子的库仑与黏滞只靠脉冲分不开，要摩擦就再采一次匀速段（identify_joint.py --steady）。
 用法（车架空；舵脉冲约转 0.3 rad，轮会转小半圈到一圈）：
     chassis_ident_probe.py --elf build/arm-debug-chassis/firmware_infantry_chassis_dm_mc02.elf \\
         --serial Vllink.Basic2.72000F4A76 --joint steer3 --torque 0.4 --pulse-ms 40 --abort 12 \\
         --windows 2 --out build/ident
     chassis_ident_probe.py ... --joint wheel1 --torque 1.0 --pulse-ms 80 --abort 20
     chassis_ident_probe.py --board dm_mc01 --elf <哨兵底盘.elf> --joint wheel1 --torque 1.0 --pulse-ms 80 --abort 20
+    chassis_ident_probe.py ... --joint wheel1 --speed --abort 20        # 匀速段
     chassis_ident_probe.py ... --dry-run          # 只解析 ELF，打印地址与脚本，不连目标
 """
 
@@ -48,6 +51,10 @@ MESSAGES = {
 # 段内时刻（ms）：两个脉冲的起点，段长
 PULSE_STARTS = (50, 550)
 WINDOW_MS = 1150
+# 匀速段（--speed）：转速闭环先转稳再录一段；轮子的摩擦用 ±1、±2 rad/s 四段
+STEADY_SPEEDS = (1.0, -1.0, 2.0, -2.0)
+STEADY_SETTLE_MS = 500
+SPEED_MODE = 1  # chassis::Mode::SPEED
 
 
 def f2u(value: float) -> int:
@@ -154,22 +161,42 @@ def build_tcl(a: dict[str, int], joint: int, args: argparse.Namespace) -> str:
         *guard,
         "    }",
         "}",
-        "proc window {index} {",
-        "    clear_all",
-        f"    mww {a['enable']:#x} 1",
-        "    bump",
-        "    sleep 100",
-        f"    mww {a['decimation']:#x} 1",
-        f"    mww {a['request']:#x} {count}",
-        "    set t0 [ms]",
     ]
-    for start, value in zip(PULSE_STARTS, (args.torque, -args.torque)):
+    if args.speed:
+        # 匀速段：被测关节转速闭环，转稳以后再录
         lines += [
-            f"    wait_until $t0 {start}",
-            f"    mww {target:#x} {f2u(value):#x}; bump",
-            f"    wait_until $t0 {start + args.pulse_ms}",
-            f"    mww {target:#x} 0; bump",
+            "proc window {index speed} {",
+            "    clear_all",
+            f"    mww {a['mode'] + 4 * joint:#x} {SPEED_MODE}",
+            f"    mww {target:#x} $speed",
+            f"    mww {a['enable']:#x} 1",
+            "    bump",
+            "    set t0 [ms]",
+            f"    wait_until $t0 {STEADY_SETTLE_MS}",
+            f"    mww {a['decimation']:#x} 1",
+            f"    mww {a['request']:#x} {count}",
+            "    set t0 [ms]",
         ]
+        runs = [f"    window {k} {f2u(v):#x}" for k, v in enumerate(STEADY_SPEEDS)]
+    else:
+        lines += [
+            "proc window {index} {",
+            "    clear_all",
+            f"    mww {a['enable']:#x} 1",
+            "    bump",
+            "    sleep 100",
+            f"    mww {a['decimation']:#x} 1",
+            f"    mww {a['request']:#x} {count}",
+            "    set t0 [ms]",
+        ]
+        for start, value in zip(PULSE_STARTS, (args.torque, -args.torque)):
+            lines += [
+                f"    wait_until $t0 {start}",
+                f"    mww {target:#x} {f2u(value):#x}; bump",
+                f"    wait_until $t0 {start + args.pulse_ms}",
+                f"    mww {target:#x} 0; bump",
+            ]
+        runs = [f"    window {index}" for index in range(args.windows)]
     lines += [
         f"    wait_until $t0 {WINDOW_MS}",
         f'    echo "W $index [read_memory {a["applied"]:#x} 32 1] [read_memory {a["rejected"]:#x} 32 1]"',
@@ -182,7 +209,7 @@ def build_tcl(a: dict[str, int], joint: int, args: argparse.Namespace) -> str:
         "}",
         "proc run_all {} {",
         f'    if {{[read_memory {a["gate"]:#x} 8 1] == 0}} {{ error GATE_LOCKED }}',
-        *[f"    window {index}" for index in range(args.windows)],
+        *runs,
         "}",
         'if {[catch run_all message]} { echo "ERR $message" }',
         "clear_all",
@@ -248,7 +275,8 @@ def write_segments(stdout: str, a: dict[str, int], args: argparse.Namespace) -> 
             words[k : k + words_per_sample]
             for k in range(0, len(words) - words_per_sample + 1, words_per_sample)
         ]
-        path = args.out / f"{args.joint}_w{index}.csv"
+        kind = "s" if args.speed else "w"
+        path = args.out / f"{args.joint}_{kind}{index}.csv"
         rows = [
             (
                 sample[offset["time"]],
@@ -260,12 +288,19 @@ def write_segments(stdout: str, a: dict[str, int], args: argparse.Namespace) -> 
             for sample in samples
         ]
         write_csv(path, rows)
-        verdict = {
-            True: "同号：可以闭环",
-            False: "反号：不能闭环，先查",
-            None: "几乎没动，加大力矩",
-        }
-        print(f"段 {index}：力矩与转动方向{verdict[same_sign(rows)]}")
+        if args.speed:
+            speed = sum(row[3] for row in rows) / max(len(rows), 1)
+            torque = sum(row[4] for row in rows) / max(len(rows), 1)
+            print(
+                f"段 {index}：平均转速 {speed:+.2f} rad/s、平均力矩 {torque:+.4f} N·m"
+            )
+        else:
+            verdict = {
+                True: "同号：可以闭环",
+                False: "反号：不能闭环，先查",
+                None: "几乎没动，加大力矩",
+            }
+            print(f"段 {index}：力矩与转动方向{verdict[same_sign(rows)]}")
         print(f"段 {index}：{len(samples)} 条 → {path}")
     return len(data)
 
@@ -283,8 +318,11 @@ def main() -> int:
         help="步兵底盘 dm_mc02，哨兵底盘 dm_mc01",
     )
     parser.add_argument("--joint", required=True, help="steer1–4 或 wheel1–4")
+    parser.add_argument("--torque", type=float, help="脉冲力矩 N·m（关节侧）")
     parser.add_argument(
-        "--torque", type=float, required=True, help="脉冲力矩 N·m（关节侧）"
+        "--speed",
+        action="store_true",
+        help="改采匀速段：转速闭环 ±1、±2 rad/s 各一段（不用 --torque、--pulse-ms、--windows）",
     )
     parser.add_argument("--pulse-ms", type=int, default=40, help="每个脉冲多长（ms）")
     parser.add_argument(
@@ -303,8 +341,14 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    if not 0.0 < args.torque <= 3.0 or not 0.0 < args.abort <= 40.0:
-        parser.error("--torque 取 (0, 3] N·m，--abort 取 (0, 40] rad/s")
+    if not 0.0 < args.abort <= 40.0:
+        parser.error("--abort 取 (0, 40] rad/s")
+    if args.speed and max(abs(v) for v in STEADY_SPEEDS) >= args.abort:
+        parser.error(
+            f"--abort 要大于匀速段的 {max(abs(v) for v in STEADY_SPEEDS)} rad/s"
+        )
+    if not args.speed and (args.torque is None or not 0.0 < args.torque <= 3.0):
+        parser.error("--torque 取 (0, 3] N·m（--speed 时不用）")
     if not 5 <= args.pulse_ms <= PULSE_STARTS[1] - PULSE_STARTS[0] - 100:
         parser.error(f"--pulse-ms 取 5–{PULSE_STARTS[1] - PULSE_STARTS[0] - 100}")
     joint = joint_index(args.joint)

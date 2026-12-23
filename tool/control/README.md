@@ -108,7 +108,10 @@ J ±5%、G ±5%（pitch；yaw 的 c ±15%）、Fc ±15%、延迟（减掉中心�
 - ω、ω̇ 由**位置**按 Savitzky–Golay（15 点、3 次）求导，位置先按 `time_us` 插值到均匀的 1 ms；
   不用电调报的转速（GM6020 只到 1 rpm）；
 - 只用 |ω| > 0.5 rad/s 的样本（静摩擦区里力矩与运动无关）；延迟 d 在 0–8 拍里取 R² 最大的；
-- 正反向的摩擦分开报（Fc ± c）；B 与 Fc 在窄的转速范围里分不太开，只作参考；
+- 正反向的摩擦分开报（Fc ± c）；只用脉冲时 B 与 Fc 分不太开，只作参考；
+- 给了匀速段（`--steady`，`chassis_ident_probe.py --speed` 录的 ±1、±2 rad/s 转速闭环段）时，
+  每段转稳后的平均力矩就是那个转速下的总阻力，B、Fc、c 按它拟合，脉冲只拟合 J 与延迟。
+  轮子要摩擦就采匀速段：只靠脉冲，1 rad/s 的总阻力在仿真盲测里有的轮差到 −18%；
 - 架空测的是"传动部分"：舵的 J 落地后不变，摩擦要落地重测；轮落地后的等效惯量要加
   (m/4)·r²（m 整车质量、r 轮半径）。
 
@@ -118,6 +121,9 @@ python tool/debug/chassis_ident_probe.py --elf build/win-chassis-debug/firmware_
     --serial Vllink.Basic2.72000F4A76 --joint steer3 --torque 0.4 --pulse-ms 40 --abort 12 --out build/ident
 # 拟合
 ~/.local/venvs/control/bin/python tool/control/identify_joint.py build/ident/steer3_w*.csv
+# 轮子再采匀速段，摩擦以它为准
+python tool/debug/chassis_ident_probe.py --elf ... --joint wheel1 --speed --abort 20 --out build/ident
+~/.local/venvs/control/bin/python tool/control/identify_joint.py build/ident/wheel1_w*.csv --steady build/ident/wheel1_s*.csv
 ~/.local/venvs/control/bin/python tool/control/identify_joint.py --selftest
 ```
 

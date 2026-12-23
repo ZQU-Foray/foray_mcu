@@ -49,6 +49,35 @@ ROOT_ARMATURE = 1.0e6
 HAND_STEP_RAD = 0.004  # 每毫秒最多转这么多（4 rad/s）
 HAND_RAD = math.radians(0.3)  # 手摆零位的误差（标准差）
 WHEEL_PULSE = (1.0, 80, 20.0)  # N·m、ms、转速上限，同流程文档给的命令
+
+
+def chassis_rows(ask, index: int, joints: int) -> list[tuple]:
+    """底盘录制里这个关节的 (time_us, target, position, velocity, output)。"""
+    count, *values = ask("chassis_samples").split()
+    table = np.array(values, dtype=float).reshape(int(count), 1 + 4 * joints)
+    return [
+        (int(row[0]), *(float(row[1 + joints * k + index]) for k in range(4)))
+        for row in table
+    ]
+
+
+def wheel_steady(bench, index: int, joints: int, out: Path, wheel: str) -> list[Path]:
+    """匀速段：转速闭环 ±1、±2 rad/s 各一段，转稳后录一段（同 chassis_ident_probe.py --speed）。"""
+    ask = bench.sil.chassis.ask
+    paths = []
+    for number, speed in enumerate(wheel_probe.STEADY_SPEEDS):
+        ask(f"speed {index} {speed}")
+        bench.run(wheel_probe.STEADY_SETTLE_MS / 1000)
+        ask("chassis_capture")
+        bench.run(wheel_probe.WINDOW_MS / 1000)
+        path = out / f"{wheel}_s{number}.csv"
+        wheel_probe.write_csv(path, chassis_rows(ask, index, joints))
+        paths.append(path)
+    ask("manual " + " ".join("0.0" for _ in range(joints)))
+    bench.run(0.5)
+    return paths
+
+
 WHEEL_NAMES = [f"{p}轮" for p in chassis_calibrate.POSITIONS]
 
 
@@ -469,25 +498,25 @@ class Blind:
                 push(0.0)
                 t = start + pulse_ms
             bench.run((wheel_probe.WINDOW_MS - t) / 1000)
-            count, *values = ask("chassis_samples").split()
-            table = np.array(values, dtype=float).reshape(int(count), 17)
-            rows = [
-                (int(row[0]), *(float(row[1 + 4 * k + index]) for k in range(4)))
-                for row in table
-            ]
+            rows = chassis_rows(ask, index, 4)
             path = self.args.out / f"{wheel}_w{window}.csv"
             wheel_probe.write_csv(path, rows)
             paths.append(path)
             verdicts.append(wheel_probe.same_sign(rows))
+        steady = wheel_steady(bench, index, 4, self.args.out, wheel)
         window = identify_joint.SAVGOL_WINDOW
+        friction = identify_joint.fit_steady(
+            [identify_joint.load(path, window) for path in steady], window
+        )
         found, _ = identify_joint.identify(
             [identify_joint.load(path, window) for path in paths],
             identify_joint.MAX_DELAY_SAMPLES,
             identify_joint.MOVING_SPEED,
             window,
+            friction,
         )
         inertia = self.truth.inertia(self.truth.data, wheel)
-        # 脉冲激励分不开库仑与黏滞（identify_joint.py 的说明），比两者之和
+        # 摩擦取自匀速段；比 1、2 rad/s 的总阻力（库仑与黏滞之和）
         effect = self.truth.effects[wheel]
         dof = self.truth.model.jnt_dofadr[self.truth.model.joint(wheel).id]
         viscous = effect.viscous + float(self.truth.model.dof_damping[dof])

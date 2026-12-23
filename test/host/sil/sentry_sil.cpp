@@ -18,6 +18,7 @@
 //   setup 参数     → ok                init 之前用：换掉固件里的方向、零位、电调 ID、枪管质心，见 Sil::setup()
 //   joints         → 分板时本板各关节的在线、角度、力矩，见 write_joints()
 //   manual 四个力矩 → ok               底盘板（setup manual 之后）：各轮直接给力矩
+//   speed 关节 转速 → ok              底盘板（setup manual 之后）：这个关节转速闭环（rad/s），其余 0 力矩
 //   chassis_capture → ok、chassis_samples → 录制   底盘的 1 kHz 录制，见 write_chassis_capture()
 //   board          → 分板时本板的安全门与链路计数，字段见 write_board()
 //   reset          → ok                仿真复位：相当于实车重新使能（关节撤销一拍再放开）。遥控模式没有，要重启本程序
@@ -569,6 +570,25 @@ class Sil
         return true;
     }
 
+    /** 底盘的单关节转速闭环：同调试器写 g_chassis.command_ 的 mode[关节] = SPEED，其余关节 0 力矩。 */
+    bool request_speed(const char *text)
+    {
+        chassis::OmniChassis::Command c{};
+        c.sequence = ++manual_sequence_;
+        c.enable = 1U;
+        unsigned index = 0U;
+        float speed = 0.0F;
+        const int fields = std::sscanf(text, "%u %f", &index, &speed);
+        if (board_ != Board::CHASSIS || !manual_ || fields != 2 || index >= c.target.size())
+        {
+            return false;
+        }
+        c.mode[index] = static_cast<std::uint32_t>(chassis::Mode::SPEED);
+        c.target[index] = speed;
+        chassis_.request_command(c);
+        return true;
+    }
+
     bool request_chassis_capture()
     {
         chassis_.capture().request(static_cast<std::uint32_t>(chassis_samples_.size()), 1U);
@@ -925,6 +945,11 @@ int main()
         if (std::strncmp(line, "manual ", 7U) == 0)
         {
             answer(sil.request_manual(line + 7));
+            continue;
+        }
+        if (std::strncmp(line, "speed ", 6U) == 0)
+        {
+            answer(sil.request_speed(line + 6));
             continue;
         }
         if (std::strncmp(line, "chassis_capture", 15U) == 0)

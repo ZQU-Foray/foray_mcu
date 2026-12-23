@@ -481,25 +481,25 @@ class Blind:
                 push(0.0)
                 t = start + pulse_ms
             bench.run((wheel_probe.WINDOW_MS - t) / 1000)
-            count, *values = ask("chassis_samples").split()
-            table = np.array(values, dtype=float).reshape(int(count), 1 + 4 * joints)
-            rows = [
-                (int(row[0]), *(float(row[1 + joints * k + index]) for k in range(4)))
-                for row in table
-            ]
+            rows = common.chassis_rows(ask, index, joints)
             path = self.args.out / f"{wheel}_w{window}.csv"
             wheel_probe.write_csv(path, rows)
             paths.append(path)
             verdicts.append(wheel_probe.same_sign(rows))
+        steady = common.wheel_steady(bench, index, joints, self.args.out, wheel)
         window = identify_joint.SAVGOL_WINDOW
+        friction = identify_joint.fit_steady(
+            [identify_joint.load(path, window) for path in steady], window
+        )
         found, _ = identify_joint.identify(
             [identify_joint.load(path, window) for path in paths],
             identify_joint.MAX_DELAY_SAMPLES,
             identify_joint.MOVING_SPEED,
             window,
+            friction,
         )
         inertia = self.truth.inertia(wheel)
-        # 脉冲激励分不开库仑与黏滞（identify_joint.py 的说明），比两者之和
+        # 摩擦取自匀速段；比 1、2 rad/s 的总阻力（库仑与黏滞之和）
         effect = self.truth.effects[wheel]
         dof = self.truth.model.jnt_dofadr[self.truth.model.joint(wheel).id]
         viscous = effect.viscous + float(self.truth.model.dof_damping[dof])
