@@ -41,6 +41,9 @@ SAVGOL_WINDOW = 15
 SAVGOL_POLY = 3
 MOVING_SPEED = 0.5
 MAX_DELAY_SAMPLES = 8
+# 摩擦已知时，J 只用滤波窗口里 ω̇ 连续的样本再拟合一次；剩下的不到这么多就退回全部样本
+MIN_SMOOTH_SAMPLES = 100
+STEP_TOLERANCE = 1e-6  # 力矩在窗口里变了这么多就算跳变（N·m，CSV 写 6 位有效数字）
 
 
 @dataclass
@@ -148,15 +151,34 @@ def fit_steady(segments: list[Segment], window: int) -> dict:
     }
 
 
+def smooth_window(
+    segment: Segment, k: int, delay: int, moving: float, window: int
+) -> bool:
+    """k 的滤波窗口里 ω̇ 连续：没有力矩跳变（脉冲起止），也没有停转（库仑摩擦把轮卡住）。
+    Savitzky–Golay 跨过这两种突变求出的 ω̇ 被抹平、偏小，拟合出的 J 偏大。"""
+    half = window // 2
+    torque = segment.torque[k - delay - half : k - delay + half + 1]
+    rate = segment.rate[k - half : k + half + 1]
+    return bool(np.ptp(torque) <= STEP_TOLERANCE and np.min(np.abs(rate)) > moving)
+
+
 def fit_inertia(
-    segments: list[Segment], delay: int, moving: float, window: int, friction: dict
+    segments: list[Segment],
+    delay: int,
+    moving: float,
+    window: int,
+    friction: dict,
+    smooth: bool = False,
 ) -> dict | None:
-    """摩擦已知（匀速段）：τ[k−d] − (B·ω + Fc·sign(ω) + c) = J·ω̇，只拟合 J。"""
+    """摩擦已知（匀速段）：τ[k−d] − (B·ω + Fc·sign(ω) + c) = J·ω̇，只拟合 J。
+    smooth 时只用 smooth_window 的样本，并按 ω̇ 对力矩回归。"""
     rows, target = [], []
     for segment in segments:
         for k in range(window + delay, len(segment.torque) - window):
             rate = segment.rate[k]
-            if abs(rate) > moving:
+            if abs(rate) > moving and (
+                not smooth or smooth_window(segment, k, delay, moving, window)
+            ):
                 drag = (
                     friction["viscous"] * rate
                     + friction["coulomb"] * math.copysign(1.0, rate)
@@ -168,7 +190,14 @@ def fit_inertia(
         return None
     acceleration = np.array(rows)
     values = np.array(target)
-    inertia = float(acceleration @ values / (acceleration @ acceleration))
+    if smooth:
+        # 窗口里力矩不变，真 ω̇ 变化小，求导的噪声与它相当：拿力矩去回归 ω̇ 会被噪声压小（变量含误差），
+        # 反过来拿 ω̇ 回归力矩，噪声落在因变量上
+        if acceleration @ values <= 0.0:
+            return None
+        inertia = float(values @ values / (acceleration @ values))
+    else:
+        inertia = float(acceleration @ values / (acceleration @ acceleration))
     residual = values - inertia * acceleration
     return {
         "delay": delay,
@@ -192,7 +221,8 @@ def identify(
     window: int,
     friction: dict | None = None,
 ) -> tuple[dict, list[dict]]:
-    """friction 给了（fit_steady 的结果）时摩擦以它为准，脉冲只拟合 J 与延迟。"""
+    """friction 给了（fit_steady 的结果）时摩擦以它为准，脉冲只拟合 J 与延迟：
+    延迟按全部样本的 R² 取（窗口里力矩不变的样本定不出延迟），J 再只用 ω̇ 连续的样本拟合。"""
     if friction is None:
         scans = [fit(segments, delay, moving, window) for delay in range(max_delay + 1)]
     else:
@@ -205,7 +235,16 @@ def identify(
         raise SystemExit(
             f"没有在动的样本（|ω| > {moving} rad/s）：关节动了吗？安全门放开了吗？"
         )
-    return max(scans, key=lambda scan: scan["r2"]), scans
+    best = max(scans, key=lambda scan: scan["r2"])
+    if friction is not None:
+        smooth = fit_inertia(segments, best["delay"], moving, window, friction, True)
+        if smooth is not None and smooth["samples"] >= MIN_SMOOTH_SAMPLES:
+            smooth["all_inertia"] = best["inertia"]
+            smooth["all_samples"] = best["samples"]
+            best = smooth
+        else:
+            best["smooth_samples"] = 0 if smooth is None else smooth["samples"]
+    return best, scans
 
 
 def report(best: dict, scans: list[dict], max_delay: int) -> None:
@@ -218,6 +257,16 @@ def report(best: dict, scans: list[dict], max_delay: int) -> None:
     if best["inertia"] <= 0.0:
         print("注意：J 不是正数，数据里没有足够的加减速（脉冲太小或太短？）")
     print(f"在动的样本 {best['samples']} 个，最高转速 {best['peak_rate']:.2f} rad/s")
+    if "all_inertia" in best:
+        print(
+            f"J 只用滤波窗口里没有力矩跳变、没有停转的样本（{best['samples']}/{best['all_samples']} 个）；"
+            f"用全部样本是 {best['all_inertia']:.6f}"
+        )
+    elif "smooth_samples" in best:
+        print(
+            f"注意：没有力矩跳变、没有停转的样本只有 {best['smooth_samples']} 个"
+            f"（要 {MIN_SMOOTH_SAMPLES}），J 用了全部样本，可能偏大：脉冲加长再采"
+        )
     print(f"延迟 d = {best['delay']} 拍（{best['delay']} ms）")
     print(f"J  = {best['inertia']:.6f} kg·m²（b₀ = 1/J = {1.0 / best['inertia']:.0f}）")
     print(

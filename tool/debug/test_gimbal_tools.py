@@ -191,6 +191,36 @@ def test_wheel_steady_segments_fix_friction() -> None:
         joint.fit_steady(steady[:2], window)  # 只有一档转速
 
 
+def test_wheel_inertia_skips_steps_and_stops(monkeypatch) -> None:
+    """库仑摩擦大的轮：J 只用滤波窗口里没有力矩跳变、没有停转的样本，误差不随摩擦变大。"""
+    pytest.importorskip("numpy")
+    pytest.importorskip("scipy")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "control"))
+    import identify_joint as joint  # isort: skip
+
+    inertia, viscous, _, constant, *rest = joint.PRESETS["wheel"]
+    for coulomb in (0.13, 0.4):
+        monkeypatch.setitem(
+            joint.PRESETS, "sticky", (inertia, viscous, coulomb, constant, *rest)
+        )
+        friction = {
+            "viscous": viscous,
+            "coulomb": coulomb,
+            "constant": constant,
+            "steady_points": [],
+        }
+        for seed in (1, 2, 3):
+            best, _ = joint.identify(
+                joint.simulate("sticky", seed),
+                joint.MAX_DELAY_SAMPLES,
+                joint.MOVING_SPEED,
+                joint.SAVGOL_WINDOW,
+                friction,
+            )
+            assert best["samples"] < best["all_samples"]
+            assert abs(best["inertia"] / inertia - 1.0) < 0.05
+
+
 def test_solve_rejects_bad_data() -> None:
     with pytest.raises(ValueError, match="太小"):
         calibrate.solve(1.0, 1.0, 1.05, None)
