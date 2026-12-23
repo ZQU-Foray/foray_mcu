@@ -1,5 +1,6 @@
 #include "gimbal/fold_gimbal.hpp"
 
+#include "gimbal/yaw_split.hpp"
 #include "utils/math/basic_math.hpp"
 #include "utils/math/quaternion.hpp"
 
@@ -101,8 +102,9 @@ bool FoldGimbal::init(const Config &config) noexcept
             return false;
         }
     }
-    if (!positive(p.maximum_target_rate) || !positive(p.maximum_yaw_lead_rad) || p.attitude_timeout_us == 0U ||
-        p.enable_timeout_us == 0U || p.command_timeout_us == 0U || !inertia_valid(p.inertia))
+    if (!positive(p.maximum_target_rate) || !positive(p.maximum_yaw_lead_rad) ||
+        !positive(p.pitch_deceleration_rad_per_second2) || p.attitude_timeout_us == 0U || p.enable_timeout_us == 0U ||
+        p.command_timeout_us == 0U || !inertia_valid(p.inertia))
     {
         return false;
     }
@@ -516,10 +518,25 @@ void FoldGimbal::run(hal::os::Microseconds now, const Derived &derived) noexcept
     request.pitch_rad = pitch_target_rad_ - derived.tilt_rad; // 相对底盘平面
     request.yaw_rate = yaw_rate_feedforward_;
     request.pitch_rate = pitch_rate_feedforward_;
+    const float previous_pitch = posture_output_.joints[FoldPosture::PITCH].angle_rad;
     if (!posture_.step(request, derived.posture, dt_seconds_, posture_output_))
     {
         disable(DisableReason::POSTURE_FAILED);
         return;
+    }
+    // pitch 跟瞄准时往展开范围的端点走：按剩余距离提前减速（锁着时目标随折叠走，不限）
+    if (posture_output_.pitch_free)
+    {
+        const FoldPosture::Range &range = config_.parameters.posture.pitch_deployed;
+        FoldPosture::Target &pitch = posture_output_.joints[FoldPosture::PITCH];
+        const RangeApproach approach = approach_range(previous_pitch,
+                                                      pitch.angle_rad,
+                                                      pitch.rate,
+                                                      range.minimum_rad,
+                                                      range.maximum_rad,
+                                                      config_.parameters.pitch_deceleration_rad_per_second2,
+                                                      dt_seconds_);
+        pitch = FoldPosture::Target{approach.angle_rad, approach.rate};
     }
     // pitch 被展开范围钳住：把钳完的值写回世界系目标（摇杆一直推也不积分饱和）。
     // pitch 锁着（收起、折叠变化中、展开还没锁止）：目标就是锁着的姿态，每拍写回，摇杆、自瞄都不累积，解锁时从这里开始

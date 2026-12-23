@@ -4,6 +4,7 @@
 // 每个 topic 只能有一个发布者，场景按参数分进程运行。
 #include "driver/motor/joint.hpp"
 #include "gimbal/fold_gimbal.hpp"
+#include "gimbal/yaw_split.hpp"
 #include "mock_os.hpp"
 #include "topics/command.hpp"
 #include "topics/gimbal.hpp"
@@ -71,6 +72,7 @@ FoldGimbal::Parameters parameters()
     p.torque_limit_newton_meter = {7.0F, 7.0F, 7.0F, 7.0F};
     p.maximum_target_rate = 6.0F;
     p.maximum_yaw_lead_rad = YAW_LEAD;
+    p.pitch_deceleration_rad_per_second2 = 10.0F;
     p.attitude_timeout_us = ATTITUDE_TIMEOUT;
     p.enable_timeout_us = 200000U;
     p.command_timeout_us = 100000U;
@@ -413,6 +415,22 @@ int scenario_rate_limits(Publishers &publishers)
     rig.aim(GimbalMode::RATE, 0.0F, 0.0F, true, 0.0F, -2.0F);
     rig.run(10);
     assert(report.pitch_target_rad < bottom - 0.015F);
+    // 自瞄给范围外的绝对目标：pitch 关节目标往展开上限走时按剩余距离减速，不越过端点
+    rig.run(500);
+    rig.aim(GimbalMode::ABSOLUTE, report.yaw_target_rad, 1.5F, true);
+    float previous = report.joint_target_rad[FoldPosture::PITCH];
+    float last_step = 0.0F;
+    for (int tick = 0; tick < 3000 && report.joint_target_rad[FoldPosture::PITCH] < 0.05F - 1e-6F; ++tick)
+    {
+        rig.tick();
+        const float target = report.joint_target_rad[FoldPosture::PITCH];
+        assert(target <= 0.05F + 1e-6F);
+        assert(target - previous <= gimbal::stopping_speed(0.05F - previous, 10.0F, DT) * DT + 1e-6F);
+        last_step = target - previous;
+        previous = target;
+    }
+    assert(near(report.joint_target_rad[FoldPosture::PITCH], 0.05F, 1e-5F));
+    assert(last_step <= 2.0F * 10.0F * DT * DT);
     return 0;
 }
 
@@ -560,6 +578,9 @@ int scenario_reject(Publishers &)
     assert(!gimbal.init(FoldGimbal::Config{pointers, p}));
     p = parameters();
     p.maximum_yaw_lead_rad = 0.0F;
+    assert(!gimbal.init(FoldGimbal::Config{pointers, p}));
+    p = parameters();
+    p.pitch_deceleration_rad_per_second2 = -1.0F;
     assert(!gimbal.init(FoldGimbal::Config{pointers, p}));
     p = parameters();
     p.posture.deployed_motor_rad = std::numeric_limits<float>::quiet_NaN();

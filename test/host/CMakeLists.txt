@@ -432,8 +432,8 @@ endforeach()
 host_test(dual_yaw_gimbal NO_TEST
     SOURCES unit/gimbal/dual_yaw_gimbal_test.cpp
     LINK app_gimbal driver_motor_dji platform_mock)
-foreach(scenario enable gravity tilt follow spin_permitted rate_limits tuning reject lqr feedback_loss
-        uncalibrated excitation)
+foreach(scenario enable gravity tilt follow spin_permitted rate_limits approach_range tuning reject lqr
+        feedback_loss uncalibrated excitation)
     add_test(NAME dual_yaw_gimbal_${scenario} COMMAND test_dual_yaw_gimbal ${scenario})
 endforeach()
 # 步兵整车的软件在环：协议回归只需 Python 标准库，完整物理仿真由 demo_infantry.py 驱动。

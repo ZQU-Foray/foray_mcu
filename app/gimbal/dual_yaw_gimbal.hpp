@@ -40,7 +40,8 @@ namespace gimbal
  * - 大小 yaw 的分配（跟随窗口、大 yaw 目标曲线、小 yaw 补偿）由 `YawSplit` 算；小 yaw 钳到 `small_yaw_range`。
  * - 目标：世界系 yaw、pitch。HOLD 不变；RATE 每份新姿态积分，yaw 目标离枪管当前指向不超过 `maximum_yaw_lead_rad`
  *  （大 yaw 等底盘时不越积越多）；ABSOLUTE 朝指令目标平滑，每拍最多走 `maximum_target_rate × dt`。
- *   pitch 被范围钳住时把钳完的值写回（摇杆一直推也不积分饱和），这一拍不加 pitch 前馈。
+ *   pitch 被范围钳住时把钳完的值写回（摇杆一直推也不积分饱和），这一拍不加 pitch 前馈。pitch 目标往范围端点走时
+ *   按剩余距离与 `pitch_deceleration_rad_per_second2` 提前减速（`approach_range`），被限速时同样写回。
  * - 出力：每个关节一个控制律（关节空间，按编码器与电机的角速度反馈），加 `SerialChain` 算的重力前馈，
  *   钳到 `torque_limit_newton_meter`（不超过关节能力）。控制律按 `law[i]` 选：0 是 `AxisLoop`（串级 PID），
  *   1 是 `JointLqrEso`（LQR + ESO，b₀ 取 `inertia` 里这个关节的等效惯量）。在线切换的那一拍清掉新控制律的状态。
@@ -254,9 +255,10 @@ class DualYawGimbal final
         Tunable tunable;
         std::array<float, JOINT_COUNT> inertia; // 等效惯量（kg·m²，含转子），LQR + ESO 的 b₀ = 1/(修正系数 × J)
         YawSplit::Parameters yaw_split;
-        Range small_yaw_range;                                    // 小 yaw 行程（关节角），要含 0
-        Range pitch_range;                                        // pitch 关节范围，低头为正
-        Chain::Config chain;                                      // 关节顺序同上；基座是底盘系
+        Range small_yaw_range; // 小 yaw 行程（关节角），要含 0
+        Range pitch_range;     // pitch 关节范围，低头为正
+        float pitch_deceleration_rad_per_second2; // pitch 目标往范围端点走时按这个减速度提前减速，到端点速度为零
+        Chain::Config chain;                      // 关节顺序同上；基座是底盘系
         std::array<float, JOINT_COUNT> torque_limit_newton_meter; // 关节侧，不超过关节的 maximum_torque_newton_meter()
         float maximum_target_rate;                                // rad/s，ABSOLUTE 平滑与 RATE 的角速度上限
         float maximum_yaw_lead_rad;                // RATE：yaw 目标最多领先枪管当前指向这么多

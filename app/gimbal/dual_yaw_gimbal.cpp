@@ -62,8 +62,9 @@ bool DualYawGimbal::init(const Config &config) noexcept
             return false;
         }
     }
-    if (!positive(p.maximum_target_rate) || !positive(p.maximum_yaw_lead_rad) || p.attitude_timeout_us == 0U ||
-        p.enable_timeout_us == 0U || p.command_timeout_us == 0U || !valid(p.small_yaw_range) || !valid(p.pitch_range) ||
+    if (!positive(p.maximum_target_rate) || !positive(p.maximum_yaw_lead_rad) ||
+        !positive(p.pitch_deceleration_rad_per_second2) || p.attitude_timeout_us == 0U || p.enable_timeout_us == 0U ||
+        p.command_timeout_us == 0U || !valid(p.small_yaw_range) || !valid(p.pitch_range) ||
         p.small_yaw_range.minimum_rad > 0.0F || p.small_yaw_range.maximum_rad < 0.0F)
     {
         return false;
@@ -478,16 +479,25 @@ void DualYawGimbal::run(hal::os::Microseconds now, const Derived &derived) noexc
     YawSplit::small_yaw(yaw_input, small_range.minimum_rad, small_range.maximum_rad, yaw_output);
     follow_bound_rad_ = yaw_output.follow_bound_rad;
 
-    // ---- pitch：相对底盘平面，钳到范围；被钳住时把钳完的值写回世界系目标（摇杆一直推也不积分饱和） ----
+    // ---- pitch：相对底盘平面，钳到范围，往端点走时提前减速；被钳住或限速时把结果写回世界系目标
+    //      （摇杆一直推也不积分饱和） ----
     const Range &pitch_range = config_.parameters.pitch_range;
     const float pitch_wanted = pitch_target_rad_ - derived.tilt_rad;
-    float pitch_joint = math::limit(pitch_wanted, pitch_range.minimum_rad, pitch_range.maximum_rad);
-    float pitch_rate = pitch_rate_feedforward_;
-    if (std::fabs(pitch_joint - pitch_wanted) > CLAMP_TOLERANCE_RAD)
+    const float pitch_clamped = math::limit(pitch_wanted, pitch_range.minimum_rad, pitch_range.maximum_rad);
+    const bool clamped = std::fabs(pitch_clamped - pitch_wanted) > CLAMP_TOLERANCE_RAD;
+    const RangeApproach approach = approach_range(joint_target_rad_[PITCH],
+                                                  pitch_clamped,
+                                                  clamped ? 0.0F : pitch_rate_feedforward_,
+                                                  pitch_range.minimum_rad,
+                                                  pitch_range.maximum_rad,
+                                                  config_.parameters.pitch_deceleration_rad_per_second2,
+                                                  dt_seconds_);
+    const float pitch_joint = approach.angle_rad;
+    const float pitch_rate = approach.rate;
+    if (clamped || approach.braked)
     {
         pitch_target_rad_ = pitch_joint + derived.tilt_rad;
-        pitch_rate_feedforward_ = 0.0F;
-        pitch_rate = 0.0F;
+        pitch_rate_feedforward_ = pitch_rate;
     }
 
     const std::array<float, JOINT_COUNT> target_angle{yaw_output.big_yaw_rad, yaw_output.small_yaw_rad, pitch_joint};

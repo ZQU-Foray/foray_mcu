@@ -57,6 +57,7 @@ DualYawGimbal::Parameters parameters()
     p.torque_limit_newton_meter = {7.0F, 7.0F, 7.0F};
     p.maximum_target_rate = 6.0F;
     p.maximum_yaw_lead_rad = YAW_LEAD;
+    p.pitch_deceleration_rad_per_second2 = 10.0F;
     p.attitude_timeout_us = ATTITUDE_TIMEOUT;
     p.enable_timeout_us = 200000U;
     p.command_timeout_us = 100000U;
@@ -391,6 +392,44 @@ int scenario_rate_limits(Publishers &publishers)
     // 往上推到头
     rig.run(2000);
     assert(near(report.joint_target_rad[PITCH], PITCH_MINIMUM, 1e-4F));
+    // 自瞄给范围外的绝对目标：目标往下限走时按剩余距离减速，每拍步长不超过刹车速度，到端点时步长降到一拍的
+    // 减速量以内，不越过端点（不这样目标会带着 6 rad/s 一头停在端点上，回路冲过去）
+    rig.aim(GimbalMode::ABSOLUTE, report.yaw_target_rad, 1.0F);
+    float previous = report.joint_target_rad[PITCH];
+    float last_step = 0.0F;
+    bool braked = false;
+    for (int tick = 0; tick < 3000 && report.joint_target_rad[PITCH] < PITCH_MAXIMUM - 1e-6F; ++tick)
+    {
+        rig.tick();
+        const float target = report.joint_target_rad[PITCH];
+        const float step = target - previous;
+        assert(target <= PITCH_MAXIMUM + 1e-6F && step >= -1e-6F);
+        assert(step <= gimbal::stopping_speed(PITCH_MAXIMUM - previous, 10.0F, DT) * DT + 1e-6F);
+        braked = braked || step < 6.0F * DT * 0.99F;
+        last_step = step;
+        previous = target;
+    }
+    assert(braked && near(report.joint_target_rad[PITCH], PITCH_MAXIMUM, 1e-5F));
+    assert(last_step <= 2.0F * 10.0F * DT * DT);
+    return 0;
+}
+
+// 往端点走时按剩余距离限速；离开端点的方向不受另一头以外的限制；没有位移也没有前馈时原样返回
+int scenario_approach_range(Publishers & /*publishers*/)
+{
+    const float allowed = gimbal::stopping_speed(0.5F, 10.0F, DT);
+    gimbal::RangeApproach a = gimbal::approach_range(0.0F, 0.5F, 3.0F, -1.0F, 0.5F, 10.0F, DT);
+    assert(a.braked && near(a.angle_rad, allowed * DT, 1e-7F) && a.rate == 3.0F); // 前馈还在刹车速度以内
+    a = gimbal::approach_range(0.0F, 0.002F, 5.0F, -1.0F, 0.5F, 10.0F, DT);
+    assert(a.braked && near(a.angle_rad, 0.002F, 1e-7F) && near(a.rate, allowed, 1e-5F)); // 只限前馈
+    a = gimbal::approach_range(0.5F, 0.5F, 0.0F, -1.0F, 0.5F, 10.0F, DT);
+    assert(!a.braked && a.angle_rad == 0.5F && a.rate == 0.0F);
+    a = gimbal::approach_range(0.5F, 0.5F, 1.0F, -1.0F, 0.5F, 10.0F, DT); // 停在端点还往外给前馈：清掉
+    assert(a.braked && a.angle_rad == 0.5F && a.rate == 0.0F);
+    a = gimbal::approach_range(0.5F, 0.496F, -4.0F, -1.0F, 0.5F, 10.0F, DT); // 离开上限，下限还远：不限
+    assert(!a.braked && a.angle_rad == 0.496F && a.rate == -4.0F);
+    a = gimbal::approach_range(0.5F, 0.494F, -6.0F, -1.0F, 0.5F, 10.0F, DT); // 但离下限 1.5 的刹车速度约 5.5
+    assert(a.braked && near(a.rate, -gimbal::stopping_speed(1.5F, 10.0F, DT), 1e-5F));
     return 0;
 }
 
@@ -507,6 +546,9 @@ int scenario_reject(Publishers &)
     p.maximum_yaw_lead_rad = 0.0F;
     assert(!gimbal.init(DualYawGimbal::Config{pointers, p}));
     p = parameters();
+    p.pitch_deceleration_rad_per_second2 = 0.0F;
+    assert(!gimbal.init(DualYawGimbal::Config{pointers, p}));
+    p = parameters();
     p.small_yaw_range = {0.1F, 0.5F}; // 不含 0：小 yaw 回不了中
     assert(!gimbal.init(DualYawGimbal::Config{pointers, p}));
     p = parameters();
@@ -563,6 +605,10 @@ int main(int argc, char **argv)
     if (std::strcmp(scenario, "rate_limits") == 0)
     {
         return scenario_rate_limits(publishers);
+    }
+    if (std::strcmp(scenario, "approach_range") == 0)
+    {
+        return scenario_approach_range(publishers);
     }
     if (std::strcmp(scenario, "tuning") == 0)
     {

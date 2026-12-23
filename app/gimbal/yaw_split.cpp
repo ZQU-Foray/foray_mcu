@@ -26,6 +26,38 @@ float stopping_speed(float distance, float acceleration, float dt) noexcept
     return step * (std::sqrt(0.25F + 2.0F * std::fabs(distance) / (step * dt)) - 0.5F);
 }
 
+RangeApproach approach_range(const float previous,
+                             const float wanted,
+                             const float rate,
+                             const float minimum,
+                             const float maximum,
+                             const float deceleration,
+                             const float dt) noexcept
+{
+    RangeApproach result{wanted, rate, false};
+    const float step = wanted - previous;
+    if (step == 0.0F && rate == 0.0F)
+    {
+        return result;
+    }
+    // 往哪个端点走：看这一拍的位移，没有位移就看前馈
+    const float direction = step != 0.0F ? (step > 0.0F ? 1.0F : -1.0F) : (rate > 0.0F ? 1.0F : -1.0F);
+    const float end = direction > 0.0F ? maximum : minimum;
+    const float distance = std::max((end - previous) * direction, 0.0F);
+    const float allowed = stopping_speed(distance, deceleration, dt);
+    if (step * direction > allowed * dt)
+    {
+        result.angle_rad = previous + direction * allowed * dt;
+        result.braked = true;
+    }
+    if (rate * direction > allowed)
+    {
+        result.rate = direction * allowed;
+        result.braked = true;
+    }
+    return result;
+}
+
 bool YawSplit::init(const Parameters &parameters) noexcept
 {
     const Parameters &p = parameters;

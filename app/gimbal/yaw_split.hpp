@@ -12,6 +12,22 @@ namespace gimbal
  */
 [[nodiscard]] float stopping_speed(float distance, float acceleration, float dt) noexcept;
 
+/** `approach_range` 的结果。 */
+struct RangeApproach
+{
+    float angle_rad; // 这一拍的关节目标
+    float rate;      // 角速度前馈
+    bool braked;     // 按剩余距离限了速
+};
+
+/**
+ * 关节目标往范围端点走时按剩余距离限速：这一拍最多走 stopping_speed(离端点的距离, deceleration)·dt，
+ * 走到端点时速度正好降到零。不这样的话目标带着速度一头停在端点上，控制回路会冲过端点。离开端点的方向不限。
+ * previous 是上一拍的关节目标，wanted 是这一拍想要的（已钳到 [minimum, maximum]），rate 是想要的角速度前馈。
+ */
+[[nodiscard]] RangeApproach approach_range(
+    float previous, float wanted, float rate, float minimum, float maximum, float deceleration, float dt) noexcept;
+
 /**
  * @brief 大小 yaw 的分配：大 yaw 慢、带跟随窗口，小 yaw 补枪管朝向。纯计算、SI 单位、不读时间。
  *
