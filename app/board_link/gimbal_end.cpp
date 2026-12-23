@@ -109,6 +109,12 @@ void GimbalEnd::handle_frame(const protocol::BoardLinkFrameParser::Frame &frame,
         return;
     }
 
+    if (has_state_sequence_ && frame.sequence == last_state_sequence_)
+    {
+        // 同一帧又到了一次（传输层重复、冻结在旧数据上）：不收下、不结束等待，旧状态不能靠它续期
+        ++report_.duplicates;
+        return;
+    }
     if (has_state_sequence_)
     {
         // u16 回绕：相减先提升成 int，差要是转回 u16 再看

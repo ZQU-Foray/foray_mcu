@@ -422,6 +422,69 @@ std::vector<std::uint8_t> make_state_frame(std::uint8_t version, std::uint16_t s
     return {frame.begin(), frame.begin() + static_cast<std::ptrdiff_t>(length)};
 }
 
+void test_duplicate_command()
+{
+    // 同一帧指令又到了：不收下、不应答、不续期；之后跳号的新帧照收
+    mock::uart::Port chassis_port;
+    ChassisEnd chassis;
+    require(chassis.init(ChassisEnd::Config{&chassis_port, CHASSIS_PARAMETERS}), "底盘端 init 失败");
+    const std::vector<std::uint8_t> frame = make_command_frame(board_link::VERSION, 7U, follow_command());
+    require(chassis_port.inject(frame.data(), frame.size()) == frame.size(), "注入失败");
+    chassis.step(0U);
+    (void)take(chassis_port);
+    Command taken{};
+    Group group{};
+    require(chassis.take_command(taken, group), "第一帧该收下");
+
+    const ChassisEnd::Report &report = chassis.report();
+    for (std::uint32_t round = 1U; round <= 60U; ++round) // 离线时限 50 ms
+    {
+        require(chassis_port.inject(frame.data(), frame.size()) == frame.size(), "注入失败");
+        chassis.step(round * MS);
+        require(!chassis.take_command(taken, group), "重复的帧不该交给调用方");
+        require(take(chassis_port).empty(), "重复的帧不该应答");
+    }
+    require(report.duplicates == 60U && report.commands == 1U && report.replies == 1U, "重复的帧该只计数");
+    require(report.last_command_us == 0U && report.sequence_gaps == 0U, "重复的帧不该续期、不算跳号");
+    require(!report.online, "只有重复的帧，过了离线时限该判离线");
+
+    const std::vector<std::uint8_t> next = make_command_frame(board_link::VERSION, 9U, follow_command());
+    require(chassis_port.inject(next.data(), next.size()) == next.size(), "注入失败");
+    chassis.step(61U * MS);
+    require(chassis.take_command(taken, group) && report.online, "新序号的帧该照收");
+    require(report.sequence_gaps == 1U, "7 之后是 9 该算一次跳号");
+}
+
+void test_duplicate_state()
+{
+    // 同一帧状态又到了：不收下、不结束等待、不续期
+    mock::uart::Port gimbal_port;
+    GimbalEnd gimbal;
+    require(gimbal.init(GimbalEnd::Config{&gimbal_port, GIMBAL_PARAMETERS}), "云台端 init 失败");
+    gimbal.step(0U); // 发序号 0
+    (void)take(gimbal_port);
+    State state{};
+    state.command_sequence = 0U;
+    const std::vector<std::uint8_t> frame = make_state_frame(board_link::VERSION, 3U, state);
+    require(gimbal_port.inject(frame.data(), frame.size()) == frame.size(), "注入失败");
+    gimbal.step(1U * MS);
+    const GimbalEnd::Report &report = gimbal.report();
+    require(report.replies == 1U && report.online && report.last_state_us == 1U * MS, "第一帧状态该收下");
+    State taken{};
+    Group group{};
+    require(gimbal.take_state(taken, group), "第一帧状态该交给调用方");
+
+    for (std::uint32_t round = 2U; round <= 30U; ++round)
+    {
+        (void)take(gimbal_port);
+        require(gimbal_port.inject(frame.data(), frame.size()) == frame.size(), "注入失败");
+        gimbal.step(round * MS);
+        require(!gimbal.take_state(taken, group), "重复的状态不该交给调用方");
+    }
+    require(report.duplicates == 29U && report.replies == 1U && report.late_replies == 0U, "重复的状态该只计数");
+    require(report.last_state_us == 1U * MS && !report.online, "重复的状态不该续期");
+}
+
 void test_version_mismatch_chassis()
 {
     mock::uart::Port chassis_port;
@@ -619,6 +682,8 @@ int main()
     test_drop_command();
     test_late_reply();
     test_echo();
+    test_duplicate_command();
+    test_duplicate_state();
     test_version_mismatch_chassis();
     test_version_mismatch_gimbal();
     test_invalid_command_content();

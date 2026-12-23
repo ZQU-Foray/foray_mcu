@@ -50,6 +50,7 @@ class GimbalEnd final
         std::uint32_t late_replies{0U};       // 回显序号对不上的状态帧（内容照收）
         std::uint32_t timeouts{0U};           // 等应答超时
         std::uint32_t sequence_gaps{0U};      // 状态帧的帧序号不连续的次数
+        std::uint32_t duplicates{0U};         // 与上一帧序号相同的状态帧（不收下、不续期）
         std::uint32_t echo_frames{0U};        // 收到指令帧（自己发的回声）
         std::uint32_t version_mismatches{0U}; // 版本不同的状态帧
         std::uint32_t rejected{0U};           // 类型不认识、状态内容不合格

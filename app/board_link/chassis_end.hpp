@@ -48,6 +48,7 @@ class ChassisEnd final
         std::uint32_t overwritten{0U};        // 收到新指令时，上一条还没被 take_command() 取走
         std::uint32_t replies{0U};            // 发出的状态帧
         std::uint32_t sequence_gaps{0U};      // 指令帧的帧序号不连续的次数
+        std::uint32_t duplicates{0U};         // 与上一帧序号相同的指令帧（扔掉、不续期）
         std::uint32_t echo_frames{0U};        // 收到状态帧（自己发的回声）
         std::uint32_t version_mismatches{0U}; // 版本不同的指令（照样应答）
         std::uint32_t rejected{0U};           // 类型不认识、指令内容不合格（不应答）

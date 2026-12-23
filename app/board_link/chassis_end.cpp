@@ -109,6 +109,13 @@ void ChassisEnd::handle_frame(const protocol::BoardLinkFrameParser::Frame &frame
         return;
     }
 
+    if (has_command_sequence_ && frame.sequence == last_command_sequence_)
+    {
+        // 同一帧又到了一次（传输层重复、冻结在旧数据上）：不收下、不应答，旧指令不能靠它续期。
+        // 云台端每发一帧序号加 1（超时重发也换新序号），正常链路上不会有相同的相邻序号
+        ++report_.duplicates;
+        return;
+    }
     if (has_command_sequence_)
     {
         // u16 回绕：相减先提升成 int，差要是转回 u16 再看
