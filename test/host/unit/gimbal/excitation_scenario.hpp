@@ -128,13 +128,12 @@ int run_excitation(topic::Publisher<topics::imu::Attitude> &attitude,
     using Rig = ExcitationRig<GimbalType>;
     using Excitation = gimbal::JointExcitation;
     using Result = Excitation::Result;
-    const std::size_t SWING{swing_joint};
     static Rig rig{attitude, chassis};
     assert(rig.init(parameters));
     Excitation &excitation = rig.gimbal.excitation();
 
     Excitation::Command swing{};
-    swing.joint = static_cast<std::uint32_t>(SWING);
+    swing.joint = static_cast<std::uint32_t>(swing_joint);
     swing.waveform = static_cast<std::uint32_t>(Excitation::Waveform::POSITION_SWING);
     swing.amplitude = -0.3F;
     swing.period_s = 0.5F;
@@ -217,31 +216,32 @@ int run_excitation(topic::Publisher<topics::imu::Attitude> &attitude,
     const std::array<float, Rig::JOINTS> start = rig.angle;
     rig.gimbal.capture().request(1000U, 1U);
     excitation.request(swing);
-    float lowest = start[SWING];
-    float highest = start[SWING];
+    float lowest = start[swing_joint];
+    float highest = start[swing_joint];
     float drift = 0.0F;
     for (int tick = 0; tick < 1002; ++tick)
     {
         rig.run(1);
-        lowest = std::fmin(lowest, rig.angle[SWING]);
-        highest = std::fmax(highest, rig.angle[SWING]);
+        lowest = std::fmin(lowest, rig.angle[swing_joint]);
+        highest = std::fmax(highest, rig.angle[swing_joint]);
         for (std::size_t joint = 0U; joint < Rig::JOINTS; ++joint)
         {
-            if (joint != SWING)
+            if (joint != swing_joint)
             {
                 drift = std::fmax(drift, std::fabs(rig.angle[joint] - start[joint]));
             }
         }
     }
     assert(rig.result() == Result::COMPLETED);
-    assert(std::fabs(lowest - (start[SWING] - 0.3F)) < 0.05F && highest < start[SWING] + 0.05F && drift < 0.01F);
+    assert(std::fabs(lowest - (start[swing_joint] - 0.3F)) < 0.05F && highest < start[swing_joint] + 0.05F &&
+           drift < 0.01F);
     assert(rig.gimbal.capture().control().count == 1000U);
     float target = 0.0F;
     for (std::size_t index = 1U; index < 1000U; ++index)
     {
         const typename Rig::Capture &sample = rig.samples[index];
         assert(sample.time_us - rig.samples[index - 1U].time_us == 1000U);
-        target = std::fmin(target, sample.target_rad[SWING] - start[SWING]);
+        target = std::fmin(target, sample.target_rad[swing_joint] - start[swing_joint]);
     }
     assert(std::fabs(target + 0.3F) < 1e-3F);
 
@@ -262,18 +262,19 @@ int run_excitation(topic::Publisher<topics::imu::Attitude> &attitude,
     float deepest = 0.0F;
     for (std::size_t index = 1U; index < 1000U; ++index)
     {
-        const float step = (rig.samples[index].target_rad[SWING] - rig.samples[index - 1U].target_rad[SWING]) / 1e-3F;
+        const float step =
+            (rig.samples[index].target_rad[swing_joint] - rig.samples[index - 1U].target_rad[swing_joint]) / 1e-3F;
         assert(std::fabs(step) <= std::fabs(cruise) * 1.001F + 1e-3F); // 不超过匀速段转速
         going += std::fabs(step - cruise) < 0.01F ? 1 : 0;
         returning += std::fabs(step + cruise) < 0.01F ? 1 : 0;
-        deepest = std::fmin(deepest, rig.samples[index].target_rad[SWING] - steady_start[SWING]);
+        deepest = std::fmin(deepest, rig.samples[index].target_rad[swing_joint] - steady_start[swing_joint]);
     }
     assert(going >= 280 && going <= 302 && returning >= 280 && returning <= 302); // 各约 0.3 s
     assert(std::fabs(deepest + 0.3F) < 1e-3F);
-    assert(std::fabs(rig.angle[SWING] - steady_start[SWING]) < 0.05F);
+    assert(std::fabs(rig.angle[swing_joint] - steady_start[swing_joint]) < 0.05F);
     for (std::size_t joint = 0U; joint < Rig::JOINTS; ++joint)
     {
-        assert(joint == SWING || std::fabs(rig.angle[joint] - steady_start[joint]) < 0.01F);
+        assert(joint == swing_joint || std::fabs(rig.angle[joint] - steady_start[joint]) < 0.01F);
     }
 
     // ---- 走到一半安全门锁上：打断，恢复后不续做 ----
@@ -298,10 +299,10 @@ int run_excitation(topic::Publisher<topics::imu::Attitude> &attitude,
     rig.run(300);
     excitation.request(swing);
     rig.run(20);
-    rig.angle[SWING] += 0.6F; // 被外力推走
+    rig.angle[swing_joint] += 0.6F; // 被外力推走
     rig.run(1);
     assert(rig.result() == Result::TRAVEL_EXCEEDED);
-    rig.angle[SWING] = start[SWING];
+    rig.angle[swing_joint] = start[swing_joint];
     rig.rate.fill(0.0F);
     rig.run(300);
     for (int item = 0; item < 6; ++item)
