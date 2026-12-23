@@ -12,7 +12,7 @@ C++（test_infantry_sil 的遥控模式）跑固件的 Remote、Arbiter、Safety
     python tool/robot_model/drive_infantry.py --link-loss 0.05     # 板间链路丢 5% 的帧
 
 操作同哨兵（drive_sentry.py），另外第四个拨杆上档展开、下档收起；小陀螺要先展开。
-内置剧本在哨兵的基础上加了：展开 → 小陀螺 → 不跟随 → 跟随 → 收起，--check 核对展开后批准小陀螺、收起时拒绝。
+内置剧本在哨兵的基础上加了：展开 → 小陀螺 → 跟随 → 收起，--check 核对展开后批准小陀螺、收起时拒绝。
 默认加上关节摩擦、力矩延迟、量化与陀螺噪声（realism.py），--ideal 关掉。窗口里点 Reset 相当于整车断电重启。
 """
 

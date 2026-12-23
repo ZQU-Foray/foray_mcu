@@ -9,11 +9,9 @@ sys.path[:0] = [str(HERE), str(HERE.parents[2] / "tool" / "robot_model")]
 from board_pair import INFANTRY, BoardPair, Faults, Process
 from sentry_remote_test import (
     CENTER,
-    CHASSIS,
     DOWN,
     FOLLOW,
     FRAME_TICKS,
-    FREE,
     HIGH,
     LEFT_Y,
     REST,
@@ -82,9 +80,6 @@ def normal():
     rig.run(500)
     assert rig.row[VX] > 0.3 and any(rig.row[CHASSIS_TORQUE])  # 指令经链路到了底盘
     rig.channels[LEFT_Y] = CENTER
-    rig.channels[CHASSIS] = CENTER
-    assert rig.run(100).row[MODE] == FREE
-    rig.channels[CHASSIS] = UP
     # 运行拨杆中档：云台照常，底盘指令 DISABLED，两块板的安全门都放开
     rig.channels[RUN] = CENTER
     assert rig.run(100).gates() == (1, 1) and rig.row[MODE] == 0

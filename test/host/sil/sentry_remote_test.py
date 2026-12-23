@@ -137,12 +137,12 @@ def main():
         assert rig.run(200).released()
     assert rig.status[2] == 0  # 一帧都没有拒收
     assert rig.ask("reset").startswith("error")
-    # 底盘拨杆：下档小陀螺，中档不跟随，上档跟随
+    # 底盘拨杆（两档）：下档小陀螺，上档跟随；中档没有绑定（遥控上没有不跟随），按跟随处理
     assert rig.row[1] == FOLLOW
     rig.channels[CHASSIS] = DOWN
     assert rig.run(500).row[1] == SPIN and rig.row[12] > 1.0
     rig.channels[CHASSIS] = CENTER
-    assert rig.run(100).row[1] == FREE
+    assert rig.run(100).row[1] == FOLLOW
     rig.channels[CHASSIS] = UP
     assert rig.run(100).row[1] == FOLLOW
     rig.close()

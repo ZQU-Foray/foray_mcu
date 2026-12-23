@@ -17,7 +17,6 @@ from sentry_remote_test import (
     FOLLOW,
     FOURTH,
     FRAME_TICKS,
-    FREE,
     HIGH,
     LEFT_X,
     LEFT_Y,
@@ -226,7 +225,7 @@ def main():
     rig.channels[CHASSIS] = DOWN
     assert rig.run(300).row[MODE] == FOLLOW
     rig.channels[CHASSIS] = UP
-    # 第四个拨杆上档展开，展开锁止后才许可小陀螺；中档不跟随
+    # 第四个拨杆上档展开，展开锁止后才许可小陀螺
     rig.channels[FOURTH] = UP
     for _ in range(40):
         if rig.run(100).row[FOLD] == DEPLOYED:
@@ -240,8 +239,6 @@ def main():
     assert rig.run(100).row[MODE] == SPIN
     # 自转指令从跟随时的 wz（这时大 yaw 偏着，约 −2 rad/s）按 4 rad/s² 爬到 2 rad/s
     assert rig.run(1200).row[WZ] > 1.9
-    rig.channels[CHASSIS] = CENTER
-    assert rig.run(100).row[MODE] == FREE
     rig.channels[CHASSIS] = UP
     assert rig.run(100).row[MODE] == FOLLOW
     # 第四个拨杆回下档：收起

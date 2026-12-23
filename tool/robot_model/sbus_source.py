@@ -73,7 +73,7 @@ class Scripted(Replay):
 
     上电时运行拨杆已经在上档 → 下、上 → 四根摇杆逐个推到两端 → 底盘拨杆下档（小陀螺）→ 推着左摇杆断开 1 s → 恢复 → 重新下、上
     → 推着左摇杆时板间链路断 0.5 s（cut，只在分板仿真里有）→ 恢复 → 重新下、上。
-    fold（步兵）：右摇杆上下不在收起时推；在小陀螺之前，第四个拨杆上档展开 → 右摇杆上下 → 小陀螺 → 不跟随 → 跟随
+    fold（步兵）：右摇杆上下不在收起时推；在小陀螺之前，第四个拨杆上档展开 → 右摇杆上下 → 小陀螺 → 跟随
     → 回下档收起。
     """
 
@@ -95,7 +95,7 @@ class Scripted(Replay):
             for value in (LOW, HIGH):
                 steps += [(1.0, {**deployed, RIGHT_Y: value}), (2.0, deployed)]
             steps += [(4.0, {**deployed, CHASSIS: SWITCH_DOWN})]
-            steps += [(2.0, {**deployed, CHASSIS: SWITCH_MIDDLE}), (2.0, deployed)]
+            steps += [(4.0, deployed)]
             steps += [(5.0, on)]
         steps += [(4.0, {**on, CHASSIS: SWITCH_DOWN}), (3.0, on)]
         steps += [(1.0, {**on, LEFT_Y: HIGH}), (1.0, None), (2.0, on)]

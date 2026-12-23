@@ -25,9 +25,7 @@ inline constexpr command::Parameters COMMAND = []
                                         command::on_switch(Source::REMOTE, 0U, SwitchPosition::MIDDLE)};
     p.functions[slot(Function::CHASSIS_LOCK)] = {command::on_switch(Source::REMOTE, 0U, SwitchPosition::MIDDLE),
                                                  command::unbound()};
-    // 拨杆 1（底盘）：上档跟随，中档不跟随（wz = 0），下档小陀螺（还要云台许可）
-    p.functions[slot(Function::FREE)] = {command::on_switch(Source::REMOTE, 1U, SwitchPosition::MIDDLE),
-                                         command::unbound()};
+    // 拨杆 1（底盘，两档）：上档跟随，下档小陀螺（还要云台许可）。遥控上没有"不跟随"，FREE 不绑定
     p.functions[slot(Function::SPIN)] = {command::on_switch(Source::REMOTE, 1U, SwitchPosition::DOWN),
                                          command::unbound()};
     // 拨杆 2（瞄准）：上档自瞄并开火，中档自瞄，下档手动（右摇杆）。没有自复位按键，自瞄档就接管
@@ -36,7 +34,7 @@ inline constexpr command::Parameters COMMAND = []
     p.functions[slot(Function::FIRE)] = {command::on_switch(Source::REMOTE, 2U, SwitchPosition::UP),
                                          command::unbound()};
     p.engage_requires_fire = false;
-    // 拨杆 3（折叠）：上档展开；中档、下档收起
+    // 拨杆 3（折叠，两档）：上档展开，下档收起
     p.functions[slot(Function::DEPLOY)] = {command::on_switch(Source::REMOTE, 3U, SwitchPosition::UP),
                                            command::unbound()};
 
@@ -73,7 +71,7 @@ inline constexpr command::Parameters COMMAND = []
 
 // 遥控：只有拨杆的布局（ET08A + RF206S，8 个通道；台架上用 ET16S 按同样的通道设）。
 // 通道号从 0 起（遥控器上的第 n 条是 n − 1 号）：0 右摇杆左右（副翼），1 右摇杆上下（升降），2 左摇杆上下（油门），
-// 3 左摇杆左右（方向），4–7 拨杆 1–4（三档）。原始值两端 321 / 1663、回中 992（ET16S 实测，ET08A 到手后复核）。
+// 3 左摇杆左右（方向），4–7 拨杆 1–4（1、3 三档，2、4 两档）。原始值两端 321 / 1663、回中 992（ET16S 实测，ET08A 到手后复核）。
 // 约定摇杆向右、向上为正。2026-12-22 ET16S 按这个布局设好、各通道反向都是"正常"时上板实测：只有右摇杆往上推
 // 原始值变小（inverted）；四个拨杆拨到最上面是 321、中间 992、最下面 1663，所以原始值小的一档记作 UP。
 // 门限取相邻两档的中点。
@@ -96,7 +94,7 @@ inline constexpr remote::Remote::Parameters REMOTE = []
     p.sticks[topics::STICK_LEFT_Y] = stick(2U, false);  // 往上 1663
     p.sticks[topics::STICK_LEFT_X] = stick(3U, false);  // 往右 1663
 
-    // 拨杆 0–3：通道 4–7 的三档拨杆
+    // 拨杆 0–3：通道 4–7。拨杆 0、2 是三档，拨杆 1、3 是两档（只用两端，门限照样）
     for (std::uint8_t index = 0U; index < 4U; ++index)
     {
         p.switches[index].channel = static_cast<std::uint8_t>(4U + index);

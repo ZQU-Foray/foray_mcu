@@ -94,7 +94,7 @@ python tool/robot_model/demo_infantry.py            # 默认在 %TEMP%\foray_hos
 ### 遥控、分板与完整盲测（2026-12-22，与哨兵对齐）
 
 - `test_infantry_sil` 多了 `remote`、`gimbal`、`chassis` 三种模式（`init PL truth remote` 等），协议与 `test_sentry_sil` 相同：遥控模式与分板只接受 P、PL、L 三组控制律，云台参数、通道标定与拨杆绑定是步兵云台 profile 的快照（`export_chassis.py` 导出 `infantry_gimbal_params.hpp`、`infantry_operator_params.hpp`）。分板时四个云台关节走模拟 CAN 与 DjiMotor（一拖四），底盘板多跑 `Status`。
-- 宿主测试 `infantry_sil_remote`、`infantry_sil_link` 不要 MuJoCo：前者核对拨杆、摇杆方向、运行拨杆中档、收起时拒绝小陀螺、展开后小陀螺与不跟随、三种断开；后者核对链路断开、丢帧坏字节、单板重启、装配与电调 ID。
+- 宿主测试 `infantry_sil_remote`、`infantry_sil_link` 不要 MuJoCo：前者核对拨杆、摇杆方向、运行拨杆中档、收起时拒绝小陀螺、展开后小陀螺、三种断开；后者核对链路断开、丢帧坏字节、单板重启、装配与电调 ID。
 - `drive_infantry.py`：遥控器 → 透传板 → `test_infantry_sil` → MuJoCo，用法同 `drive_sentry.py`。模型补上了小 yaw、折叠电机、pitch 的撞块（取 profile 的机构范围）。
 - `blind_infantry.py`：步骤同哨兵。底盘先摆正舵、逐个转舵，再逐个往前转轮；辨识车轮时把舵扶正，舵不辨识。
 
@@ -244,7 +244,7 @@ python tool/robot_model/drive_sentry.py --ideal   # 关掉摩擦、延迟、量�
 python tool/robot_model/drive_sentry.py --link-loss 0.05   # 板间链路丢 5% 的帧；--no-link 不分板
 ```
 
-- 操作：运行拨杆（通道 5）先拨到下档再拨上，安全门才放开（上档全部运行、中档只开云台）；左摇杆平移（推到底 0.5 m/s）、右摇杆转云台、底盘拨杆（通道 6）下档是小陀螺、中档不跟随。遥控器按四拨杆布局设通道（见 docs/ai/guide/整车标定与辨识流程.md §0）；2026-12-22 之前录的 SBUS 文件是旧布局，不能再回放。终端每 0.5 s 打一行遥控、安全门、底盘速度与枪管指向。窗口里点 Reset 相当于整车断电重启。
+- 操作：运行拨杆（通道 5）先拨到下档再拨上，安全门才放开（上档全部运行、中档只开云台）；左摇杆平移（推到底 0.5 m/s）、右摇杆转云台、底盘拨杆（通道 6，两档）上档跟随、下档小陀螺。遥控器按两个三档、两个两档拨杆的布局设通道（见 docs/ai/guide/整车标定与辨识流程.md §0）；2026-12-22 之前录的 SBUS 文件是旧布局，不能再回放。终端每 0.5 s 打一行遥控、安全门、底盘速度与枪管指向。窗口里点 Reset 相当于整车断电重启。
 - 通道标定与拨杆绑定是 `sentry_gimbal_dm_mc02` 的快照（`export_chassis.py` 生成，profile 改了要重新导出并编译）。
 - 固件靠帧间空闲认帧边界，所以读串口在单独的进程里打时间戳，仿真晚 30 ms 按原来的间隔取；卡顿时攒下的旧字节丢掉。
 - 小 yaw、pitch 的撞块角度在加载时补上（`sentry.xml` 里没有限位）。
