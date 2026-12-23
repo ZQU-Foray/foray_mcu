@@ -960,6 +960,40 @@ void scenario_manual_lease()
     require(no_joint_requested(rig), "作废后不该出力");
 }
 
+// 手动指令：关节新出现掉线就作废，调试器照常续租也不让旧指令在恢复后接着跑。另一个关节一直没接（台架常见）时也认得出
+void scenario_manual_fault()
+{
+    Rig rig(false, 300000U);
+    rig.online[6] = false; // 一个舵一直没上线：手动照样能用
+    std::uint32_t sequence = 1U;
+    rig.chassis.request_command(wheel_torque(sequence));
+    const auto renew = [&](double seconds)
+    {
+        const hal::os::Microseconds until = rig.now + us(seconds);
+        while (rig.now < until)
+        {
+            rig.run(0.1);
+            Chassis::Command keep = rig.chassis.command();
+            keep.sequence = ++sequence; // 同 chassis_ident_probe.py：只加 sequence
+            rig.chassis.request_command(keep);
+        }
+    };
+    renew(0.3);
+    require(rig.phase() == Chassis::Phase::MANUAL, "有关节一直离线时手动该照样生效");
+    require(rig.chassis.report().axes[0].output_newton_meter > 0.3F, "该按手动力矩出力");
+    rig.online[0] = false; // 被测轮掉线
+    renew(0.2);
+    rig.online[0] = true;
+    renew(0.6);
+    require(rig.phase() != Chassis::Phase::MANUAL, "被测轮掉过线：旧的手动指令不该再生效");
+    require(no_joint_requested(rig), "恢复后不该再按旧指令出力");
+    require(rig.chassis.command().enable == 0U, "调试器那份的 enable 该被清掉");
+    require(rig.chassis.report().manual_revoked_count == 1U, "作废次数该是 1");
+    rig.chassis.request_command(wheel_torque(++sequence));
+    rig.run(0.1);
+    require(rig.phase() == Chassis::Phase::MANUAL, "调试器重新写之后该生效");
+}
+
 void scenario_capture()
 {
     Rig rig;
@@ -1137,6 +1171,10 @@ int main(int argc, char **argv)
     else if (scenario == "manual_lease")
     {
         scenario_manual_lease();
+    }
+    else if (scenario == "manual_fault")
+    {
+        scenario_manual_fault();
     }
     else if (scenario == "capture")
     {

@@ -541,14 +541,15 @@ void test_antiwindup()
 
     for (int cycle = 0; cycle < 200; ++cycle)
     {
-        rig.feedback_wheel(0U, 0U, 0); // 保持在线：驱动约 100 ms 没有反馈就判离线
+        // 全部保持在线：驱动约 100 ms 没有反馈就判离线，有关节新掉线时手动指令作废
+        rig.feedback_all();
         rig.cycle();
     }
     assert(near(rig.chassis.report().axes[0].output_newton_meter, 0.05F, 1.0e-4F));
 
     // 放开限幅：积分被回退过，输出应回到 kp × 误差 ≈ 0.5，而不是积分饱和后的 0.8
     assert(rig.chassis.request_limit(10.0F));
-    rig.feedback_wheel(0U, 0U, 0);
+    rig.feedback_all();
     rig.cycle();
     const float released = rig.chassis.report().axes[0].output_newton_meter;
     assert(released > 0.45F && released < 0.55F);

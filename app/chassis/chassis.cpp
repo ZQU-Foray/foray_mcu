@@ -85,7 +85,7 @@ bool BasicChassis<DriveType>::init(const Config &config) noexcept
     has_arm_sequence_ = false;
     rearm_baseline_ = 0U;
     rearm_baseline_known_ = false;
-    joint_fault_seen_ = true;
+    joint_fault_seen_ = ~0U;
     manual_stamp_us_ = 0U;
     align_start_us_ = 0U;
     vehicle_ = VehicleReport{};
@@ -179,9 +179,16 @@ void BasicChassis<DriveType>::step(const hal::os::Microseconds now) noexcept
         axis.disturbance = 0.0F;
     }
 
-    // 手动指令作废：安全门锁住（解锁后不让旧指令接着跑），或者调试器停写超过租期
-    if (applied_.enable != 0U &&
-        (joint_inhibited() || (active_.manual_lease_us != 0U && now - manual_stamp_us_ >= active_.manual_lease_us)))
+    // 关节新出现掉线或出错（按关节看）。仲裁可能先因为大 yaw 不可信发了 DISABLED，轮紧跟着掉线时底盘已经不在出力，
+    // 所以不管当时在不在出力都记下
+    const std::uint32_t fault_mask = joint_fault_mask();
+    const bool new_fault = (fault_mask & ~joint_fault_seen_) != 0U;
+    joint_fault_seen_ = fault_mask;
+
+    // 手动指令作废：安全门锁住（解锁后不让旧指令接着跑）、关节新出现故障（恢复后不让旧指令接着跑），
+    // 或者调试器停写超过租期
+    if (applied_.enable != 0U && (joint_inhibited() || new_fault ||
+                                  (active_.manual_lease_us != 0U && now - manual_stamp_us_ >= active_.manual_lease_us)))
     {
         // 调试器那份的 enable 也清掉：只把 sequence 加 1 续租的调试器不会让它复活，要重新写 enable = 1
         command_.enable = 0U;
@@ -189,14 +196,11 @@ void BasicChassis<DriveType>::step(const hal::os::Microseconds now) noexcept
         ++report_.manual_revoked_count;
     }
 
-    // 关节新出现掉线或出错：不管当时在不在出力都记下，故障消失后要操作手重新确认。
-    // 仲裁可能先因为大 yaw 不可信发了 DISABLED，轮紧跟着掉线时底盘已经不在出力
-    const bool joint_fault = joint_faulted();
-    if (joint_fault && !joint_fault_seen_)
+    // 整车模式：故障消失后要操作手重新确认
+    if (new_fault)
     {
         require_rearm();
     }
-    joint_fault_seen_ = joint_fault;
 
     // 手动优先：调试器写的 enable 为 1 时整车模式让路
     if (applied_.enable != 0U)
@@ -532,15 +536,23 @@ void BasicChassis<DriveType>::require_rearm() noexcept
 template <typename DriveType>
 bool BasicChassis<DriveType>::joint_faulted() const noexcept
 {
-    for (const device::Joint *joint : joints_)
+    return joint_fault_mask() != 0U;
+}
+
+template <typename DriveType>
+std::uint32_t BasicChassis<DriveType>::joint_fault_mask() const noexcept
+{
+    static_assert(JOINT_COUNT <= 32U, "按位记关节故障");
+    std::uint32_t mask{0U};
+    for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
     {
-        const device::JointState &state = joint->state();
+        const device::JointState &state = joints_[index]->state();
         if (!state.online || !state.feedback_valid || state.fault)
         {
-            return true;
+            mask |= 1U << index;
         }
     }
-    return false;
+    return mask;
 }
 
 template <typename DriveType>
