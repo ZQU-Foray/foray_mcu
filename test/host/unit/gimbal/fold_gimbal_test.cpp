@@ -766,7 +766,40 @@ int scenario_excitation_fold(Publishers &publishers)
         largest_fold = std::max(largest_fold, std::fabs(report.fold_rad));
     }
     assert(excitation.report().result == Result::COMPLETED && largest_fold > 0.2F);
-    rig.run(50);
+    rig.run(300);
+    // pitch 卡住不动：偏离补偿目标超过 0.05 rad 就停，枪管不会跟着折叠杆一直低头
+    const float stuck = rig.angle[FoldPosture::PITCH];
+    excitation.request(fold);
+    rig.tick();
+    float largest_error = 0.0F;
+    for (int tick = 0; tick < 2100 && excitation.report().result == Result::ACTIVE; ++tick)
+    {
+        rig.tick();
+        rig.angle[FoldPosture::PITCH] = stuck;
+        rig.rate[FoldPosture::PITCH] = 0.0F;
+        largest_error = std::max(largest_error, std::fabs(report.joint_target_rad[FoldPosture::PITCH] - stuck));
+    }
+    assert(excitation.report().result == Result::TRACKING_LOST);
+    assert(largest_error < 0.07F); // 停在刚越过 0.05 的地方
+    rig.run(300);
+    // 起点停在收起端外（容差以内）：往返两端都不出范围，回程不回到端点外
+    rig.follow = false;
+    rig.angle[FoldPosture::FOLD_MOTOR] = -0.03F;
+    rig.angle[FoldPosture::PITCH] = 0.0F;
+    rig.run(5);
+    fold.amplitude = 0.4F;
+    excitation.request(fold);
+    rig.tick();
+    float lowest_target = 1.0F;
+    for (int tick = 0; tick < 2100 && excitation.report().result == Result::ACTIVE; ++tick)
+    {
+        rig.tick();
+        lowest_target = std::min(lowest_target, report.joint_target_rad[FoldPosture::FOLD_MOTOR]);
+    }
+    assert(excitation.report().result == Result::COMPLETED);
+    assert(lowest_target >= 0.0F);
+    rig.follow = true;
+    rig.run(300);
     // pitch 摆动途中折叠被推离展开位（反馈卡在 2.4 rad 一类）：当拍停
     rig.aim(GimbalMode::HOLD, 0.0F, 0.0F, true);
     for (int tick = 0; tick < 5000 && report.lock != FoldPosture::Lock::LOCKED; ++tick)

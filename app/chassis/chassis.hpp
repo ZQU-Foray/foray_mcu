@@ -29,7 +29,8 @@
 //   （操作手停够再拨上运行拨杆），免得还拨着的小陀螺突然转起来。
 //   ALIGN 超过 vehicle.align_timeout_us 就直接进 RUN（轮速照样按 cos 舵误差缩）。
 // - 逐关节手动模式：调试器写 command_（力矩/转速/位置），整车模式让路（装车标定用）。安全门锁住时、
-//   有关节新出现掉线或出错时、或者超过 manual_lease_us 没有新的 sequence 时作废（command_.enable 也清成 0），要调试器重新写 enable = 1、
+//   有关节新出现掉线或出错时、要动的关节（转速、位置模式，或力矩不为 0）反馈无效时、
+//   或者超过 manual_lease_us 没有新的 sequence 时作废（command_.enable 也清成 0），要调试器重新写 enable = 1、
 //   sequence 加 1 才重新生效。
 //
 // - 关节索引：车轮在前、舵在后，两个组都按 左上、左下、右下、右上（逆时针）排列，与总线上的电调 ID 1–4 一一对应。
@@ -226,7 +227,7 @@ class BasicChassis final
         std::uint32_t rejected_count{0U};
         float torque_limit_newton_meter{0.0F};      // 这一拍生效的每关节力矩上限
         std::array<AxisReport, JOINT_COUNT> axes{}; // 0–3 车轮、4–7 舵
-        std::uint32_t manual_revoked_count{0U}; // 手动指令因安全门锁住、关节新出故障或租期到了被作废的次数
+        std::uint32_t manual_revoked_count{0U}; // 手动指令因安全门锁住、关节故障或租期到了被作废的次数
     };
 
     struct Config
@@ -360,6 +361,7 @@ class BasicChassis final
     void require_rearm() noexcept;
     [[nodiscard]] bool joint_faulted() const noexcept;
     [[nodiscard]] std::uint32_t joint_fault_mask() const noexcept;
+    [[nodiscard]] std::uint32_t manual_active_mask() const noexcept; // 手动指令里要动的关节（按位）
     [[nodiscard]] bool joint_inhibited() const noexcept;
     bool initialized_{false};
     hal::os::Microseconds last_step_us_{0U};

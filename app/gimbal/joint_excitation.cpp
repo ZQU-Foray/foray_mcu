@@ -30,6 +30,12 @@ bool within(const JointRange &range, float angle_rad) noexcept
     return angle_rad >= range.minimum_rad && angle_rad <= range.maximum_rad;
 }
 
+/** 摆动的基点：起点的测量值收进范围。往返两端都是目标，停在端点外（容差以内）时回程不回到端点外。 */
+float base_of(const JointRange &range, float start_rad) noexcept
+{
+    return std::min(std::max(start_rad, range.minimum_rad), range.maximum_rad);
+}
+
 bool moving(std::uint32_t waveform) noexcept
 {
     return waveform == static_cast<std::uint32_t>(JointExcitation::Waveform::POSITION_SWING) ||
@@ -127,7 +133,7 @@ bool JointExcitation::valid(const Command &command, const Input &input) noexcept
                command.period_s >= MINIMUM_SWING_PERIOD_S && command.period_s <= MAXIMUM_SWING_PERIOD_S &&
                magnitude < command.abort_travel &&
                magnitude * peak_factor(command.waveform) / command.period_s < command.abort_rate &&
-               inside(range, start) && within(range, start + command.amplitude);
+               inside(range, start) && within(range, base_of(range, start) + command.amplitude);
     }
     return false;
 }
@@ -163,6 +169,10 @@ void JointExcitation::start(const Input &input) noexcept
         return;
     }
     hold_rad_ = input.angle_rad;
+    if (moving(command_.waveform))
+    {
+        hold_rad_[command_.joint] = base_of(input.range[command_.joint], input.angle_rad[command_.joint]);
+    }
     report_.start_rad = input.angle_rad[command_.joint];
     report_.result = Result::WAITING;
 }
@@ -178,6 +188,10 @@ JointExcitation::Result JointExcitation::supervise(const Input &input) noexcept
     if (blocked(active_, input))
     {
         return Result::POSTURE_BLOCKED;
+    }
+    if (input.coupled_lost)
+    {
+        return Result::TRACKING_LOST;
     }
     if (!input.chassis_disabled)
     {

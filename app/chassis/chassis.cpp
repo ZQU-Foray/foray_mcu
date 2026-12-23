@@ -185,9 +185,10 @@ void BasicChassis<DriveType>::step(const hal::os::Microseconds now) noexcept
     const bool new_fault = (fault_mask & ~joint_fault_seen_) != 0U;
     joint_fault_seen_ = fault_mask;
 
-    // 手动指令作废：安全门锁住（解锁后不让旧指令接着跑）、关节新出现故障（恢复后不让旧指令接着跑），
+    // 手动指令作废：安全门锁住（解锁后不让旧指令接着跑）、关节新出现故障（恢复后不让旧指令接着跑）、
+    // 要动的关节反馈无效（写给已经掉线的关节，恢复后也不让它接着跑；没接的关节只要不让它动就不挡），
     // 或者调试器停写超过租期
-    if (applied_.enable != 0U && (joint_inhibited() || new_fault ||
+    if (applied_.enable != 0U && (joint_inhibited() || new_fault || (fault_mask & manual_active_mask()) != 0U ||
                                   (active_.manual_lease_us != 0U && now - manual_stamp_us_ >= active_.manual_lease_us)))
     {
         // 调试器那份的 enable 也清掉：只把 sequence 加 1 续租的调试器不会让它复活，要重新写 enable = 1
@@ -548,6 +549,21 @@ std::uint32_t BasicChassis<DriveType>::joint_fault_mask() const noexcept
     {
         const device::JointState &state = joints_[index]->state();
         if (!state.online || !state.feedback_valid || state.fault)
+        {
+            mask |= 1U << index;
+        }
+    }
+    return mask;
+}
+
+template <typename DriveType>
+std::uint32_t BasicChassis<DriveType>::manual_active_mask() const noexcept
+{
+    // 力矩模式、目标 0 的关节不用动；转速、位置模式要闭环，目标 0 也要反馈
+    std::uint32_t mask{0U};
+    for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
+    {
+        if (applied_.mode[index] != static_cast<std::uint32_t>(Mode::TORQUE) || applied_.target[index] != 0.0F)
         {
             mask |= 1U << index;
         }

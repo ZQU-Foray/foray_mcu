@@ -29,10 +29,10 @@ struct JointRange
  *   先加速 `RAMP_FRACTION` 的时间，匀速，再减速同样久。匀速段的转速 = |幅度| / ((1 − RAMP_FRACTION) × 半周期)。
  *   辨识摩擦用：两档转速各走一段，粘性与库仑摩擦才分得开。
  *
- * 范围：起点的测量值带 0.05 rad 的容差（停在端点上的静差不算越界），终点（起点 + 幅度）不带，
- * 指令不许越过范围的端点。
+ * 范围：起点的测量值带 0.05 rad 的容差（停在端点上的静差不算越界）；摆动的基点是起点收进范围的值，
+ * 往返两端（基点、基点 + 幅度）都不许越过范围的端点。起点在端点外时开头有一个不超过容差的小跳变。
  * 自动停下的条件：波形走完、角速度或行程超过上限、角度出了允许范围（带容差）、收到新的指令（包括 NONE）、
- * 云台退出出力状态、被测关节被姿态挡住。
+ * 云台退出出力状态、被测关节被姿态挡住、随它一起动的关节跟不上（`coupled_lost`）。
  * 云台按姿态每拍给 `swing_blocked`、`pulse_blocked`：被挡住的关节发来摆动或脉冲指令当场拒绝，进行中的当拍停下，
  * 都报 POSTURE_BLOCKED。松开本身不受影响。
  * 停下以后云台从当时的角度接着保持；没在出力时发来的指令直接拒绝，不会等到使能后才动。
@@ -70,7 +70,8 @@ class JointExcitation final
         RATE_EXCEEDED = 8U,   // 超过 abort_rate
         TRAVEL_EXCEEDED = 9U, // 离起点超过 abort_travel，或出了允许范围
         INTERRUPTED = 10U,    // 云台中途退出出力状态
-        POSTURE_BLOCKED = 11U // 当前姿态不许激励这个关节（如步兵的 pitch 只在展开位激励），开始时或途中
+        POSTURE_BLOCKED = 11U, // 当前姿态不许激励这个关节（如步兵的 pitch 只在展开位激励），开始时或途中
+        TRACKING_LOST = 12U // 随被测关节一起动的关节跟不上（如步兵折叠激励时 pitch 偏离补偿目标）
     };
 
     /** 调试器写：改完字段把 sequence 加 1。limp 随时生效，不看 sequence。 */
@@ -111,6 +112,7 @@ class JointExcitation final
         float dt_seconds;
         std::array<bool, MAXIMUM_JOINTS> swing_blocked; // 当前姿态不许摆的关节：摆动指令拒绝，进行中的停
         std::array<bool, MAXIMUM_JOINTS> pulse_blocked; // 当前姿态不许给力矩脉冲的关节：脉冲指令拒绝，进行中的停
+        bool coupled_lost; // 随被测关节一起动的关节跟不上（云台判）：进行中的当拍停
     };
 
     enum class Action : std::uint8_t

@@ -994,6 +994,43 @@ void scenario_manual_fault()
     require(rig.phase() == Chassis::Phase::MANUAL, "调试器重新写之后该生效");
 }
 
+// 手动指令写给已经掉线的关节：当场作废，恢复后也不会接着跑；只是别的关节掉线、要动的关节在线时照常
+void scenario_manual_offline()
+{
+    Rig rig(false, 300000U);
+    std::uint32_t sequence = 1U;
+    const auto renew = [&](double seconds)
+    {
+        const hal::os::Microseconds until = rig.now + us(seconds);
+        while (rig.now < until)
+        {
+            rig.run(0.1);
+            Chassis::Command keep = rig.chassis.command();
+            keep.sequence = ++sequence; // 同 chassis_ident_probe.py：只加 sequence
+            rig.chassis.request_command(keep);
+        }
+    };
+    rig.run(0.3);
+    rig.online[1] = false; // 1 号轮掉线（先在线、后掉线）
+    rig.run(0.2);
+    rig.chassis.request_command(wheel_torque(++sequence)); // 动的是 0 号轮
+    renew(0.3);
+    require(rig.phase() == Chassis::Phase::MANUAL, "别的关节掉线、要动的关节在线：该照常");
+    require(rig.chassis.report().manual_revoked_count == 0U, "不该作废");
+    rig.chassis.request_command(Chassis::Command{++sequence});
+    rig.run(0.1);
+    rig.online[0] = false; // 0 号轮也掉线，然后才写给它
+    rig.run(0.2);
+    rig.chassis.request_command(wheel_torque(++sequence));
+    renew(0.3);
+    rig.online[0] = true;
+    rig.online[1] = true;
+    renew(0.6);
+    require(rig.phase() != Chassis::Phase::MANUAL, "写给掉线关节的指令：恢复后不该生效");
+    require(no_joint_requested(rig), "恢复后不该出力");
+    require(rig.chassis.report().manual_revoked_count == 1U, "作废次数该是 1");
+}
+
 void scenario_capture()
 {
     Rig rig;
@@ -1175,6 +1212,10 @@ int main(int argc, char **argv)
     else if (scenario == "manual_fault")
     {
         scenario_manual_fault();
+    }
+    else if (scenario == "manual_offline")
+    {
+        scenario_manual_offline();
     }
     else if (scenario == "capture")
     {

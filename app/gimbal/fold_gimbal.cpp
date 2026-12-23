@@ -19,6 +19,9 @@ constexpr float GRAVITY_M_PER_S2{9.80665F};
 constexpr float UNLIMITED_RAD{1.0e6F}; // 大 yaw 没有限位
 // pitch 被形态范围钳住的判据：姿态管理给的目标与请求差这么多以上
 constexpr float CLAMP_TOLERANCE_RAD{1.0e-4F};
+// 折叠激励时 pitch 偏离补偿目标超过这么多就停（仿真里正常跟踪不到 0.01 rad；模型里枪管相对补偿姿态
+// 低头约 4° 碰到软缓冲板、约 8° 碰到硬缓冲板）
+constexpr float FOLD_EXCITATION_PITCH_TOLERANCE_RAD{0.05F};
 
 bool positive(float value) noexcept
 {
@@ -664,6 +667,12 @@ bool FoldGimbal::run_excitation(const Derived &derived) noexcept
     input.swing_blocked[FoldPosture::PITCH] =
         !(deployed && posture_output_.locked) || posture_.leaving_deployed(fold_motor);
     input.pulse_blocked[FoldPosture::PITCH] = deployed_window_s_ < posture.settle_time_s;
+    // 折叠激励：pitch 随折叠反着转，跟不上（卡住、掉力）时枪管跟着折叠杆低头，会压到缓冲板。
+    // 上一拍是激励给的目标时才比（松开时目标就是测量值）
+    input.coupled_lost =
+        excited_ && excitation_.report().joint == FoldPosture::FOLD_MOTOR &&
+        std::fabs(derived.posture.angle_rad[FoldPosture::PITCH] -
+                  posture_output_.joints[FoldPosture::PITCH].angle_rad) > FOLD_EXCITATION_PITCH_TOLERANCE_RAD;
     const JointExcitation::Output output = excitation_.step(input);
     if (output.action == JointExcitation::Action::PASS)
     {

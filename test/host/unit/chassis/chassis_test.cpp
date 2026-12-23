@@ -431,9 +431,12 @@ void test_feedback_invalid()
     assert(rig.start());
     rig.torque(1U, 1.0F, 0.5F);
     rig.cycle();
+    // 要动的关节反馈无效：手动指令当场作废，调试器那份的 enable 也清掉
+    assert(rig.chassis.report().manual_revoked_count == 1U);
+    assert(rig.chassis.command().enable == 0U);
+    assert(rig.chassis.report().phase != Chassis::Phase::MANUAL);
     for (std::size_t index = 0U; index < JOINT_COUNT; ++index)
     {
-        assert(rig.chassis.report().axes[index].status == Chassis::AxisStatus::FEEDBACK_INVALID);
         assert(rig.chassis.report().axes[index].output_newton_meter == 0.0F);
         assert(!rig.joints[index].state().enabled);
     }

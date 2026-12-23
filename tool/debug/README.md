@@ -101,6 +101,8 @@ python3 tool/debug/imu_capture_decode.py axi_after.bin --base 0x24000000 \
    最后 `g_chassis.command_.sequence += 1`；`report_.applied_sequence` 跟上、`rejected_count` 没涨就是生效。
    停：`enable = 0` 再 `sequence += 1`。手动开着时整车模式让路（`report_.phase` 为 3）。
    手动指令有租期（profile 的 `manual_lease_us`，300 ms）：没有新的 `sequence` 就作废，安全门锁过也作废，
+   有关节新掉线或出错、要动的关节（转速、位置模式，或力矩不为 0）反馈无效时同样作废：写给已经掉线的关节当场作废，
+   恢复后也不会接着跑；一直没接的关节只要不让它动就不挡。
    作废时板上把 `command_.enable` 清成 0、`report_.manual_revoked_count` 加 1，要重新写 `enable = 1` 再加 sequence。
    在 EmberProbe 里手写只能动 0.3 s，手动转关节用 `chassis_manual_probe.py`（它按时续租）；
 2. 整车模式：profile 默认关着（`tunable.vehicle.enabled = 0`）。开：写
