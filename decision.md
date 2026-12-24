@@ -5234,7 +5234,7 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 ## Decision-20261223-07（步兵收起时三轴锁零、右摇杆转底盘；`gimbal.state` 加 `steer_permitted`，Accepted）
 
 - **Date**：2026-12-23
-- **Status**：**Accepted**（负责人 2026-12-23：按 Codex 记录的方案改，先做开环的；大 yaw 回中放在 PREPARE，顺序确定）
+- **Status**：**Accepted**（负责人 2026-12-23：按 Codex 记录的方案改，先做开环的；大 yaw 回中放在 PREPARE，顺序确定）。第 1–3 点与 `steer_permitted`、`ChassisDrive::steer_rate_full_scale` 于 2026-12-23 被 Decision-20261223-08 取代：收起时改为收纳航向保持；第 4 点（先停转、大 yaw 回零位再动折叠）保留
 - **Source**：Codex 日志 `docs/ai/log/2026-12-23-codex-步兵收纳时三轴锁零与底盘转向.md`（本条登记时还在主工作树里、没进 `dev`）；Claude 的评估、实现与仿真对照见 `docs/ai/log/2026-12-23-claude-步兵收纳锁零与底盘转向.md`、`docs/ai/decisions/2026-12-23-步兵收纳锁零与底盘转向仿真对照/`
 - **影响范围**：
   - topic：`gimbal.state` 加 `steer_permitted`（云台锁在收纳零位、允许手动转向）。`FoldGimbal`：正在出力、没被自瞄接管且姿态管理给出许可时为真；其他云台恒为假；
@@ -5249,3 +5249,23 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
   3. 转向是开环角速度，没有航向保持：越障颠偏由操作手修正。航向保持要另行决定。
   4. 展开与收起都先停转再动折叠：底盘转速降到 `spin_stop_rate` 以下、大小 yaw 回到零位、枪管到过渡俯仰之后才进入 MOVE。
 - **后果**：收起时右摇杆左右转车而不是转云台；从展开拨收起要等大 yaw 回中，仿真里收起多用约 0.4–0.8 s（转着收起时 PREPARE 最长约 1.05 s）；转着拨展开时折叠移动期间的底盘转速从 1.7 rad/s 降到 0.7 rad/s 以下。PREPARE 里大 yaw 回中时力矩会短时接近 3 N·m 上限（基线的小陀螺停转阶段也有）。
+
+## Decision-20261223-08（步兵收纳航向保持；`gimbal.state` 的 `steer_permitted` 换成 `heading_hold`，Accepted）
+
+- **Date**：2026-12-23
+- **Status**：**Accepted**（负责人 2026-12-23："按我的方案去改"：收起时小 yaw、pitch 锁零，大 yaw 恢复跟朝向、底盘跟随，收起时的 yaw 指令做灵敏度限幅，保留大 yaw 抵消底盘转动的能力；收纳状态不考虑瞄准）
+- **Source**：负责人的方案与 Claude 的评估、实现、仿真对照见 `docs/ai/log/2026-12-23-claude-步兵收纳航向保持.md`、`docs/ai/decisions/2026-12-23-步兵收纳航向保持仿真对照/`；取代 Decision-20261223-07 的第 1–3 点
+- **影响范围**：
+  - topic：`gimbal.state` 去掉 `steer_permitted`，加 `heading_hold`（折叠云台完全收起、正在出力、没被激励占用时为真）；其他云台恒为假；
+  - `app/gimbal/yaw_split`：`Input` 加 `limit_rad`，大 yaw 相对底盘的硬上限，所有底盘模式都生效（跟随窗口只在 FOLLOW 时收紧）；
+  - `app/gimbal/fold_posture`：参数加 `stowed_yaw_window_rad`（收纳窗口，(0, π]）；完全收起空闲时大 yaw 跟期望朝向、钳在收纳窗口内，小 yaw 目标 0，pitch 照旧在承托位；输出 `steer_permitted` 换成 `heading_hold`；
+  - `app/gimbal/fold_gimbal`：参数加 `stowed_yaw_rate_rad_per_second`、`stowed_yaw_acceleration_rad_per_second2`；收纳航向保持时 yaw 目标按这两个限角速度、角加速度，最多领先枪管 min(`maximum_yaw_lead_rad`, 收纳窗口)，不跟 ABSOLUTE；进入保持那一拍目标写回实测、角速度从 0 起步；
+  - `app/command/arbiter`：`ChassisDrive::steer_rate_full_scale` 去掉，`ManualAim` 加 `stowed_yaw_rate_full_scale`（0 沿用平时的满量程）；`heading_hold` 为真时不进入自瞄接管（已接管的下一轮退出），yaw 摇杆换收纳满量程，底盘照常按 `follow_permitted` 跟随；
+  - profile：`infantry_gimbal_dm_mc02` 收纳窗口 0.6 rad，收纳 yaw 限 1.5 rad/s、3 rad/s²，yaw 摇杆收纳满量程 −1.5 rad/s；
+  - 宿主测试 `fold_posture`、`fold_gimbal`（`steer` 换成 `stowed`）、`arbiter`（`steer` 换成 `heading_hold`）、`infantry_sil_remote`、`infantry_sil_link`；MuJoCo `demo_infantry.py`、`drive_infantry.py` 的收纳核对。
+- **Decision**：
+  1. 步兵完全收起（STOWED、IDLE）时收纳航向保持：小 yaw 在零位、pitch 在承托位；大 yaw 按大 yaw 陀螺仪保持世界系朝向，底盘转动时反向抵消，底盘照常跟随大 yaw。
+  2. 防干涉靠硬上限，不靠灵敏度：大 yaw 相对底盘不超过收纳窗口，所有底盘模式都生效。整车模型收起姿态下大 yaw 整圈扫描：|θ| ≥ 126° 时枪管碰底盘后部，±124° 以内非转动件最小间隙与 0° 相同（约 4.3 mm），窗口取 0.6 rad（34°）留出余量。外力超过电机力矩时窗口挡不住，与展开时的跟随窗口一样。
+  3. 收起时的 yaw 指令只是手感：限角速度、角加速度，目标最多领先枪管一个收纳窗口（底盘被挡住时松杆不会再多转一大段）。收纳状态不瞄准：仲裁不接自瞄，ABSOLUTE 被忽略。
+  4. Decision-20261223-07 第 4 点保留：展开与收起都先停转、大小 yaw 回到零位再动折叠。
+- **后果**：收起时右摇杆左右转的是朝向，车身随后跟上（跟改动前 dev 上的手感一样，只是更慢）；越障时底盘被带偏，大 yaw 先抵消、底盘再转回来，|θ| 超过收纳窗口时朝向保持让位于防干涉。仿真里收纳航向保持时枪管朝向误差 RMS 0.05°，|θ| 最多 17°（窗口 34°）；收展过程与 Decision-20261223-07 相同。
