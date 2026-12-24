@@ -557,6 +557,13 @@ void FoldGimbal::run(hal::os::Microseconds now, const Derived &derived) noexcept
         pitch_target_rad_ = achieved + derived.tilt_rad;
         pitch_rate_feedforward_ = 0.0F;
     }
+    // 大小 yaw 不瞄准（折叠过渡、收纳锁零）：yaw 目标每拍写回当前枪管指向，摇杆、自瞄都不累积，
+    // 展开后从实测朝向开始瞄准，不会转回收起之前的方向
+    if (!posture_output_.aiming)
+    {
+        yaw_target_rad_ = derived.barrel_yaw_rad;
+        yaw_rate_feedforward_ = 0.0F;
+    }
 
     // 卡滞：大小 yaw 与 pitch 的目标停在卡住的位置，不再顶着力矩上限。pitch 还往卡住的方向推时世界系目标写回，
     // 往回推的不写回，攒够解除的距离就照常跟踪
@@ -744,6 +751,7 @@ bool FoldGimbal::run_excitation(const Derived &derived) noexcept
     pitch_rate_feedforward_ = 0.0F;
     posture_output_.aiming = false;
     posture_output_.pitch_free = false;
+    posture_output_.steer_permitted = false;
     posture_output_.transition_paused = false;
     posture_output_.follow_bound_rad = math::PI;
     float fold = 0.0F;
@@ -869,6 +877,8 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
     state.chassis_inhibited = engaged;
     // 撤力时、折叠收展过程中不许跟随：撤力的大 yaw 会被底盘带着走；收展时底盘不该转
     state.follow_permitted = running && !engaged && posture_output_.stage == FoldPosture::Stage::IDLE;
+    // 收纳锁零稳住了：仲裁把 yaw 摇杆改给底盘的 wz
+    state.steer_permitted = running && !engaged && posture_output_.steer_permitted;
     state.timestamp_us = now;
     state_publisher_.publish(state);
 
@@ -898,6 +908,7 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
     report_.fold_stalled = posture_output_.fold_stalled;
     report_.spin_permitted = spin_permitted_;
     report_.spin_pending = spin_pending_;
+    report_.steer_permitted = state.steer_permitted;
     report_.lock = posture_output_.lock;
     for (std::size_t joint = 0U; joint < JOINT_COUNT; ++joint)
     {

@@ -42,6 +42,7 @@ namespace gimbal
  * - 目标：世界系 yaw、pitch。HOLD 不变；RATE 每份新姿态积分，yaw 目标离枪管当前指向不超过 `maximum_yaw_lead_rad`
  *  （大 yaw 等底盘时不越积越多）；ABSOLUTE 朝指令目标平滑，每拍最多走 `maximum_target_rate × dt`。
  *   pitch 被形态范围钳住时把钳完的值写回（摇杆一直推也不积分饱和），这一拍不加 pitch 前馈。
+ *   大小 yaw 不瞄准（折叠过渡、收纳锁零）时 yaw 目标每拍写回枪管当前指向，展开后从实测朝向开始瞄准。
  * - 出力：`FoldPosture` 给四个关节的目标，每个关节一个控制律（关节空间，按编码器与电机的角速度反馈），加
  *   `SerialChain` 算的重力前馈（折叠电机乘四连杆传动比），钳到 `torque_limit_newton_meter`（不超过关节能力）。
  *   控制律按 `law[i]` 选：0 是 `AxisLoop`（串级 PID，冻结，验收后删），1 是 `JointLqrEso`（LQR + ESO，
@@ -52,7 +53,8 @@ namespace gimbal
  *   折叠电机的卡住由 `FoldPosture` 判（`fold_stalled`）。
  * - 观测：每轮发布 `gimbal.state`：yaw 关节是大 yaw（底盘跟随把它拉向 0）；`spin_permitted` 只在正在出力、
  *   展开锁止且姿态管理空闲（没有在收起、没有在等底盘停转）时为真，仲裁据此批准小陀螺；`spin_pending` 在正在出力、
- *   正在展开时为真，仲裁让这期间的小陀螺请求等着。
+ *   正在展开时为真，仲裁让这期间的小陀螺请求等着；`steer_permitted` 在正在出力、收纳锁零稳住时为真，
+ *   仲裁据此把 yaw 摇杆改给底盘的 wz。
  * - 调试接口：四个控制律的参数是 `param::Group<Tunable>`，下一份新姿态时统一检查、统一生效，无效时整块拒绝。
  *
  * @note 在拥有这条 CAN 总线的任务里使用（收 → 仲裁 → 算 → 安全门 → 发）。能力零 RTOS。
@@ -358,6 +360,7 @@ class FoldGimbal final
         bool fold_stalled; // 折叠电机卡住：停在卡住的位置，等折叠请求改变
         bool spin_permitted;
         bool spin_pending;      // 正在展开，展开完就许可小陀螺
+        bool steer_permitted;   // 收纳锁零稳住了，yaw 摇杆转底盘（同 gimbal.state）
         FoldPosture::Lock lock; // 展开锁止的细分状态：一直停在 CONFIRMING 就是折叠没到位或卡住
         // 关节（顺序同上）
         std::array<float, JOINT_COUNT> joint_rad;

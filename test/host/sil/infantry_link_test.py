@@ -10,8 +10,8 @@ from board_pair import INFANTRY, BoardPair, Faults, Process
 from sentry_remote_test import (
     CENTER,
     DOWN,
-    FOLLOW,
     FRAME_TICKS,
+    FREE,
     HIGH,
     LEFT_Y,
     REST,
@@ -75,7 +75,8 @@ def normal():
     assert rig.run(300).gates() == (0, 0)
     assert rig.gimbal.online and rig.chassis.online
     rig.arm()
-    assert rig.row[VALID] == 1 and rig.row[MODE] == FOLLOW
+    # 收起：大小 yaw 在零位稳住 0.15 s 后是收纳转向（FREE）
+    assert rig.row[VALID] == 1 and rig.run(300).row[MODE] == FREE
     rig.channels[LEFT_Y] = HIGH
     rig.run(500)
     assert rig.row[VX] > 0.3 and any(rig.row[CHASSIS_TORQUE])  # 指令经链路到了底盘

@@ -112,7 +112,7 @@ inline constexpr gimbal::FoldGimbal::Parameters GIMBAL = []
     p.posture.big_yaw_acceleration_rad_per_second2 = 12.0F;
     p.posture.big_yaw_resync_rad = 1.57F; // 目标与实测差 90° 视为失步，从实测重来
     p.posture.spin_stop_rate = 0.6F;
-    p.posture.small_yaw_stowed = {-0.6F, 0.6F}; // 小 yaw 行程（线缆），待核对
+    p.posture.small_yaw_stowed = {-0.6F, 0.6F}; // 收纳时小 yaw 锁在零位，这个范围只给参数检查用
     p.posture.small_yaw_deployed = {-0.6F, 0.6F};
     p.posture.pitch_stowed = {-0.6F, 0.45F}; // 收起时 pitch 固定在承托位 0，这个范围只给单关节激励与参数检查用
     // 折叠 61.15° 时枪管抬头 39°、低头 9.9°。模型里最坏的大小 yaw 组合低头 14.2° 就碰到发射机构下方的固定板，
@@ -121,7 +121,7 @@ inline constexpr gimbal::FoldGimbal::Parameters GIMBAL = []
     p.posture.transition_barrel_pitch_rad =
         0.0F; // pitch 锁着（收起、折叠变化中）时枪管保持水平，收起时 pitch 关节就是 0
     p.posture.transition_tracking_tolerance_rad =
-        0.12F; // 折叠移动时 pitch、小 yaw 的跟踪误差上限：仿真里正常最多 0.042 rad
+        0.12F; // 折叠移动时 pitch、大小 yaw 的跟踪误差上限（仿真里正常最多 0.042 rad），也是收纳转向撤销的偏离量
     p.posture.transition_tracking_time_s = 0.05F;
     p.posture.fold_stall_time_s =
         0.5F; // 折叠电机跟不上曲线（超过上面的容差）这么久判为卡住：仿真里正常最多差 0.016 rad

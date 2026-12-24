@@ -17,6 +17,7 @@ from sentry_remote_test import (
     FOLLOW,
     FOURTH,
     FRAME_TICKS,
+    FREE,
     HIGH,
     LEFT_X,
     LEFT_Y,
@@ -202,12 +203,13 @@ def main():
     rig.channels[RUN] = UP
     assert not rig.run(300).released() and rig.status[0] == 1
     rig.arm()
-    assert rig.row[VALID] == 1 and rig.row[MODE] == FOLLOW
+    # 收起：大小 yaw 稳在零位后是收纳转向（FREE，右摇杆 x 给 wz）
+    assert rig.row[VALID] == 1 and rig.row[MODE] == FREE and rig.row[WZ] == 0.0
     # 运行拨杆中档：只开云台，底盘锁住；拨回上档不用重新确认
     rig.channels[RUN] = CENTER
     assert rig.run(100).released() and rig.row[MODE] == DISABLED and rig.row[VALID]
     rig.channels[RUN] = UP
-    assert rig.run(100).released() and rig.row[MODE] == FOLLOW
+    assert rig.run(100).released() and rig.row[MODE] == FREE
 
     # 左摇杆：上 → 前进，右 → 往右（vy 向左为正）；松手回零
     # （底盘按加速度上限约 1 m/s² 爬升、回落）
@@ -218,16 +220,19 @@ def main():
     assert row[VY] < -0.3 and abs(row[VX]) < 0.1
     row = rig.run(1500).row
     assert abs(row[VX]) < 0.01 and abs(row[VY]) < 0.01
-    # 右摇杆：右 → 小 yaw 目标往右（左转为正，减小）；收起时 pitch 锁在承托位 0，推上推下都不动
-    before = rig.row[SMALL_YAW_TARGET]
-    assert rig.hold(RIGHT_X, HIGH, 200)[SMALL_YAW_TARGET] < before - 0.05
+    # 右摇杆 x：收起时转底盘，右 → 右转（wz 逆时针为正，按 4 rad/s² 爬升），大小 yaw 目标留在零位；
+    # 收起时 pitch 锁在承托位 0，推上推下都不动
+    row = rig.hold(RIGHT_X, HIGH, 200)
+    assert row[MODE] == FREE and row[WZ] < -0.5, row[WZ]
+    assert abs(row[TARGET][0]) < 1e-4 and abs(row[SMALL_YAW_TARGET]) < 1e-4
+    assert abs(rig.run(700).row[WZ]) < 0.01  # 松手回零
     for value in (LOW, HIGH):
         assert abs(rig.hold(RIGHT_Y, value, 300)[PITCH_TARGET]) < 1e-4
     rig.run(100)
 
-    # 收起时拨小陀螺：云台不许可，仍是跟随
+    # 收起时拨小陀螺：云台不许可，仍是收纳转向
     rig.channels[CHASSIS] = DOWN
-    assert rig.run(300).row[MODE] == FOLLOW
+    assert rig.run(300).row[MODE] == FREE
     rig.channels[CHASSIS] = UP
     # 第四个拨杆上档展开，展开锁止后才许可小陀螺
     rig.channels[FOURTH] = UP

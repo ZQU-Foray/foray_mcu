@@ -120,6 +120,8 @@ void FoldPosture::reset(const Measurement &measurement) noexcept
     unlock_elapsed_s_ = 0.0F;
     awaiting_lock_ = false;
     awaiting_lock_elapsed_s_ = 0.0F;
+    steer_ = false;
+    steer_elapsed_s_ = 0.0F;
     yaw_.reset(measurement.angle_rad[BIG_YAW]);
     float fold = 0.0F;
     float ratio = 0.0F;
@@ -154,13 +156,6 @@ float FoldPosture::goal_motor() const noexcept
 {
     const bool deploying = fold_ == Fold::DEPLOYING || fold_ == Fold::DEPLOYED;
     return deploying ? parameters_.deployed_motor_rad : parameters_.stowed_motor_rad;
-}
-
-FoldPosture::Range FoldPosture::small_yaw_range() const noexcept
-{
-    // 等底盘停转时状态已是收起中，但折叠还在展开位
-    const bool at_deployed = fold_ == Fold::DEPLOYED || (fold_ == Fold::STOWING && stage_ == Stage::WAIT_SPIN);
-    return at_deployed ? parameters_.small_yaw_deployed : parameters_.small_yaw_stowed;
 }
 
 bool FoldPosture::at_deployed(const float motor_rad) const noexcept
@@ -250,6 +245,30 @@ void FoldPosture::update_lock(const float motor, const float dt) noexcept
         {
             awaiting_lock_ = false;
         }
+    }
+}
+
+void FoldPosture::update_steer(const Measurement &measurement, const float dt) noexcept
+{
+    if (fold_ != Fold::STOWED || stage_ != Stage::IDLE)
+    {
+        steer_ = false;
+        steer_elapsed_s_ = 0.0F;
+        return;
+    }
+    const Parameters &p = parameters_;
+    const float big_yaw = std::fabs(math::wrap_pi(measurement.angle_rad[BIG_YAW]));
+    const float small_yaw = std::fabs(measurement.angle_rad[SMALL_YAW]);
+    // 许可：两个都在零位容差以内保持够时间；撤销：任一超出跟踪容差持续够时间。夹在两者之间时维持现状
+    const bool change =
+        steer_ ? big_yaw > p.transition_tracking_tolerance_rad || small_yaw > p.transition_tracking_tolerance_rad
+               : big_yaw <= p.settle_tolerance_rad && small_yaw <= p.settle_tolerance_rad;
+    steer_elapsed_s_ = change ? steer_elapsed_s_ + dt : 0.0F;
+    const float required = steer_ ? p.transition_tracking_time_s : p.settle_time_s;
+    if (change && steer_elapsed_s_ >= required)
+    {
+        steer_ = !steer_;
+        steer_elapsed_s_ = 0.0F;
     }
 }
 
@@ -407,8 +426,12 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
         }
         break;
     case Stage::PREPARE:
-        if (std::fabs(measurement.angle_rad[SMALL_YAW]) <= p.settle_tolerance_rad &&
-            std::fabs(measurement.angle_rad[PITCH] - (p.transition_barrel_pitch_rad - fold)) <= p.settle_tolerance_rad)
+        // 大小 yaw 回到零位、枪管到过渡俯仰、底盘停转，才动折叠电机
+        if (std::fabs(math::wrap_pi(measurement.angle_rad[BIG_YAW])) <= p.settle_tolerance_rad &&
+            std::fabs(measurement.angle_rad[SMALL_YAW]) <= p.settle_tolerance_rad &&
+            std::fabs(measurement.angle_rad[PITCH] - (p.transition_barrel_pitch_rad - fold)) <=
+                p.settle_tolerance_rad &&
+            std::fabs(measurement.chassis_yaw_rate) < p.spin_stop_rate)
         {
             stage_ = Stage::MOVE;
         }
@@ -429,10 +452,12 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
             stall_fold(measurement.angle_rad[FOLD_MOTOR]);
             break;
         }
-        // pitch（目标是枪管保持过渡俯仰）或小 yaw（目标回中）跟不上、底盘被外力带着转：曲线停在当前位置，好了再走
+        // pitch（目标是枪管保持过渡俯仰）或大小 yaw（目标回中）跟不上、底盘被外力带着转：曲线停在当前位置，好了再走
         const float pitch_error = std::fabs(measurement.angle_rad[PITCH] - (p.transition_barrel_pitch_rad - fold));
+        const float big_yaw_error = std::fabs(math::wrap_pi(measurement.angle_rad[BIG_YAW]));
         const float small_yaw_error = std::fabs(measurement.angle_rad[SMALL_YAW]);
         const bool off = pitch_error > p.transition_tracking_tolerance_rad ||
+                         big_yaw_error > p.transition_tracking_tolerance_rad ||
                          small_yaw_error > p.transition_tracking_tolerance_rad ||
                          std::fabs(measurement.chassis_yaw_rate) >= p.spin_stop_rate;
         tracking_elapsed_s_ = off != paused_ ? tracking_elapsed_s_ + dt : 0.0F;
@@ -488,6 +513,7 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
         break;
     }
     update_lock(measurement.angle_rad[FOLD_MOTOR], dt);
+    update_steer(measurement, dt);
     if (stage_ != Stage::MOVE)
     {
         paused_ = false;
@@ -501,12 +527,13 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
         chassis = ChassisMode::FOLLOW;
     }
 
-    const bool aiming = stage_ == Stage::IDLE || stage_ == Stage::WAIT_SPIN;
+    // 只在折叠停在展开位时瞄准：展开、空闲，或请求了收起、还在等底盘停转
+    const bool aiming = (stage_ == Stage::IDLE && fold_ == Fold::DEPLOYED) || stage_ == Stage::WAIT_SPIN;
 
-    // ---- 大小 yaw ----
+    // ---- 大小 yaw：不瞄准时（过渡、收纳）期望朝向取零位，大 yaw 经目标曲线限速回中 ----
     const YawSplit::Input yaw_input{chassis,
-                                    math::wrap_pi(request.yaw_rad - measurement.chassis_yaw_rad),
-                                    request.yaw_rate - measurement.chassis_yaw_rate,
+                                    aiming ? math::wrap_pi(request.yaw_rad - measurement.chassis_yaw_rad) : 0.0F,
+                                    aiming ? request.yaw_rate - measurement.chassis_yaw_rate : 0.0F,
                                     measurement.angle_rad[BIG_YAW],
                                     measurement.rate[BIG_YAW]};
     YawSplit::Output yaw_output{};
@@ -514,8 +541,7 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
     output.joints[BIG_YAW] = Target{yaw_output.big_yaw_rad, yaw_output.big_yaw_rate};
     if (aiming)
     {
-        const Range range = small_yaw_range();
-        YawSplit::small_yaw(yaw_input, range.minimum_rad, range.maximum_rad, yaw_output);
+        YawSplit::small_yaw(yaw_input, p.small_yaw_deployed.minimum_rad, p.small_yaw_deployed.maximum_rad, yaw_output);
         output.joints[SMALL_YAW] = Target{yaw_output.small_yaw_rad, yaw_output.small_yaw_rate};
     }
     else
@@ -569,6 +595,7 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
     output.locked = locked_;
     output.awaiting_lock = awaiting_lock_;
     output.lock = lock_;
+    output.steer_permitted = steer_;
     return true;
 }
 

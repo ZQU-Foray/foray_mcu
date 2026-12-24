@@ -240,11 +240,13 @@ int scenario_enable(Publishers &publishers)
     // 底盘 yaw = 大 yaw 系 yaw − 大 yaw 关节角
     assert(near(report.chassis_yaw_rad, 0.7F, 1e-5F));
     assert(report.fold == FoldPosture::Fold::STOWED && !report.spin_permitted);
-    // 一使能不甩：目标就是当前角（pitch 除外：收起时回承托位）
+    // 收纳锁零：pitch 回承托位、小 yaw 回中；大 yaw 经目标曲线限速回零，一使能还在当前角附近；还没稳住，不许转向
+    assert(!report.aiming && !report.steer_permitted);
     for (std::size_t joint = 0U; joint < JOINTS; ++joint)
     {
-        const float expected = joint == FoldPosture::PITCH ? 0.0F : rig.angle[joint];
-        assert(near(report.joint_target_rad[joint], expected, 1e-4F));
+        const bool centered = joint == FoldPosture::PITCH || joint == FoldPosture::SMALL_YAW;
+        const float expected = centered ? 0.0F : rig.angle[joint];
+        assert(near(report.joint_target_rad[joint], expected, 1e-3F));
     }
     // 姿态过期：四个一起撤销
     rig.publish_attitude = false;
@@ -396,17 +398,18 @@ int scenario_spin_permitted(Publishers &publishers)
     return 0;
 }
 
-// RATE：yaw 目标最多领先枪管 maximum_yaw_lead_rad；pitch 被形态范围钳住时写回，反推当场就动
+// RATE：收纳时 yaw 目标写回、不累积；展开后 yaw 目标最多领先枪管 maximum_yaw_lead_rad；
+// pitch 被形态范围钳住时写回，反推当场就动
 int scenario_rate_limits(Publishers &publishers)
 {
     Rig rig{publishers};
     assert(rig.init());
     rig.run(3);
     const FoldGimbal::Report &report = rig.gimbal.report();
-    // 关节不动（follow 关）：一直往左推 2 s，目标停在领先 YAW_LEAD 处
+    // 收起时一直往左推 2 s（关节不动）：yaw 目标每拍写回枪管指向，不累积
     rig.aim(GimbalMode::RATE, 0.0F, 0.0F, false, 3.0F, 0.0F);
     rig.run(2000);
-    assert(near(math::wrap_pi(report.yaw_target_rad - report.barrel_yaw_rad), YAW_LEAD, 1e-4F));
+    assert(!report.aiming && near(math::wrap_pi(report.yaw_target_rad - report.barrel_yaw_rad), 0.0F, 1e-5F));
     // 关节跟着走：收起时一直往下推，pitch 锁在承托位，目标不累积
     rig.follow = true;
     rig.aim(GimbalMode::RATE, 0.0F, 0.0F, false, 0.0F, 2.0F);
@@ -445,6 +448,80 @@ int scenario_rate_limits(Publishers &publishers)
     }
     assert(near(report.joint_target_rad[FoldPosture::PITCH], 0.05F, 1e-5F));
     assert(last_step <= 2.0F * 10.0F * DT * DT);
+    // 展开时关节不动（follow 关）：一直往左推 2 s，目标停在领先 YAW_LEAD 处
+    rig.follow = false;
+    rig.aim(GimbalMode::RATE, 0.0F, 0.0F, true, 3.0F, 0.0F);
+    rig.run(2000);
+    assert(report.aiming && near(math::wrap_pi(report.yaw_target_rad - report.barrel_yaw_rad), YAW_LEAD, 1e-4F));
+    return 0;
+}
+
+// 收纳转向：收起时大小 yaw 回零位、稳住后发 steer_permitted；推 yaw 摇杆不转云台、目标不累积；
+// 请求展开当拍撤销，收展全程 yaw 目标就是枪管指向，展开后从当时的朝向瞄准；收起前大 yaw 先回零位再动折叠电机
+int scenario_steer(Publishers &publishers)
+{
+    Rig rig{publishers};
+    assert(rig.init());
+    rig.follow = true;
+    topic::Subscriber<topics::gimbal::State> state{topics::gimbal::state};
+    topics::gimbal::State message{};
+    const FoldGimbal::Report &report = rig.gimbal.report();
+    const float tolerance = parameters().posture.settle_tolerance_rad;
+    rig.angle = {0.4F, 0.2F, 0.0F, 0.0F};
+    rig.aim(GimbalMode::RATE, 0.0F, 0.0F, false, 2.0F, 0.0F); // 一直往左推 yaw 摇杆
+    for (int tick = 0; tick < 2000 && !report.steer_permitted; ++tick)
+    {
+        rig.tick();
+    }
+    assert(report.steer_permitted && !report.aiming && report.fold == FoldPosture::Fold::STOWED);
+    assert(std::fabs(rig.angle[FoldPosture::BIG_YAW]) <= tolerance &&
+           std::fabs(rig.angle[FoldPosture::SMALL_YAW]) <= tolerance);
+    assert(state.update(message) && message.steer_permitted && message.follow_permitted && !message.spin_permitted);
+    rig.run(500);
+    assert(near(rig.angle[FoldPosture::BIG_YAW], 0.0F, 1e-3F) && near(rig.angle[FoldPosture::SMALL_YAW], 0.0F, 1e-4F));
+    assert(near(math::wrap_pi(report.yaw_target_rad - report.barrel_yaw_rad), 0.0F, 1e-5F));
+    const float heading = report.barrel_yaw_rad;
+
+    // 请求展开：当拍撤销；收展全程不瞄准，yaw 目标就是枪管指向
+    rig.aim(GimbalMode::RATE, 0.0F, 0.0F, true, 2.0F, 0.0F);
+    rig.tick();
+    assert(!report.steer_permitted && state.update(message) && !message.steer_permitted);
+    bool target_drift = false;
+    for (int tick = 0; tick < 5000 && !report.pitch_free; ++tick)
+    {
+        rig.tick();
+        assert(!report.steer_permitted);
+        if (!report.aiming)
+        {
+            target_drift =
+                target_drift || !near(math::wrap_pi(report.yaw_target_rad - report.barrel_yaw_rad), 0.0F, 1e-5F);
+        }
+    }
+    assert(!target_drift && report.fold == FoldPosture::Fold::DEPLOYED && report.aiming);
+    // 展开后从当时的朝向开始瞄准（摇杆回中），不甩回去
+    rig.aim(GimbalMode::RATE, 0.0F, 0.0F, true);
+    rig.run(300);
+    assert(near(math::wrap_pi(report.barrel_yaw_rad - heading), 0.0F, 0.01F));
+
+    // 往左瞄 1.0：大 yaw 停在窗口边 0.6；再请求收起，大 yaw 回到零位以前折叠电机不动
+    rig.aim(GimbalMode::ABSOLUTE, heading + 1.0F, 0.0F, true);
+    rig.run(1500);
+    assert(rig.angle[FoldPosture::BIG_YAW] > 0.5F);
+    const float deployed = report.joint_target_rad[FoldPosture::FOLD_MOTOR];
+    rig.aim(GimbalMode::RATE, 0.0F, 0.0F, false);
+    float big_yaw_when_moved = -1.0F;
+    for (int tick = 0; tick < 5000 && report.fold != FoldPosture::Fold::STOWED; ++tick)
+    {
+        rig.tick();
+        if (big_yaw_when_moved < 0.0F && report.joint_target_rad[FoldPosture::FOLD_MOTOR] != deployed)
+        {
+            big_yaw_when_moved = std::fabs(rig.angle[FoldPosture::BIG_YAW]);
+        }
+    }
+    assert(report.fold == FoldPosture::Fold::STOWED && big_yaw_when_moved >= 0.0F);
+    assert(big_yaw_when_moved <= tolerance + 0.01F);
+    rig.run(300);
+    assert(report.steer_permitted && state.update(message) && message.steer_permitted);
     return 0;
 }
 
@@ -1008,6 +1085,10 @@ int main(int argc, char **argv)
     {
         return scenario_tilt(publishers);
     }
+    if (std::strcmp(scenario, "steer") == 0)
+    {
+        return scenario_steer(publishers);
+    }
     if (std::strcmp(scenario, "spin_permitted") == 0)
     {
         return scenario_spin_permitted(publishers);
@@ -1038,8 +1119,9 @@ int main(int argc, char **argv)
     }
     if (std::strcmp(scenario, "excitation") == 0)
     {
+        // 激励场景在收起位：取消松开后大小 yaw 回到零位
         return gimbal_test::run_excitation<FoldGimbal>(
-            publishers.attitude, publishers.chassis, parameters(), FoldPosture::SMALL_YAW);
+            publishers.attitude, publishers.chassis, parameters(), FoldPosture::SMALL_YAW, true);
     }
     if (std::strcmp(scenario, "excitation_posture") == 0)
     {

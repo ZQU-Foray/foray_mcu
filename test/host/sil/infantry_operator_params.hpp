@@ -55,6 +55,9 @@ inline constexpr command::Parameters COMMAND = []
     p.chassis.vy_full_scale = -0.5F;
     p.chassis.maximum_speed = 0.5F;
     p.chassis.spin_rate = 4.0F;
+    // 收纳转向：折叠完全收起、大小 yaw 稳在零位时右摇杆 x 改给底盘 wz。往右推 → 右转（wz 逆时针为正），所以是负的；
+    // 满量程取底盘 profile 的自转上限 2 rad/s，底盘侧再按 4 rad/s² 限角加速度
+    p.chassis.steer_rate_full_scale = -2.0F;
 
     p.engage_range_rad = 0.2F;   // PC 目标离瞄准方向超过 0.2 rad 就不接管
     p.input_timeout_us = 50000U; // 50 ms 收不到操作输入就当遥控断了

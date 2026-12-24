@@ -9,14 +9,14 @@ Python 这边只做两件事：
 MuJoCo 提供大 yaw 刚体的姿态与角速度、十二个关节的角度与角速度，接收关节侧力矩。
 
 剧本一个循环 40 s：
-   0–4  s  收起；瞄准左右摆，大 yaw 被钳在跟随窗口里、底盘跟着转；2 s 起请求小陀螺（应被拒绝）；
-           俯仰请求被忽略，pitch 锁在承托位（收起时只有展开锁止后 pitch 才跟瞄准）
-   4–8  s  请求展开：小 yaw 回中、枪管保持水平（pitch 随折叠反着转），折叠抬到锁止位
+   0–4  s  收起：收纳锁零，大小 yaw 在零位、pitch 在承托位，瞄准请求被忽略；转向 wz 左右摆，
+           底盘带着上装转；2 s 起请求小陀螺（应被拒绝，仍是转向）
+   4–8  s  请求展开：撤销转向、等底盘停转，枪管保持水平（pitch 随折叠反着转），折叠抬到锁止位
    8–12 s  展开、跟随；瞄准突然左转 1.5 rad，大 yaw 被窗口钳住等底盘；云台系向前平移
   12–22 s  小陀螺；瞄准固定在世界系，边转边平移
   22–26 s  退出小陀螺：跟随窗口从当前夹角起收紧
-  26–32 s  请求收起（底盘停转后才开始）；收起后再请求小陀螺（应被拒绝）
-  32–40 s  收起、跟随，瞄准慢摆（俯仰同样被忽略）
+  26–32 s  请求收起（底盘停转、大 yaw 回到零位后才动折叠）；收起后再请求小陀螺（应被拒绝）
+  32–40 s  收起、转向 wz 慢摆（瞄准与俯仰请求同样被忽略）
 
 用法（先编出 C++ 程序 test_infantry_sil，见 README）：
     python tool/robot_model/demo_infantry.py            # 打开窗口（关掉窗口结束）
@@ -62,6 +62,8 @@ FOLD_NAMES = ("收起", "展开中", "展开", "收起中")
 FOLD_DEPLOYED = 2  # FoldPosture::Fold::DEPLOYED
 MODE_NAMES = {0: "失能", FOLLOW: "跟随", SPIN: "小陀螺", FREE: "不跟随"}
 SPIN_RATE = 2.0  # 底盘 profile 的自转上限就是 2 rad/s
+STEER_RATE = 1.2  # 收纳转向的 wz 幅值，rad/s
+STOWED_LOCK_LIMIT = 0.05  # 收纳转向时大小 yaw 离零位最多多少，rad
 # 刚度检查：在 pitch 头的质心上向下推 10 N、0.2 s，看枪管被压低多少（剧本里两段都在稳态瞄准）
 PUSH_N = 10.0
 PUSHES = {"收起": 35.0, "展开": 10.5}
@@ -97,7 +99,8 @@ def script(t: float) -> Request:
     nod = 0.12 * math.sin(2 * math.pi * phase / 3.0)
     if phase < 4.0:
         yaw = 0.9 * math.sin(2 * math.pi * phase / 4.0)
-        return Request(False, SPIN if phase >= 2.0 else FOLLOW, yaw, nod)
+        steer = STEER_RATE * math.sin(2 * math.pi * phase / 4.0)
+        return Request(False, SPIN if phase >= 2.0 else FOLLOW, yaw, nod, wz=steer)
     if phase < 8.0:
         return Request(True, FOLLOW, 0.0, 0.0)
     if phase < 12.0:
@@ -120,7 +123,8 @@ def script(t: float) -> Request:
     if phase < 32.0:
         return Request(False, SPIN if phase >= 30.0 else FOLLOW, 1.5, 0.0)
     yaw = 1.5 + 0.5 * math.sin(2 * math.pi * (phase - 32.0) / 8.0)
-    return Request(False, FOLLOW, yaw, nod)
+    steer = 0.6 * STEER_RATE * math.sin(2 * math.pi * (phase - 32.0) / 8.0)
+    return Request(False, FOLLOW, yaw, nod, wz=steer)
 
 
 def find_sil(explicit: str | None) -> Path:
@@ -476,6 +480,10 @@ def check(sil_path: Path, group: str, feedback: str, ideal: bool, seed: int) -> 
     spin_rates = []
     forward_speeds = []
     spin_aim = []  # 小陀螺稳态时枪管指向误差（yaw、俯仰）
+    stowed_lock = [0.0, 0.0]  # 收纳转向时大 yaw、小 yaw 离零位最多多少
+    steer_ticks = 0  # 收纳转向（收起、空闲、FREE）的拍数
+    steer_errors = []  # 收纳转向时底盘实测角速度与请求之差
+    transition_turn = 0.0  # 折叠电机在动时底盘实测角速度最大多少
     started = time.perf_counter()
     try:
         while demo.t < 2 * CYCLE_S:
@@ -544,6 +552,14 @@ def check(sil_path: Path, group: str, feedback: str, ideal: bool, seed: int) -> 
             # 折叠电机在动（MOVE、SETTLE）；PREPARE 时枪管正从瞄准转回水平
             if reply.stage in (2, 3):
                 transition_tilt = max(transition_tilt, abs(demo.pointing()[1]))
+                transition_turn = max(transition_turn, abs(demo.chassis_velocity()[2]))
+            # 收纳转向：大小 yaw 锁在零位，底盘按请求的 wz 转（避开推 pitch 头与剧本切换后 1 s）
+            if reply.fold == 0 and reply.stage == 0 and reply.mode == FREE:
+                steer_ticks += 1
+                stowed_lock[0] = max(stowed_lock[0], abs(wrap(demo.q("big_yaw"))))
+                stowed_lock[1] = max(stowed_lock[1], abs(demo.q("small_yaw")))
+                if min(abs(phase - edge) for edge in (0, 4, 32, 40)) > 1.0:
+                    steer_errors.append(demo.chassis_velocity()[2] - demo.request.wz)
             if reply.mode == SPIN and reply.fold != 2:
                 spin_while_not_deployed += 1
             if reply.mode == FOLLOW:
@@ -583,7 +599,16 @@ def check(sil_path: Path, group: str, feedback: str, ideal: bool, seed: int) -> 
                 spin_aim.append(
                     (wrap(yaw - demo.request.aim_yaw), pitch - demo.request.aim_pitch)
                 )
-            if steady:
+            # 形态到位 1 s 以上、离剧本切换 1 s 以上、没在推：折叠位置（收起时不瞄准，单独判）
+            settled = (
+                reply.fold in (0, 2)
+                and (reply.aiming or reply.fold == 0)
+                and demo.t - transitions[-1][0] > 1.0
+                and min(abs(phase - edge) for edge in (0, 4, 8, 12, 22, 26, 32, 40))
+                > 1.0
+                and not any(at <= phase < at + 1.0 for at in PUSHES.values())
+            )
+            if settled:
                 goal = 0.0 if reply.fold == 0 else 1.0678
                 fold_rest[name] = max(fold_rest[name], abs(demo.q("fold") - goal))
     finally:
@@ -607,9 +632,21 @@ def check(sil_path: Path, group: str, feedback: str, ideal: bool, seed: int) -> 
         f"跟随时允许范围最多放大：{math.degrees(worst_ratchet_growth):.3f}°（应为 0，只收不放）"
     )
     for name, (yaw, pitch) in worst_aim.items():
+        if name == "收起":
+            continue  # 收起时不瞄准（收纳锁零），见下面的收纳转向
         print(
             f"{name}稳态：枪管 yaw 误差 {math.degrees(yaw):.2f}°，俯仰误差 {math.degrees(pitch):.2f}°"
         )
+    steer_rms = (
+        math.sqrt(sum(e * e for e in steer_errors) / len(steer_errors))
+        if steer_errors
+        else math.nan
+    )
+    print(
+        f"收纳转向 {steer_ticks} 拍：大 yaw 离零位最多 {math.degrees(stowed_lock[0]):.2f}°，"
+        f"小 yaw {math.degrees(stowed_lock[1]):.2f}°；底盘角速度与请求之差 RMS {steer_rms:.3f} rad/s"
+    )
+    print(f"折叠电机在动时底盘角速度最大：{transition_turn:.3f} rad/s")
     if spin_aim:
         errors = np.degrees(np.array(spin_aim))
         rms = np.sqrt(np.mean(errors**2, axis=0))
@@ -649,6 +686,14 @@ def check(sil_path: Path, group: str, feedback: str, ideal: bool, seed: int) -> 
         failures.append("Reset 后大 yaw 转得太快")
     if spin_while_not_deployed:
         failures.append("未展开时批准了小陀螺")
+    if steer_ticks < 4000:
+        failures.append("收纳转向没有覆盖剧本里的收起段")
+    if max(stowed_lock) > STOWED_LOCK_LIMIT:
+        failures.append("收纳转向时大小 yaw 离开了零位")
+    if not steer_rms < 0.3:
+        failures.append("收纳转向时底盘没跟上请求的角速度")
+    if transition_turn > 0.6:
+        failures.append("折叠电机在动时底盘转得太快")
     if target_excess > 1e-5:
         failures.append("跟随时大 yaw 目标超出允许范围")
     if worst_ratchet_growth > 1e-6:

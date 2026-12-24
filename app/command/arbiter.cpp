@@ -85,7 +85,8 @@ bool parameters_valid(const Parameters &parameters) noexcept
         return false;
     }
     if (!std::isfinite(chassis.vx_full_scale) || !std::isfinite(chassis.vy_full_scale) ||
-        !std::isfinite(chassis.maximum_speed) || chassis.maximum_speed <= 0.0F || !std::isfinite(chassis.spin_rate))
+        !std::isfinite(chassis.maximum_speed) || chassis.maximum_speed <= 0.0F || !std::isfinite(chassis.spin_rate) ||
+        !std::isfinite(chassis.steer_rate_full_scale))
     {
         return false;
     }
@@ -396,6 +397,13 @@ float Arbiter::manual_rate(std::size_t stick, float full_scale) const noexcept
         input_.sticks[stick] * full_scale, -parameters_.manual.maximum_rate, parameters_.manual.maximum_rate);
 }
 
+bool Arbiter::steering() const noexcept
+{
+    // PC 直控只给云台台架用，底盘不出力，不转向
+    return run_ && parameters_.input_policy == InputPolicy::REMOTE && has_gimbal_state_ &&
+           gimbal_state_message_.steer_permitted && parameters_.chassis.steer_rate_full_scale != 0.0F;
+}
+
 void Arbiter::publish_stop(hal::os::Microseconds now) noexcept
 {
     topics::safety::Stop message{};
@@ -420,7 +428,13 @@ void Arbiter::publish_command(hal::os::Microseconds now) noexcept
 
     bool engaged = false;
     const bool pc_direct = parameters_.input_policy == InputPolicy::PC_DIRECT;
-    if (run_)
+    if (steering())
+    {
+        // 收纳转向：yaw 摇杆给底盘，云台锁在零位，不接管自瞄
+        command.mode = topics::command::GimbalMode::RATE;
+        command.pitch_rate = manual_rate(parameters_.manual.pitch_stick, parameters_.manual.pitch_rate_full_scale);
+    }
+    else if (run_)
     {
         const float distance = engage_error();
         const bool in_range =
@@ -505,6 +519,14 @@ void Arbiter::publish_chassis(hal::os::Microseconds now) noexcept
             command.mode = topics::command::ChassisMode::SPIN;
             command.wz = drive.spin_rate;
         }
+        else if (steering())
+        {
+            // 收纳转向：yaw 摇杆给 wz，底盘侧再限速、限角加速度
+            command.mode = topics::command::ChassisMode::FREE;
+            const float full_scale = std::fabs(drive.steer_rate_full_scale);
+            command.wz = math::limit(
+                input_.sticks[parameters_.manual.yaw_stick] * drive.steer_rate_full_scale, -full_scale, full_scale);
+        }
         else if (function_active_[static_cast<std::size_t>(Function::FREE)] || !gimbal_state_message_.follow_permitted)
         {
             // 云台撤力或折叠在收展：只平移、不转
@@ -530,6 +552,7 @@ void Arbiter::publish_chassis(hal::os::Microseconds now) noexcept
     }
     report_.chassis_mode = command.mode;
     report_.chassis_locked = locked;
+    report_.steering = driving && command.mode == topics::command::ChassisMode::FREE && steering();
     report_.yaw_joint_valid = joint_valid;
     chassis_publisher_.publish(command);
 }

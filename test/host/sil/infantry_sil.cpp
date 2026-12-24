@@ -5,7 +5,8 @@
 // - 云台：固件里的能力 gimbal::FoldGimbal（折叠两态、小陀螺联锁、跟随窗口、世界系瞄准、关节空间闭环与重力前馈）。
 //   四个关节经 device::JointLink 接到仿真的电机上；imu.attitude 由 MuJoCo 大 yaw 刚体的姿态与角速度给出
 //  （板载 IMU 与大 yaw 固连），command.gimbal、command.chassis 由本程序按仲裁的规则发布；
-// - 仲裁：只模拟小陀螺联锁（请求 SPIN 而 gimbal.state.spin_permitted 为假时按 FOLLOW）；
+// - 仲裁：只模拟小陀螺联锁（请求 SPIN 而 gimbal.state.spin_permitted 为假时按 FOLLOW）与收纳转向
+//  （gimbal.state.steer_permitted 为真时按 FREE，wz 取输入行里的 wz）；
 // - 底盘：两路模拟 CAN → DjiMotor → SwerveChassis → 控制帧 → 关节力矩，指令 500 Hz，控制 1 kHz。
 //
 // 协议（空格分隔的文本，一问一答）：
@@ -935,10 +936,12 @@ class Sil
         {
             mode = ChassisMode::FOLLOW;
         }
-        const bool follow_blocked = mode == ChassisMode::FOLLOW && !(updated && state.follow_permitted);
-        if (follow_blocked)
+        // 收纳转向：云台锁在零位，剧本的 wz 就是 yaw 摇杆给的转向
+        const bool steering = mode != ChassisMode::SPIN && updated && state.steer_permitted;
+        const bool follow_blocked = !steering && mode == ChassisMode::FOLLOW && !(updated && state.follow_permitted);
+        if (steering || follow_blocked)
         {
-            mode = ChassisMode::FREE; // 云台撤力或折叠在收展：只平移
+            mode = ChassisMode::FREE; // 收纳转向，或云台撤力、折叠在收展：只平移
         }
         if (state.chassis_inhibited)
         {

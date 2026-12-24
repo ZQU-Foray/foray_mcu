@@ -123,7 +123,8 @@ template <typename GimbalType>
 int run_excitation(topic::Publisher<topics::imu::Attitude> &attitude,
                    topic::Publisher<topics::command::Chassis> &chassis,
                    const typename GimbalType::Parameters &parameters,
-                   std::size_t swing_joint)
+                   std::size_t swing_joint,
+                   bool stowed_lock = false)
 {
     using Rig = ExcitationRig<GimbalType>;
     using Excitation = gimbal::JointExcitation;
@@ -192,13 +193,21 @@ int run_excitation(topic::Publisher<topics::imu::Attitude> &attitude,
     rig.run(40);
     assert(rig.result() == Result::RATE_EXCEEDED && rig.torque[1] == 0.0F);
 
-    // ---- 取消松开：枪管从当时的指向保持（大小 yaw 照常重新分担），不跳 ----
+    // ---- 取消松开：枪管从当时的指向保持（大小 yaw 照常重新分担），不跳；
+    //      收纳锁零的云台（步兵收起时）大小 yaw 都回到零位 ----
     rig.rate.fill(0.0F);
     rig.angle[0] = 0.0F;
     rig.angle[1] = 0.1F;
     excitation.request(Excitation::Command{});
     rig.run(300);
-    assert(std::fabs(rig.angle[0] + rig.angle[1] - 0.1F) < 0.02F && std::fabs(rig.rate[1]) < 0.05F);
+    if (stowed_lock)
+    {
+        assert(std::fabs(rig.angle[0]) < 0.02F && std::fabs(rig.angle[1]) < 0.02F && std::fabs(rig.rate[1]) < 0.05F);
+    }
+    else
+    {
+        assert(std::fabs(rig.angle[0] + rig.angle[1] - 0.1F) < 0.02F && std::fabs(rig.rate[1]) < 0.05F);
+    }
     assert(!rig.state.chassis_inhibited);
 
     // ---- 底盘还在出力：先等，等不到就放弃 ----

@@ -37,6 +37,9 @@ struct State
     // 云台允许底盘跟随旋转：正在出力、折叠云台还要不在收展过程中。为假时仲裁把跟随降成只平移（wz = 0），
     // 免得撤力的大 yaw 被底盘带着走、跟随一直追，或者收展时底盘转起来
     bool follow_permitted;
+    // 云台锁在收纳零位、允许手动转向：折叠云台完全收起且大小 yaw 稳在零位时为真，仲裁把 yaw 摇杆改给底盘的 wz
+    // （FREE），不再转云台、不接自瞄。大小 yaw 偏离零位或折叠开始变化就变假。没有折叠机构的恒为假
+    bool steer_permitted;
     hal::os::Microseconds timestamp_us;
 };
 
