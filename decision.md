@@ -5230,3 +5230,22 @@ F2 先做与具体外设无关的部分，每一步固件都可构建：
 - **决定**：步兵折叠闭环辨识丢失俯仰跟踪后锁存 `TRACKING_LOST`。重置控制器，保持中止点，继续禁止底盘出力。故障中允许松开，禁止启动新波形。失能后保持锁存，不重新追赶失能前目标。
 - **恢复**：复用松开和恢复命令。松开时确认收起位的俯仰活动及回中，连续稳定到位后才接受新的恢复命令。提前发来的命令不排队。未故障时的松开、方向脉冲与正常驾驶逻辑保持原有约定。
 - **故障保持**：pitch 不用积分或扰动估计追赶卡死后的微小静差。两种控制律都只用重力前馈和串级 PID 的比例项保持中止点，纠偏速度上限取卡滞判据的静止速度与角度环限速中较小者。正常控制律选择不变。
+
+## Decision-20261223-07（步兵收起时三轴锁零、右摇杆转底盘；`gimbal.state` 加 `steer_permitted`，Accepted）
+
+- **Date**：2026-12-23
+- **Status**：**Accepted**（负责人 2026-12-23：按 Codex 记录的方案改，先做开环的；大 yaw 回中放在 PREPARE，顺序确定）
+- **Source**：Codex 日志 `docs/ai/log/2026-12-23-codex-步兵收纳时三轴锁零与底盘转向.md`（本条登记时还在主工作树里、没进 `dev`）；Claude 的评估、实现与仿真对照见 `docs/ai/log/2026-12-23-claude-步兵收纳锁零与底盘转向.md`、`docs/ai/decisions/2026-12-23-步兵收纳锁零与底盘转向仿真对照/`
+- **影响范围**：
+  - topic：`gimbal.state` 加 `steer_permitted`（云台锁在收纳零位、允许手动转向）。`FoldGimbal`：正在出力、没被自瞄接管且姿态管理给出许可时为真；其他云台恒为假；
+  - `app/gimbal/fold_posture`：只有展开空闲与等底盘停转（WAIT_SPIN）时瞄准；完全收起时大 yaw 目标是最近的零位（沿用 `YawSplit` 的限速限加速度曲线），小 yaw 目标 0，pitch 照旧在承托位；PREPARE 增加"大 yaw 回到零位"与"底盘转速低于 `spin_stop_rate`"两个条件，MOVE 期间大 yaw 跟不上也暂停；
+  - `app/gimbal/fold_gimbal`：不瞄准时每拍把 yaw 目标写回实测枪管 yaw，展开后从当前朝向开始瞄准；
+  - `app/command/arbiter`：`ChassisDrive` 加 `steer_rate_full_scale`（0 关闭）。遥控模式下 `steer_permitted` 为真时底盘 FREE、`wz` 取瞄准 yaw 摇杆乘满量程，云台 RATE 只给 pitch（yaw 0）、不进入自瞄接管；小陀螺优先于转向；
+  - profile：`infantry_gimbal_dm_mc02` 的满量程 −2 rad/s（推右车右转，与底盘限速一致）；哨兵与其他 profile 为 0，行为不变；
+  - 宿主测试 `fold_posture`、`fold_gimbal`（新 `steer`）、`arbiter`（新 `steer`）、`infantry_sil_remote`、`infantry_sil_link`；MuJoCo `demo_infantry.py`、`drive_infantry.py` 加收纳转向核对。
+- **Decision**：
+  1. 步兵完全收起（STOWED、IDLE）时三轴锁零：大 yaw、小 yaw 在零位，pitch 在承托位；瞄准指令与自瞄都不转云台。
+  2. 大小 yaw 在零位 `settle_tolerance_rad` 内连续 `settle_time_s` 后批准转向；任一偏离超过 `transition_tracking_tolerance_rad` 累计 `transition_tracking_time_s` 撤销，折叠一开始变化也撤销。撤销后仲裁按 `follow_permitted` 回到跟随（大 yaw 被外力带偏时底盘与大 yaw 一起回零）或只平移。
+  3. 转向是开环角速度，没有航向保持：越障颠偏由操作手修正。航向保持要另行决定。
+  4. 展开与收起都先停转再动折叠：底盘转速降到 `spin_stop_rate` 以下、大小 yaw 回到零位、枪管到过渡俯仰之后才进入 MOVE。
+- **后果**：收起时右摇杆左右转车而不是转云台；从展开拨收起要等大 yaw 回中，仿真里收起多用约 0.4–0.8 s（转着收起时 PREPARE 最长约 1.05 s）；转着拨展开时折叠移动期间的底盘转速从 1.7 rad/s 降到 0.7 rad/s 以下。PREPARE 里大 yaw 回中时力矩会短时接近 3 N·m 上限（基线的小陀螺停转阶段也有）。
