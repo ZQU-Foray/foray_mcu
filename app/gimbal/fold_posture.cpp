@@ -61,6 +61,10 @@ bool FoldPosture::init(const Parameters &parameters) noexcept
         return false;
     }
     YawSplit yaw{};
+    if (!positive(p.stowed_yaw_window_rad) || p.stowed_yaw_window_rad > math::PI)
+    {
+        return false;
+    }
     if (!yaw.init(YawSplit::Parameters{p.follow_window_rad,
                                        p.big_yaw_rate_rad_per_second,
                                        p.big_yaw_acceleration_rad_per_second2,
@@ -120,8 +124,6 @@ void FoldPosture::reset(const Measurement &measurement) noexcept
     unlock_elapsed_s_ = 0.0F;
     awaiting_lock_ = false;
     awaiting_lock_elapsed_s_ = 0.0F;
-    steer_ = false;
-    steer_elapsed_s_ = 0.0F;
     yaw_.reset(measurement.angle_rad[BIG_YAW]);
     float fold = 0.0F;
     float ratio = 0.0F;
@@ -245,30 +247,6 @@ void FoldPosture::update_lock(const float motor, const float dt) noexcept
         {
             awaiting_lock_ = false;
         }
-    }
-}
-
-void FoldPosture::update_steer(const Measurement &measurement, const float dt) noexcept
-{
-    if (fold_ != Fold::STOWED || stage_ != Stage::IDLE)
-    {
-        steer_ = false;
-        steer_elapsed_s_ = 0.0F;
-        return;
-    }
-    const Parameters &p = parameters_;
-    const float big_yaw = std::fabs(math::wrap_pi(measurement.angle_rad[BIG_YAW]));
-    const float small_yaw = std::fabs(measurement.angle_rad[SMALL_YAW]);
-    // 许可：两个都在零位容差以内保持够时间；撤销：任一超出跟踪容差持续够时间。夹在两者之间时维持现状
-    const bool change =
-        steer_ ? big_yaw > p.transition_tracking_tolerance_rad || small_yaw > p.transition_tracking_tolerance_rad
-               : big_yaw <= p.settle_tolerance_rad && small_yaw <= p.settle_tolerance_rad;
-    steer_elapsed_s_ = change ? steer_elapsed_s_ + dt : 0.0F;
-    const float required = steer_ ? p.transition_tracking_time_s : p.settle_time_s;
-    if (change && steer_elapsed_s_ >= required)
-    {
-        steer_ = !steer_;
-        steer_elapsed_s_ = 0.0F;
     }
 }
 
@@ -513,7 +491,6 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
         break;
     }
     update_lock(measurement.angle_rad[FOLD_MOTOR], dt);
-    update_steer(measurement, dt);
     if (stage_ != Stage::MOVE)
     {
         paused_ = false;
@@ -527,15 +504,19 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
         chassis = ChassisMode::FOLLOW;
     }
 
-    // 只在折叠停在展开位时瞄准：展开、空闲，或请求了收起、还在等底盘停转
+    // 大小 yaw 一起瞄准：折叠停在展开位（展开、空闲，或请求了收起、还在等底盘停转）
     const bool aiming = (stage_ == Stage::IDLE && fold_ == Fold::DEPLOYED) || stage_ == Stage::WAIT_SPIN;
+    // 收纳航向保持：完全收起，只有大 yaw 跟期望朝向，相对底盘不超过收纳窗口
+    const bool holding = stage_ == Stage::IDLE && fold_ == Fold::STOWED;
+    const bool tracking = aiming || holding;
 
-    // ---- 大小 yaw：不瞄准时（过渡、收纳）期望朝向取零位，大 yaw 经目标曲线限速回中 ----
+    // ---- 大小 yaw：过渡时期望朝向取零位，大 yaw 经目标曲线限速回中 ----
     const YawSplit::Input yaw_input{chassis,
-                                    aiming ? math::wrap_pi(request.yaw_rad - measurement.chassis_yaw_rad) : 0.0F,
-                                    aiming ? request.yaw_rate - measurement.chassis_yaw_rate : 0.0F,
+                                    tracking ? math::wrap_pi(request.yaw_rad - measurement.chassis_yaw_rad) : 0.0F,
+                                    tracking ? request.yaw_rate - measurement.chassis_yaw_rate : 0.0F,
                                     measurement.angle_rad[BIG_YAW],
-                                    measurement.rate[BIG_YAW]};
+                                    measurement.rate[BIG_YAW],
+                                    holding ? p.stowed_yaw_window_rad : math::PI};
     YawSplit::Output yaw_output{};
     yaw_.step_big_yaw(yaw_input, dt, yaw_output);
     output.joints[BIG_YAW] = Target{yaw_output.big_yaw_rad, yaw_output.big_yaw_rate};
@@ -587,7 +568,7 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
     output.fold_rad = fold;
     output.fold_ratio = ratio;
     output.follow_bound_rad = yaw_output.follow_bound_rad;
-    output.aiming = aiming;
+    output.aiming = tracking;
     output.pitch_free = pitch_free;
     output.transition_paused = paused_;
     output.fold_stalled = fold_stalled_;
@@ -595,7 +576,7 @@ bool FoldPosture::step(const Request &request, const Measurement &measurement, c
     output.locked = locked_;
     output.awaiting_lock = awaiting_lock_;
     output.lock = lock_;
-    output.steer_permitted = steer_;
+    output.heading_hold = holding;
     return true;
 }
 

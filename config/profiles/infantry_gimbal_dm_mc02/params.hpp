@@ -186,6 +186,9 @@ inline constexpr gimbal::FoldGimbal::Parameters GIMBAL = []
     p.posture.settle_tolerance_rad = 0.03F;
     p.posture.settle_time_s = 0.15F;
     p.posture.follow_window_rad = 0.6F; // 底盘与大 yaw 的夹角上限，约 34°，待定
+    // 收起时大 yaw 相对底盘的硬上限，任何底盘模式都生效。模型整圈扫描：收起时 |θ| 到 126° 枪管压到车尾，124° 以内
+    // 与 0 位同样有 4.3 mm 以上；取与跟随窗口相同的 34°，留 90° 余量给跟踪误差与外力
+    p.posture.stowed_yaw_window_rad = 0.6F;
     p.posture.big_yaw_rate_rad_per_second = 6.0F;
     p.posture.big_yaw_acceleration_rad_per_second2 = 12.0F;
     p.posture.big_yaw_resync_rad = 1.57F; // 目标与实测差 90° 视为失步，从实测重来
@@ -199,7 +202,7 @@ inline constexpr gimbal::FoldGimbal::Parameters GIMBAL = []
     p.posture.transition_barrel_pitch_rad =
         0.0F; // pitch 锁着（收起、折叠变化中）时枪管保持水平，收起时 pitch 关节就是 0
     p.posture.transition_tracking_tolerance_rad =
-        0.12F; // 折叠移动时 pitch、大小 yaw 的跟踪误差上限（仿真里正常最多 0.042 rad），也是收纳转向撤销的偏离量
+        0.12F; // 折叠移动时 pitch、大小 yaw 的跟踪误差上限：仿真里正常最多 0.042 rad
     p.posture.transition_tracking_time_s = 0.05F;
     p.posture.fold_stall_time_s =
         0.5F; // 折叠电机跟不上曲线（超过上面的容差）这么久判为卡住：仿真里正常最多差 0.016 rad
@@ -208,7 +211,10 @@ inline constexpr gimbal::FoldGimbal::Parameters GIMBAL = []
     p.torque_limit_newton_meter = {
         MOTOR_TORQUE_LIMIT, MOTOR_TORQUE_LIMIT, MOTOR_TORQUE_LIMIT, MOTOR_TORQUE_LIMIT * PITCH_RATIO};
     p.maximum_target_rate = 6.0F; // 目标转动速度上限 rad/s（自瞄吸过去的速度、手动角速度的钳位）
-    p.maximum_yaw_lead_rad = 1.57F;               // RATE：yaw 目标最多领先枪管 90°
+    p.maximum_yaw_lead_rad = 1.57F; // RATE：yaw 目标最多领先枪管 90°
+    // 收纳航向保持：yaw 目标限 1.5 rad/s、3 rad/s²（底盘自转上限 2 rad/s、角加速度 4 rad/s²，留余量跟得上）
+    p.stowed_yaw_rate_rad_per_second = 1.5F;
+    p.stowed_yaw_acceleration_rad_per_second2 = 3.0F;
     p.pitch_deceleration_rad_per_second2 = 10.0F; // 往端点走时提前减速（仿真里定的）
     // 关节卡滞：力矩到限幅的 95%、角速度不超过 0.2 rad/s、误差超过 0.1 rad，同时持续 0.5 s 就停在卡住的位置，
     // 往回推就解除（仿真值，上车核对正常大动作时不会误判）
@@ -277,6 +283,8 @@ inline constexpr command::Parameters COMMAND = []
     p.manual.yaw_stick = topics::STICK_RIGHT_X;
     p.manual.pitch_stick = topics::STICK_RIGHT_Y;
     p.manual.yaw_rate_full_scale = -3.0F;
+    // 收纳航向保持时的灵敏度：满杆 1.5 rad/s，与云台侧收纳 yaw 的角速度上限一致（底盘跟随 kp = 4 时夹角约 0.375 rad）
+    p.manual.stowed_yaw_rate_full_scale = -1.5F;
     p.manual.pitch_rate_full_scale = -3.0F;
     p.manual.maximum_rate = 6.0F;
 
@@ -289,9 +297,6 @@ inline constexpr command::Parameters COMMAND = []
     p.chassis.vy_full_scale = -0.5F;
     p.chassis.maximum_speed = 0.5F;
     p.chassis.spin_rate = 4.0F;
-    // 收纳转向：折叠完全收起、大小 yaw 稳在零位时右摇杆 x 改给底盘 wz。往右推 → 右转（wz 逆时针为正），所以是负的；
-    // 满量程取底盘 profile 的自转上限 2 rad/s，底盘侧再按 4 rad/s² 限角加速度
-    p.chassis.steer_rate_full_scale = -2.0F;
 
     p.engage_range_rad = 0.2F;   // PC 目标离瞄准方向超过 0.2 rad 就不接管
     p.input_timeout_us = 50000U; // 50 ms 收不到操作输入就当遥控断了

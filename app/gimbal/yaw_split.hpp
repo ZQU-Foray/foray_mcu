@@ -35,6 +35,7 @@ struct RangeApproach
  * - 期望朝向 h = wrap(瞄准 yaw − 底盘 yaw)。
  * - 大 yaw 跟 h，`FOLLOW` 时钳到 ±跟随窗口。目标再经速度、加速度受限的曲线（带角速度前馈），快到窗口边缘时
  *   提前刹车，不会冲过去。
+ * - `Input::limit_rad` 是 |θ| 的硬上限，与底盘模式无关，和跟随窗口取较小的；已经在上限外时目标按曲线回到上限。
  * - 跟随窗口"只收不放"：刚退出小陀螺时 |θ| 可能很大、大 yaw 目标还在转。允许范围从"当前 |θ|""曲线现在的位置"
  *   "曲线现在刹车能停下的位置"三者中较大的起，随底盘追上而收紧，所以目标不会越过允许范围。
  * - 目标与测量差超过 `big_yaw_resync_rad` 视为失步（电机掉电重上、编码器重新计圈、被拦住后松开），
@@ -59,6 +60,8 @@ class YawSplit final
         float relative_rate;                  // 瞄准 yaw 角速度 − 底盘 yaw 角速度，rad/s
         float big_yaw_rad;                    // 大 yaw 关节角（测量，任意圈数）
         float big_yaw_rate;                   // rad/s
+        // |θ| 的硬上限，任何底盘模式都生效（折叠云台收起时防干涉）；π 表示不限
+        float limit_rad{3.14159265F};
     };
 
     struct Output

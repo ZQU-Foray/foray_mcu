@@ -5,6 +5,7 @@
 #include "unit/kinematics/infantry_gimbal_model.hpp"
 #include "utils/math/basic_math.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -39,6 +40,7 @@ FoldPosture::Parameters parameters()
     p.settle_tolerance_rad = 0.02F;
     p.settle_time_s = 0.1F;
     p.follow_window_rad = 0.6F;
+    p.stowed_yaw_window_rad = 0.5F; // 比跟随窗口紧，测得出它在 FOLLOW 时也生效
     p.big_yaw_rate_rad_per_second = 6.0F;
     p.big_yaw_acceleration_rad_per_second2 = 30.0F;
     p.big_yaw_resync_rad = 1.5F;
@@ -111,6 +113,12 @@ void test_parameters()
     p = parameters();
     p.follow_window_rad = 4.0F;
     assert(!posture.init(p));
+    for (const float window : {0.0F, 3.5F, std::numeric_limits<float>::quiet_NaN()})
+    {
+        p = parameters();
+        p.stowed_yaw_window_rad = window;
+        assert(!posture.init(p));
+    }
     p = parameters();
     p.settle_time_s = std::numeric_limits<float>::quiet_NaN();
     assert(!posture.init(p));
@@ -179,10 +187,10 @@ void test_deploy_and_spin()
     FoldPosture::Measurement m = at(0, 0.3F, 0, 0.2F);
     FoldPosture::Output out{};
 
-    // 收起时请求小陀螺：拒绝，改发跟随；收纳时不瞄准，小 yaw 回中
+    // 收起时请求小陀螺：拒绝，改发跟随；收纳航向保持，小 yaw 回中
     assert(posture.step(request(false, ChassisMode::SPIN), m, DT, out));
-    assert(out.fold == Fold::STOWED && out.chassis == ChassisMode::FOLLOW && !out.aiming);
-    assert(out.joints[FoldPosture::SMALL_YAW].angle_rad == 0.0F && !out.steer_permitted);
+    assert(out.fold == Fold::STOWED && out.chassis == ChassisMode::FOLLOW && out.aiming && out.heading_hold);
+    assert(out.joints[FoldPosture::SMALL_YAW].angle_rad == 0.0F);
 
     // 展开：先准备（小 yaw、pitch 摆到安全位姿，折叠电机不动）
     assert(posture.step(request(true, ChassisMode::SPIN), m, DT, out));
@@ -855,108 +863,91 @@ void test_settle_timeout()
 
 } // namespace
 
-/** 跑 ticks 拍（理想跟随），返回最后一拍的转向许可。 */
-bool steer_after(FoldPosture &posture,
-                 FoldPosture::Measurement &m,
-                 const FoldPosture::Request &req,
-                 int ticks,
-                 FoldPosture::Output &out)
+/** 跑 ticks 拍（理想关节），返回大 yaw 目标 |θ| 的最大值。 */
+float hold_for(FoldPosture &posture,
+               FoldPosture::Measurement &m,
+               const FoldPosture::Request &req,
+               int ticks,
+               FoldPosture::Output &out)
 {
+    float worst = 0.0F;
     for (int tick = 0; tick < ticks; ++tick)
     {
         assert(posture.step(req, m, DT, out));
+        worst = std::max(worst, std::fabs(math::wrap_pi(out.joints[FoldPosture::BIG_YAW].angle_rad)));
         follow(m, out);
     }
-    return out.steer_permitted;
+    return worst;
 }
 
-// 收纳锁零：收起、空闲时不瞄准，大 yaw 限速回到最近的零位、小 yaw 回中，稳住后许可手动转向；
-// 偏离零位撤销（滞回），开始展开立刻撤销
-void test_stowed_lock_zero()
+// 收纳航向保持：完全收起时小 yaw、pitch 锁零，只有大 yaw 跟期望朝向（世界系，抵消底盘转动），相对底盘不超过
+// 收纳窗口，任何底盘模式都生效；上电时在窗口外的按曲线回到窗口；开始展开就不再保持
+void test_stowed_heading_hold()
 {
-    const FoldPosture::Parameters p = parameters();
-    const int settle = static_cast<int>(p.settle_time_s / DT);                // 100 拍
-    const int tracking = static_cast<int>(p.transition_tracking_time_s / DT); // 50 拍
+    const FoldPosture::Parameters p = parameters(); // 收纳窗口 0.5，跟随窗口 0.6
+    const float window = p.stowed_yaw_window_rad;
     FoldPosture posture = make();
-    // 上电时大 yaw 被转过 0.5 rad、小 yaw 偏 0.3：瞄准请求不管，大 yaw 经目标曲线回零，小 yaw 直接回中
-    FoldPosture::Measurement m = at(0.5F, 0.3F, 0, 0);
+    FoldPosture::Measurement m = at(0, 0.3F, 0, 0);
     m.chassis_yaw_rad = 3.0F;
     posture.reset(m);
     FoldPosture::Output out{};
-    const FoldPosture::Request aim = request(false, ChassisMode::FREE, 1.0F, 0.4F);
-    assert(posture.step(aim, m, DT, out));
-    assert(!out.aiming && !out.steer_permitted && out.fold == Fold::STOWED && out.stage == Stage::IDLE);
+    // 朝向在窗口里：大 yaw 跟到 0.3，小 yaw、pitch 锁零（俯仰请求不管）
+    const float heading = math::wrap_pi(3.0F + 0.3F);
+    hold_for(posture, m, request(false, ChassisMode::FOLLOW, heading, 0.4F), 500, out);
+    assert(out.heading_hold && out.aiming && out.fold == Fold::STOWED && out.stage == Stage::IDLE);
+    assert(near(m.angle_rad[FoldPosture::BIG_YAW], 0.3F, 1e-4F));
     assert(out.joints[FoldPosture::SMALL_YAW].angle_rad == 0.0F &&
            near(out.joints[FoldPosture::PITCH].angle_rad, 0.0F));
-    float previous = out.joints[FoldPosture::BIG_YAW].angle_rad;
-    assert(previous < 0.5F && previous > 0.49F);
-    int ticks = 0;
-    for (; ticks < 2000 && !out.steer_permitted; ++ticks)
+    // 底盘被颠转 0.2 rad、朝向不变：大 yaw 反向抵消，枪管世界系朝向不变
+    m.chassis_yaw_rad += 0.2F;
+    hold_for(posture, m, request(false, ChassisMode::FOLLOW, heading, 0.4F), 500, out);
+    assert(near(m.angle_rad[FoldPosture::BIG_YAW], 0.1F, 1e-4F));
+    // 朝向超出收纳窗口：大 yaw 停在窗口边上，跟随、只平移、底盘停着都一样（跟随窗口 0.6 更宽）
+    for (const ChassisMode mode : {ChassisMode::FOLLOW, ChassisMode::FREE, ChassisMode::DISABLED})
     {
-        follow(m, out);
-        assert(posture.step(aim, m, DT, out));
+        const float wide = math::wrap_pi(m.chassis_yaw_rad + 1.2F);
+        assert(hold_for(posture, m, request(false, mode, wide, 0.4F), 500, out) <= window + 1e-5F);
+        assert(near(m.angle_rad[FoldPosture::BIG_YAW], window, 1e-4F) && out.follow_bound_rad <= window + 1e-6F);
+    }
+
+    // 上电时大 yaw 在窗口外（撤力时被推过去）：目标从实测出发按曲线回到窗口边上，不跳、不冲过
+    FoldPosture other = make();
+    FoldPosture::Measurement n = at(1.2F, 0, 0, 0);
+    other.reset(n);
+    assert(other.step(request(false, ChassisMode::FREE, 1.2F), n, DT, out));
+    float previous = out.joints[FoldPosture::BIG_YAW].angle_rad;
+    assert(previous > 1.19F);
+    for (int tick = 0; tick < 1000; ++tick)
+    {
+        follow(n, out);
+        assert(other.step(request(false, ChassisMode::FREE, 1.2F), n, DT, out));
         const float big = out.joints[FoldPosture::BIG_YAW].angle_rad;
-        assert(std::fabs(big - previous) <= p.big_yaw_rate_rad_per_second * DT * 1.001F);
-        assert(big >= -1e-5F); // 不冲过零位
+        assert(std::fabs(big - previous) <= p.big_yaw_rate_rad_per_second * DT * 1.001F && big >= window - 1e-5F);
         previous = big;
     }
-    // 0.5 rad、6 rad/s、30 rad/s² 约 0.25 s，再在零位保持 0.1 s
-    assert(out.steer_permitted && ticks > 250 && ticks < 500);
-    assert(near(out.joints[FoldPosture::BIG_YAW].angle_rad, 0.0F) && out.joints[FoldPosture::BIG_YAW].rate == 0.0F);
+    assert(near(previous, window, 1e-4F));
 
-    // 撤销：大 yaw 被磕偏 0.15 rad（超过跟踪容差 0.12）不到 0.05 s 不撤，够了就撤
-    for (int tick = 0; tick < tracking - 5; ++tick)
-    {
-        m.angle_rad[FoldPosture::BIG_YAW] = 0.15F;
-        assert(posture.step(aim, m, DT, out));
-    }
-    assert(out.steer_permitted);
-    for (int tick = 0; tick < 10; ++tick)
-    {
-        m.angle_rad[FoldPosture::BIG_YAW] = 0.15F;
-        assert(posture.step(aim, m, DT, out));
-    }
-    assert(!out.steer_permitted && near(out.joints[FoldPosture::BIG_YAW].angle_rad, 0.0F, 0.15F));
-    // 滞回：回到 0.05（容差 0.02 与 0.12 之间）不重新许可；回到零位保持 0.1 s 才许可
-    for (int tick = 0; tick < 3 * settle; ++tick)
-    {
-        m.angle_rad[FoldPosture::BIG_YAW] = 0.05F;
-        assert(posture.step(aim, m, DT, out));
-    }
-    assert(!out.steer_permitted);
-    m.angle_rad[FoldPosture::BIG_YAW] = 0.0F;
-    m.rate[FoldPosture::BIG_YAW] = 0.0F;
-    assert(!steer_after(posture, m, aim, settle - 5, out));
-    assert(steer_after(posture, m, aim, 10, out));
-    // 小 yaw 偏离同样撤销
-    for (int tick = 0; tick < tracking + 2; ++tick)
-    {
-        m.angle_rad[FoldPosture::SMALL_YAW] = -0.13F;
-        assert(posture.step(aim, m, DT, out));
-    }
-    assert(!out.steer_permitted);
-    assert(steer_after(posture, m, aim, settle + 5, out));
+    // 大 yaw 整圈转过（滑环）：朝向为 0 时回到最近的零位 2π，不倒转一圈
+    FoldPosture turned = make();
+    FoldPosture::Measurement q = at(2.0F * math::PI + 0.3F, 0, 0, 0);
+    turned.reset(q);
+    hold_for(turned, q, request(false, ChassisMode::FOLLOW, 0.0F), 1000, out);
+    assert(near(q.angle_rad[FoldPosture::BIG_YAW], 2.0F * math::PI, 1e-4F));
 
-    // 底盘还在转时请求展开：撤销转向，准备阶段等底盘转速降到 spin_stop_rate 以下才动折叠电机
+    // 底盘还在转时请求展开：不再保持，准备阶段大 yaw 回零位、等底盘转速降到 spin_stop_rate 以下才动折叠电机
     m.chassis_yaw_rate = 1.5F;
     assert(posture.step(request(true), m, DT, out));
-    assert(!out.steer_permitted && out.fold == Fold::DEPLOYING && out.stage == Stage::PREPARE);
+    assert(!out.heading_hold && !out.aiming && out.fold == Fold::DEPLOYING && out.stage == Stage::PREPARE);
     for (int tick = 0; tick < 300; ++tick)
     {
         assert(posture.step(request(true), m, DT, out));
         follow(m, out);
     }
     assert(out.stage == Stage::PREPARE && out.joints[FoldPosture::FOLD_MOTOR].angle_rad == 0.0F);
+    assert(std::fabs(m.angle_rad[FoldPosture::BIG_YAW]) <= p.settle_tolerance_rad);
     m.chassis_yaw_rate = 0.3F;
     assert(posture.step(request(true), m, DT, out));
-    assert(out.stage == Stage::MOVE && !out.steer_permitted);
-
-    // 大 yaw 整圈转过（滑环）：回到最近的零位 2π，不倒转一圈
-    FoldPosture turned = make();
-    FoldPosture::Measurement n = at(2.0F * math::PI + 0.3F, 0, 0, 0);
-    turned.reset(n);
-    assert(steer_after(turned, n, aim, 1000, out));
-    assert(near(n.angle_rad[FoldPosture::BIG_YAW], 2.0F * math::PI, 1e-4F));
+    assert(out.stage == Stage::MOVE && !out.heading_hold);
 }
 
 // 收起前大 yaw 先回零位：从展开位请求收起，准备阶段大 yaw 没回到零位容差以内时折叠电机不动；
@@ -995,8 +986,7 @@ void test_stow_centers_big_yaw()
     assert(out.transition_paused && out.stage == Stage::MOVE && out.joints[FoldPosture::FOLD_MOTOR].rate == 0.0F);
     m.angle_rad[FoldPosture::BIG_YAW] = 0.0F;
     run_until(posture, m, request(false), Fold::STOWED, out);
-    assert(!out.transition_paused && !out.aiming);
-    assert(steer_after(posture, m, request(false), 200, out));
+    assert(!out.transition_paused && out.aiming && out.heading_hold);
 }
 
 int main()
@@ -1021,7 +1011,7 @@ int main()
     test_fold_stall();
     test_settle_timeout();
     test_at_deployed();
-    test_stowed_lock_zero();
+    test_stowed_heading_hold();
     test_stow_centers_big_yaw();
     return 0;
 }

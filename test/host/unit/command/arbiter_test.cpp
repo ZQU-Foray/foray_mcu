@@ -2,7 +2,7 @@
 // 订阅 safety.stop、command.gimbal 与 command.chassis。一个 topic 只能有一个发布者，场景按参数分进程运行（同 imu）。
 // 覆盖：上电取基线、拨回再拨上、失控保护与超时后重连要重新拨、自瞄接管条件、手动角速度与钳位、
 // 不在运行时 HOLD、接管时的目标外推、底盘指令（模式、速度与合速度钳位、θ 的转发与回绕、θ 不可信与
-// PC 直控时 DISABLED、收纳转向）、参数检查。
+// PC 直控时 DISABLED、收纳航向保持）、参数检查。
 #include "command/arbiter.hpp"
 #include "mock_hal.hpp"
 #include "mock_os.hpp"
@@ -145,7 +145,7 @@ struct Rig
                        bool chassis_inhibited = false,
                        bool spin_pending = false,
                        bool follow_permitted = true,
-                       bool steer_permitted = false)
+                       bool heading_hold = false)
     {
         topics::gimbal::State message{};
         message.yaw_target_rad = yaw;
@@ -157,7 +157,7 @@ struct Rig
         message.spin_pending = spin_pending;
         message.chassis_inhibited = chassis_inhibited;
         message.follow_permitted = follow_permitted;
-        message.steer_permitted = steer_permitted;
+        message.heading_hold = heading_hold;
         message.timestamp_us = hal::os::now_us();
         publishers_.state.publish(message);
     }
@@ -790,11 +790,11 @@ int scenario_chassis_modes(Publishers &publishers)
     assert(rig.last_chassis().mode == topics::command::ChassisMode::FOLLOW);
     assert(rig.last_chassis().wz == 0.0F);
 
-    // 收纳转向的满量程为 0（不用这个功能）：云台报 steer_permitted 也照旧跟随
+    // 收纳航向保持：底盘照常跟随
     rig.publish_state(0.0F, 0.0F, 0.0F, 0.0F, true, true, false, false, true, true);
     rig.step_drive(0.0F, 0.0F);
     assert(rig.last_chassis().mode == topics::command::ChassisMode::FOLLOW);
-    assert(rig.last_chassis().wz == 0.0F && !rig.arbiter.report().steering);
+    assert(rig.last_chassis().wz == 0.0F && rig.arbiter.report().heading_hold);
     return 0;
 }
 
@@ -1074,23 +1074,23 @@ int scenario_pc_stale_wrap(Publishers &publishers)
     return 0;
 }
 
-// 收纳转向：云台报 steer_permitted 时底盘 FREE，wz = yaw 摇杆 × 满量程（钳到满量程），优先于跟随、
-// 拨着（不许可的）小陀螺也一样；云台指令 RATE、yaw 角速度 0，不接管自瞄。云台撤销许可的下一轮回到原来的规则
-int scenario_steer(Publishers &publishers)
+// 收纳航向保持：云台报 heading_hold 时不接管自瞄（已接管的下一轮退出），yaw 摇杆满量程换成收纳的；
+// 底盘照常跟随；收纳满量程为 0 时沿用平时的。云台不再报的下一轮回到原来的规则
+int scenario_heading_hold(Publishers &publishers)
 {
     using topics::SwitchPosition;
     using topics::command::ChassisMode;
     command::Parameters p = parameters();
-    p.chassis.steer_rate_full_scale = -2.0F;
+    p.manual.stowed_yaw_rate_full_scale = 1.5F;
     Rig rig{publishers, p};
     assert(rig.init());
-    const auto step = [&](float yaw_stick, bool auto_aim = false, bool spin = false)
+    const auto step = [&](float yaw_stick, bool auto_aim = false)
     {
         topics::OperatorInput message{};
         message.switches[0] = SwitchPosition::UP;
         message.switches[1] = auto_aim ? SwitchPosition::UP : SwitchPosition::DOWN;
         message.switches[2] = SwitchPosition::DOWN; // 开火
-        message.switches[SPIN_SWITCH] = spin ? SwitchPosition::UP : SwitchPosition::DOWN;
+        message.switches[SPIN_SWITCH] = SwitchPosition::DOWN;
         message.sticks[topics::STICK_RIGHT_X] = yaw_stick;
         message.sticks[topics::STICK_RIGHT_Y] = 0.5F;
         message.sticks[topics::STICK_LEFT_Y] = 0.5F;
@@ -1100,33 +1100,30 @@ int scenario_steer(Publishers &publishers)
         publishers.input.publish(message);
         rig.tick();
     };
-    // 收纳锁零稳住：yaw 摇杆给 wz（往右推 → 负），平移照常
+    // 展开：自瞄接管
+    rig.publish_state(0.3F, -0.2F, 0.0F, 0.0F, true, true, false, false, true, false);
+    rig.publish_control(0.3F, -0.2F);
+    step(0.0F, true);
+    assert(rig.last_command().mode == Topics::ABSOLUTE && rig.arbiter.report().engaged);
+    // 收起、航向保持：下一轮退出接管，yaw 摇杆按收纳满量程 1.5，pitch 照常；底盘跟随，平移照常
     rig.publish_state(0.3F, -0.2F, 0.0F, 0.0F, true, false, false, false, true, true);
-    step(0.5F);
-    assert(rig.last_chassis().mode == ChassisMode::FREE && near(rig.last_chassis().wz, -1.0F));
-    assert(near(rig.last_chassis().vx, 0.5F * DRIVE_FULL_SCALE));
-    assert(rig.last_command().mode == Topics::RATE && rig.last_command().yaw_rate == 0.0F);
-    assert(near(rig.last_command().pitch_rate, 1.0F) && rig.arbiter.report().steering);
-    step(-1.0F);
-    assert(near(rig.last_chassis().wz, 2.0F));
-    // 自瞄开着、PC 目标有效且在范围内：不接管，仍是转向
     rig.publish_control(0.3F, -0.2F);
     step(1.0F, true);
     assert(rig.last_command().mode == Topics::RATE && !rig.arbiter.report().engaged);
-    assert(rig.last_chassis().mode == ChassisMode::FREE && near(rig.last_chassis().wz, -2.0F));
-    // 拨着小陀螺（云台不许可）：仍是转向
-    step(1.0F, false, true);
-    assert(rig.last_chassis().mode == ChassisMode::FREE && near(rig.last_chassis().wz, -2.0F));
-    // 撤销（开始展开，折叠在过渡）：只平移，wz = 0；自瞄照原来的规则接管
+    assert(near(rig.last_command().yaw_rate, 1.5F) && near(rig.last_command().pitch_rate, 1.0F));
+    assert(rig.arbiter.report().heading_hold);
+    assert(rig.last_chassis().mode == ChassisMode::FOLLOW && rig.last_chassis().wz == 0.0F);
+    assert(near(rig.last_chassis().vx, 0.5F * DRIVE_FULL_SCALE));
+    step(-0.5F);
+    assert(near(rig.last_command().yaw_rate, -0.75F));
+    // 开始展开（不再保持，折叠在过渡）：自瞄照原来的规则接管，底盘只平移
     rig.publish_state(0.3F, -0.2F, 0.0F, 0.0F, true, false, false, true, false, false);
     rig.publish_control(0.3F, -0.2F);
     step(1.0F, true);
-    assert(rig.last_chassis().mode == ChassisMode::FREE && rig.last_chassis().wz == 0.0F);
-    assert(rig.last_command().mode == Topics::ABSOLUTE && !rig.arbiter.report().steering);
-    // 撤销（偏离零位，云台仍在收起位）：回到跟随，yaw 摇杆转云台
-    rig.publish_state(0.3F, -0.2F, 0.0F, 0.0F, true, false, false, false, true, false);
+    assert(rig.last_command().mode == Topics::ABSOLUTE && rig.arbiter.report().engaged);
+    assert(!rig.arbiter.report().heading_hold && rig.last_chassis().mode == ChassisMode::FREE);
+    // 不接管时 yaw 摇杆回到平时的满量程 3
     step(1.0F);
-    assert(rig.last_chassis().mode == ChassisMode::FOLLOW && rig.last_chassis().wz == 0.0F);
     assert(rig.last_command().mode == Topics::RATE && near(rig.last_command().yaw_rate, 3.0F));
     return 0;
 }
@@ -1156,7 +1153,7 @@ int scenario_reject(Publishers &)
     bad.engage_range_rad = -1.0F;
     assert(!arbiter.init(bad));
     bad = parameters();
-    bad.chassis.steer_rate_full_scale = std::numeric_limits<float>::quiet_NaN();
+    bad.manual.stowed_yaw_rate_full_scale = std::numeric_limits<float>::quiet_NaN();
     assert(!arbiter.init(bad));
     bad = parameters();
     bad.input_timeout_us = 0U;
@@ -1311,9 +1308,9 @@ int main(int argc, char **argv)
     {
         return scenario_spin_latch(publishers);
     }
-    if (std::strcmp(scenario, "steer") == 0)
+    if (std::strcmp(scenario, "heading_hold") == 0)
     {
-        return scenario_steer(publishers);
+        return scenario_heading_hold(publishers);
     }
     if (std::strcmp(scenario, "chassis_lock") == 0)
     {

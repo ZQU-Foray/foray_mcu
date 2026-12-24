@@ -23,10 +23,10 @@ namespace gimbal
  *   重力不能反推电机）。过渡先"准备"（大小 yaw 回中、枪管转到过渡俯仰、底盘转速降到 `spin_stop_rate` 以下），
  *   到位后折叠电机按梯形曲线走到目标，到达后误差在容差内保持 `settle_time_s` 才算完成。过渡中途改请求就从
  *   当前曲线位置掉头。
- * - 收纳锁零：完全收起（收起、空闲）时不瞄准，大 yaw、小 yaw 都回到零位（大 yaw 经目标曲线限速、取最近的零位），
- *   pitch 停在承托位，上装与底盘固连。大小 yaw 在零位容差 `settle_tolerance_rad` 以内保持 `settle_time_s` 后
- *   许可手动转向（`steer_permitted`，仲裁把 yaw 摇杆改给底盘的 wz）；任一偏离超过 `transition_tracking_tolerance_rad`
- *   持续 `transition_tracking_time_s` 就撤销，回到容差以内再保持够时间才重新许可。离开收起、空闲时立刻撤销。
+ * - 收纳航向保持（`heading_hold`）：完全收起（收起、空闲）时小 yaw 锁在零位、pitch 停在承托位，只有大 yaw
+ *   跟期望朝向（世界系，抵消底盘转动），底盘照常跟随。大 yaw 相对底盘不超过 `stowed_yaw_window_rad`
+ *   （`YawSplit::Input::limit_rad`，任何底盘模式都生效）：上装转到车尾一侧会与车体干涉，被外力带过去时期望朝向
+ *   照旧保留，底盘跟上后再回到朝向。
  * - 小陀螺只在展开锁止（`locked`）且请求展开时批准，否则改发 `FOLLOW`；收起前底盘还在转就先等它停下。
  *   锁止按实测确认：折叠电机在确认窗口里保持 `settle_time_s` 才算锁止（正常展开在过渡的到位保持里已经确认）。
  *   确认窗口是展开位往收起一侧 `settle_tolerance_rad`、往死点一侧取 `settle_tolerance_rad` 与 `deployed_limit_motor_rad`
@@ -35,8 +35,8 @@ namespace gimbal
  *   上电、重新使能时即使停在展开位，也要重新确认；离开展开、空闲（开始收起）时立刻撤销。
  *   失去锁止不自动收起，折叠照旧保持在展开位。
  * - 大小 yaw 的分配（跟随窗口、大 yaw 目标曲线、失步重同步、小 yaw 补偿）由 `YawSplit` 算，见那里的说明；
- *   只在展开、空闲与等底盘停转时瞄准（这两种时候折叠都在展开位，小 yaw 用展开的行程）。
- *   过渡期间（准备、移动、到位保持）与收纳时不瞄准：大 yaw 的期望朝向取零位，小 yaw 回中。
+ *   展开、空闲与等底盘停转时大小 yaw 一起瞄准（这两种时候折叠都在展开位，小 yaw 用展开的行程）；收纳航向保持时
+ *   只有大 yaw 跟朝向。过渡期间（准备、移动、到位保持）不跟朝向：大 yaw 的期望朝向取零位，小 yaw 回中。
  * - pitch 只在展开锁止（且请求展开）时跟瞄准：关节目标 = 瞄准俯仰 − 折叠角（测量电机角经四连杆正解），钳到展开的范围。
  *   其余时候 pitch 锁着、不接瞄准：收起时停在承托位（枪管保持 `transition_barrel_pitch_rad`，按名义收起位的折叠角算）；
  *   折叠变化的指令下发之后（等底盘停转、准备、移动、到位保持，包括中途掉头）以及展开了还没锁止时，
@@ -102,9 +102,10 @@ class FoldPosture final
         float deployed_limit_motor_rad; // 展开侧不许越过的折叠电机角（在展开位与死点之间，越过就撤销锁止）
         float fold_rate_rad_per_second; // 折叠电机过渡时的最大角速度
         float fold_acceleration_rad_per_second2;
-        float settle_tolerance_rad;        // 过渡各步"到位"的容差（关节角）
-        float settle_time_s;               // 折叠电机进容差后保持这么久才算完成
-        float follow_window_rad;           // FOLLOW 时 |θ| 的上限，θ = 大 yaw 关节角
+        float settle_tolerance_rad;  // 过渡各步"到位"的容差（关节角）
+        float settle_time_s;         // 折叠电机进容差后保持这么久才算完成
+        float follow_window_rad;     // FOLLOW 时 |θ| 的上限，θ = 大 yaw 关节角
+        float stowed_yaw_window_rad; // 收纳航向保持时 |θ| 的硬上限（防干涉），不随底盘模式放开
         float big_yaw_rate_rad_per_second; // 大 yaw 目标相对底盘的最大角速度
         float big_yaw_acceleration_rad_per_second2; // 大 yaw 目标的最大角加速度：靠近窗口边缘时按它提前刹车
         float big_yaw_resync_rad; // 大 yaw 目标与测量差超过它视为失步，目标曲线从测量值重新开始
@@ -155,15 +156,15 @@ class FoldPosture final
         float fold_rad;                       // 测量的折叠角（四连杆正解）
         float fold_ratio;                     // d折叠/d电机
         float follow_bound_rad;               // 这一拍大 yaw 允许的 |θ|
-        bool aiming;                          // 大小 yaw 在跟瞄准（过渡期间与收纳时为 false）
+        bool aiming;            // yaw 在跟期望朝向（展开瞄准或收纳航向保持；过渡期间为 false）
         bool pitch_free;        // pitch 在跟瞄准（只在展开锁止时）；为 false 时 pitch 锁着
         bool transition_paused; // 折叠移动因 pitch 或小 yaw 跟不上、底盘在转而停着
         bool fold_stalled;      // 折叠电机卡住，曲线停在卡住的位置，等折叠请求改变
         std::uint32_t fold_stall_count;
         bool locked; // 展开锁止已按实测确认（小陀螺只在这时批准）
         bool awaiting_lock; // 刚展开完成、首次锁止还在确认（最长 settle_timeout_s），小陀螺请求可以等着
-        Lock lock;            // 锁止的细分状态，给观测用
-        bool steer_permitted; // 收纳锁零已稳住：大小 yaw 在零位，允许底盘手动转向
+        Lock lock;         // 锁止的细分状态，给观测用
+        bool heading_hold; // 收纳航向保持：完全收起，只有大 yaw 跟朝向
     };
 
     /** 检查参数并初始化四连杆。无效时返回 false，状态不变。 */
@@ -195,7 +196,6 @@ class FoldPosture final
     void advance_profile(float goal, float dt) noexcept;
     [[nodiscard]] float goal_motor() const noexcept;
     void update_lock(float motor, float dt) noexcept;
-    void update_steer(const Measurement &measurement, float dt) noexcept;
 
     kinematics::FourBar four_bar_{};
     Parameters parameters_{};
@@ -214,8 +214,6 @@ class FoldPosture final
     Lock lock_{Lock::NOT_DEPLOYED};
     bool awaiting_lock_{false}; // 刚展开完成、还没锁止过
     float awaiting_lock_elapsed_s_{0.0F};
-    bool steer_{false};              // 收纳锁零已稳住，许可手动转向
-    float steer_elapsed_s_{0.0F};    // 零位判据与 steer_ 不一致（该许可或该撤销）的持续时间
     bool paused_{false};             // 折叠曲线因跟踪误差停着
     float tracking_elapsed_s_{0.0F}; // 跟踪误差与 paused_ 不一致（该停或该走）的持续时间
     float stowed_fold_rad_{0.0F};    // 名义收起位的折叠角

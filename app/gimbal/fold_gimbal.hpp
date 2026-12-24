@@ -42,7 +42,9 @@ namespace gimbal
  * - 目标：世界系 yaw、pitch。HOLD 不变；RATE 每份新姿态积分，yaw 目标离枪管当前指向不超过 `maximum_yaw_lead_rad`
  *  （大 yaw 等底盘时不越积越多）；ABSOLUTE 朝指令目标平滑，每拍最多走 `maximum_target_rate × dt`。
  *   pitch 被形态范围钳住时把钳完的值写回（摇杆一直推也不积分饱和），这一拍不加 pitch 前馈。
- *   大小 yaw 不瞄准（折叠过渡、收纳锁零）时 yaw 目标每拍写回枪管当前指向，展开后从实测朝向开始瞄准。
+ *   收纳航向保持（`FoldPosture` 的 `heading_hold`）时 yaw 目标的角速度限到 `stowed_yaw_rate_rad_per_second`、
+ *   角速度的变化限到 `stowed_yaw_acceleration_rad_per_second2`（底盘跟得上，大 yaw 不贴着收纳窗口），ABSOLUTE 不跟。
+ *   yaw 不跟朝向（折叠过渡）时 yaw 目标每拍写回枪管当前指向，展开、收起后都从实测朝向开始。
  * - 出力：`FoldPosture` 给四个关节的目标，每个关节一个控制律（关节空间，按编码器与电机的角速度反馈），加
  *   `SerialChain` 算的重力前馈（折叠电机乘四连杆传动比），钳到 `torque_limit_newton_meter`（不超过关节能力）。
  *   控制律按 `law[i]` 选：0 是 `AxisLoop`（串级 PID，冻结，验收后删），1 是 `JointLqrEso`（LQR + ESO，
@@ -53,8 +55,8 @@ namespace gimbal
  *   折叠电机的卡住由 `FoldPosture` 判（`fold_stalled`）。
  * - 观测：每轮发布 `gimbal.state`：yaw 关节是大 yaw（底盘跟随把它拉向 0）；`spin_permitted` 只在正在出力、
  *   展开锁止且姿态管理空闲（没有在收起、没有在等底盘停转）时为真，仲裁据此批准小陀螺；`spin_pending` 在正在出力、
- *   正在展开时为真，仲裁让这期间的小陀螺请求等着；`steer_permitted` 在正在出力、收纳锁零稳住时为真，
- *   仲裁据此把 yaw 摇杆改给底盘的 wz。
+ *   正在展开时为真，仲裁让这期间的小陀螺请求等着；`heading_hold` 在正在出力、收纳航向保持时为真，
+ *   仲裁据此不接自瞄、yaw 摇杆用收纳的灵敏度。
  * - 调试接口：四个控制律的参数是 `param::Group<Tunable>`，下一份新姿态时统一检查、统一生效，无效时整块拒绝。
  *
  * @note 在拥有这条 CAN 总线的任务里使用（收 → 仲裁 → 算 → 安全门 → 发）。能力零 RTOS。
@@ -306,7 +308,9 @@ class FoldGimbal final
         Chain::Config chain; // 关节顺序同上，折叠一级是折叠角（不是电机角）；基座是底盘系
         std::array<float, JOINT_COUNT> torque_limit_newton_meter; // 关节侧，不超过关节的 maximum_torque_newton_meter()
         float maximum_target_rate;                                // rad/s，ABSOLUTE 平滑与 RATE 的角速度上限
-        float maximum_yaw_lead_rad;               // RATE：yaw 目标最多领先枪管当前指向这么多
+        float maximum_yaw_lead_rad;                    // RATE：yaw 目标最多领先枪管当前指向这么多
+        float stowed_yaw_rate_rad_per_second;          // 收纳航向保持：yaw 目标的角速度上限
+        float stowed_yaw_acceleration_rad_per_second2; // 收纳航向保持：yaw 目标角速度每秒最多变这么多
         float pitch_deceleration_rad_per_second2; // pitch 跟瞄准时往展开范围端点走，按这个减速度提前减速
         StallGuard::Parameters stall; // 大小 yaw 与 pitch 的卡滞判定（折叠电机由 FoldPosture 管）
         hal::os::Microseconds attitude_timeout_us; // 姿态这么久没更新就停
@@ -360,7 +364,7 @@ class FoldGimbal final
         bool fold_stalled; // 折叠电机卡住：停在卡住的位置，等折叠请求改变
         bool spin_permitted;
         bool spin_pending;      // 正在展开，展开完就许可小陀螺
-        bool steer_permitted;   // 收纳锁零稳住了，yaw 摇杆转底盘（同 gimbal.state）
+        bool heading_hold;      // 收纳航向保持（同 gimbal.state）
         FoldPosture::Lock lock; // 展开锁止的细分状态：一直停在 CONFIRMING 就是折叠没到位或卡住
         // 关节（顺序同上）
         std::array<float, JOINT_COUNT> joint_rad;
@@ -433,6 +437,7 @@ class FoldGimbal final
     [[nodiscard]] Derived derive() const noexcept;
     [[nodiscard]] topics::command::GimbalMode current_command_mode(hal::os::Microseconds now) const noexcept;
     void apply_target(topics::command::GimbalMode command_mode, const Derived &derived) noexcept;
+    [[nodiscard]] float holding_rate(float wanted) noexcept;
     [[nodiscard]] DisableReason stop_reason(hal::os::Microseconds now) const noexcept;
     [[nodiscard]] bool all_joints_enabled() const noexcept;
     [[nodiscard]] bool command_torque() noexcept;
@@ -491,6 +496,7 @@ class FoldGimbal final
     float yaw_target_rad_{0.0F};
     float pitch_target_rad_{0.0F};
     float yaw_rate_feedforward_{0.0F};
+    float holding_rate_{0.0F}; // 收纳航向保持时 yaw 目标的角速度；不在保持时为 0，进入保持从 0 起步
     float pitch_rate_feedforward_{0.0F};
     std::array<float, JOINT_COUNT> torque_{};
     std::array<float, JOINT_COUNT> gravity_{};

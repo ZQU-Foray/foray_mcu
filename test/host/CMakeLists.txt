@@ -401,7 +401,7 @@ host_test(arbiter NO_TEST
 foreach(scenario
         run_baseline pc_direct_arm pc_direct_engage pc_direct_estop failsafe input_timeout auto_aim no_engage
         pc_invalid manual engage_range engage_wrap engage_jump toggle toggle_initial manual_clamp idle extrapolate
-        chassis_drive chassis_modes spin_interlock spin_latch chassis_clamp chassis_disabled chassis_pc_direct chassis_lock steer
+        chassis_drive chassis_modes spin_interlock spin_latch chassis_clamp chassis_disabled chassis_pc_direct chassis_lock heading_hold
         engage_without_fire arm_confirm pc_stale_wrap reject)
     add_test(NAME arbiter_${scenario} COMMAND test_arbiter ${scenario})
 endforeach()
@@ -425,7 +425,7 @@ endforeach()
 host_test(fold_gimbal NO_TEST
     SOURCES unit/gimbal/fold_gimbal_test.cpp
     LINK app_gimbal driver_motor_dji platform_mock)
-foreach(scenario enable gravity tilt spin_permitted steer rate_limits tuning reject lqr feedback_loss uncalibrated
+foreach(scenario enable gravity tilt spin_permitted stowed rate_limits tuning reject lqr feedback_loss uncalibrated
         excitation excitation_posture excitation_fold stall)
     add_test(NAME fold_gimbal_${scenario} COMMAND test_fold_gimbal ${scenario})
 endforeach()

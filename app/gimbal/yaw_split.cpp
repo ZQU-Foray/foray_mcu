@@ -112,7 +112,7 @@ void YawSplit::step_big_yaw(const Input &input, float dt, Output &output) noexce
     }
 
     // ---- 大 yaw：期望朝向钳到跟随窗口，目标展开到测量值附近 ----
-    const float bound = follow_bound_rad_;
+    const float bound = std::min(follow_bound_rad_, std::max(input.limit_rad, 0.0F));
     const float theta_target = std::min(std::max(input.heading_rad, -bound), bound);
     const bool big_clamped = theta_target != input.heading_rad;
     // 曲线朝 θ* 走：剩余距离能刹住的速度加上目标本身的角速度，再按最大速度、最大加速度限制
@@ -144,7 +144,7 @@ void YawSplit::step_big_yaw(const Input &input, float dt, Output &output) noexce
     }
     output.big_yaw_rad = big_reference_rad_;
     output.big_yaw_rate = big_reference_rate_;
-    output.follow_bound_rad = follow_bound_rad_;
+    output.follow_bound_rad = bound;
 }
 
 void YawSplit::small_yaw(const Input &input, float minimum_rad, float maximum_rad, Output &output) noexcept

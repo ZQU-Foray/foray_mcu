@@ -106,6 +106,7 @@ bool FoldGimbal::init(const Config &config) noexcept
         }
     }
     if (!positive(p.maximum_target_rate) || !positive(p.maximum_yaw_lead_rad) ||
+        !positive(p.stowed_yaw_rate_rad_per_second) || !positive(p.stowed_yaw_acceleration_rad_per_second2) ||
         !positive(p.pitch_deceleration_rad_per_second2) || !StallGuard::valid(p.stall) || p.attitude_timeout_us == 0U ||
         p.enable_timeout_us == 0U || p.command_timeout_us == 0U || !inertia_valid(p.inertia))
     {
@@ -152,6 +153,7 @@ bool FoldGimbal::init(const Config &config) noexcept
     yaw_target_rad_ = 0.0F;
     pitch_target_rad_ = 0.0F;
     yaw_rate_feedforward_ = 0.0F;
+    holding_rate_ = 0.0F;
     pitch_rate_feedforward_ = 0.0F;
     torque_.fill(0.0F);
     gravity_.fill(0.0F);
@@ -443,13 +445,37 @@ void FoldGimbal::enter_running(const Derived &derived) noexcept
     yaw_target_rad_ = derived.barrel_yaw_rad;
     pitch_target_rad_ = derived.barrel_pitch_rad;
     yaw_rate_feedforward_ = 0.0F;
+    holding_rate_ = 0.0F;
     pitch_rate_feedforward_ = 0.0F;
     mode_ = Mode::RUNNING;
+}
+
+float FoldGimbal::holding_rate(float wanted) noexcept
+{
+    const Parameters &p = config_.parameters;
+    const float limited = math::limit(wanted, -p.stowed_yaw_rate_rad_per_second, p.stowed_yaw_rate_rad_per_second);
+    const float change = p.stowed_yaw_acceleration_rad_per_second2 * dt_seconds_;
+    holding_rate_ = math::limit(limited, holding_rate_ - change, holding_rate_ + change);
+    return holding_rate_;
 }
 
 void FoldGimbal::apply_target(topics::command::GimbalMode command_mode, const Derived &derived) noexcept
 {
     const float maximum = config_.parameters.maximum_target_rate;
+    // 收纳航向保持（上一拍姿态管理的结果）：yaw 目标限角速度、角加速度，不跟 ABSOLUTE
+    const bool holding = posture_output_.heading_hold;
+    if (!holding)
+    {
+        // 收展时 yaw 目标每拍写回实测，平时的前馈可能是陈旧的限速值：保持从 0 起步，不接着它减速
+        holding_rate_ = 0.0F;
+    }
+    if (holding && command_mode == topics::command::GimbalMode::ABSOLUTE)
+    {
+        yaw_rate_feedforward_ = holding_rate(0.0F);
+        yaw_target_rad_ = math::wrap_pi(yaw_target_rad_ + yaw_rate_feedforward_ * dt_seconds_);
+        pitch_rate_feedforward_ = 0.0F;
+        return;
+    }
     switch (command_mode)
     {
     case topics::command::GimbalMode::HOLD:
@@ -459,11 +485,15 @@ void FoldGimbal::apply_target(topics::command::GimbalMode command_mode, const De
 
     case topics::command::GimbalMode::RATE:
     {
-        yaw_rate_feedforward_ = math::limit(command_message_.yaw_rate, -maximum, maximum);
+        const float yaw_rate = math::limit(command_message_.yaw_rate, -maximum, maximum);
+        yaw_rate_feedforward_ = holding ? holding_rate(yaw_rate) : yaw_rate;
         pitch_rate_feedforward_ = math::limit(command_message_.pitch_rate, -maximum, maximum);
         yaw_target_rad_ = math::wrap_pi(yaw_target_rad_ + yaw_rate_feedforward_ * dt_seconds_);
         // 大 yaw 被跟随窗口限着、小 yaw 到了行程时枪管追不上：目标最多领先这么多，摇杆一直推也不越积越多
-        const float lead_limit = config_.parameters.maximum_yaw_lead_rad;
+        // 收纳航向保持时最多领先收纳窗口那么多：底盘被挡住时松杆后不会再多转一大段
+        const float lead_limit = holding ? std::min(config_.parameters.maximum_yaw_lead_rad,
+                                                    config_.parameters.posture.stowed_yaw_window_rad)
+                                         : config_.parameters.maximum_yaw_lead_rad;
         const float lead = math::wrap_pi(yaw_target_rad_ - derived.barrel_yaw_rad);
         if (std::fabs(lead) > lead_limit)
         {
@@ -471,6 +501,7 @@ void FoldGimbal::apply_target(topics::command::GimbalMode command_mode, const De
             if (yaw_rate_feedforward_ * lead > 0.0F)
             {
                 yaw_rate_feedforward_ = 0.0F;
+                holding_rate_ = 0.0F;
             }
         }
         pitch_target_rad_ += pitch_rate_feedforward_ * dt_seconds_;
@@ -530,6 +561,7 @@ void FoldGimbal::run(hal::os::Microseconds now, const Derived &derived) noexcept
     request.yaw_rate = yaw_rate_feedforward_;
     request.pitch_rate = pitch_rate_feedforward_;
     const float previous_pitch = posture_output_.joints[FoldPosture::PITCH].angle_rad;
+    const bool was_holding = posture_output_.heading_hold;
     if (!posture_.step(request, derived.posture, dt_seconds_, posture_output_))
     {
         disable(DisableReason::POSTURE_FAILED);
@@ -557,9 +589,10 @@ void FoldGimbal::run(hal::os::Microseconds now, const Derived &derived) noexcept
         pitch_target_rad_ = achieved + derived.tilt_rad;
         pitch_rate_feedforward_ = 0.0F;
     }
-    // 大小 yaw 不瞄准（折叠过渡、收纳锁零）：yaw 目标每拍写回当前枪管指向，摇杆、自瞄都不累积，
-    // 展开后从实测朝向开始瞄准，不会转回收起之前的方向
-    if (!posture_output_.aiming)
+    // 大小 yaw 不瞄准（折叠过渡）：yaw 目标每拍写回当前枪管指向，摇杆、自瞄都不累积，
+    // 展开后从实测朝向开始瞄准，不会转回收起之前的方向。进入收纳航向保持的那一拍也写回：
+    // 这一拍按上一拍的姿态还朝自瞄目标走了一步，保持要从实测朝向开始
+    if (!posture_output_.aiming || (posture_output_.heading_hold && !was_holding))
     {
         yaw_target_rad_ = derived.barrel_yaw_rad;
         yaw_rate_feedforward_ = 0.0F;
@@ -751,7 +784,7 @@ bool FoldGimbal::run_excitation(const Derived &derived) noexcept
     pitch_rate_feedforward_ = 0.0F;
     posture_output_.aiming = false;
     posture_output_.pitch_free = false;
-    posture_output_.steer_permitted = false;
+    posture_output_.heading_hold = false;
     posture_output_.transition_paused = false;
     posture_output_.follow_bound_rad = math::PI;
     float fold = 0.0F;
@@ -877,8 +910,8 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
     state.chassis_inhibited = engaged;
     // 撤力时、折叠收展过程中不许跟随：撤力的大 yaw 会被底盘带着走；收展时底盘不该转
     state.follow_permitted = running && !engaged && posture_output_.stage == FoldPosture::Stage::IDLE;
-    // 收纳锁零稳住了：仲裁把 yaw 摇杆改给底盘的 wz
-    state.steer_permitted = running && !engaged && posture_output_.steer_permitted;
+    // 收纳航向保持：仲裁不接自瞄、yaw 摇杆用收纳的灵敏度
+    state.heading_hold = running && !engaged && posture_output_.heading_hold;
     state.timestamp_us = now;
     state_publisher_.publish(state);
 
@@ -908,7 +941,7 @@ void FoldGimbal::finish(hal::os::Microseconds now, const Derived &derived) noexc
     report_.fold_stalled = posture_output_.fold_stalled;
     report_.spin_permitted = spin_permitted_;
     report_.spin_pending = spin_pending_;
-    report_.steer_permitted = state.steer_permitted;
+    report_.heading_hold = state.heading_hold;
     report_.lock = posture_output_.lock;
     for (std::size_t joint = 0U; joint < JOINT_COUNT; ++joint)
     {

@@ -13,7 +13,7 @@ C++（test_infantry_sil 的遥控模式）跑固件的 Remote、Arbiter、Safety
 
 操作同哨兵（drive_sentry.py），另外第四个拨杆上档展开、下档收起；小陀螺要先展开。
 内置剧本在哨兵的基础上加了：展开 → 小陀螺 → 跟随 → 收起，--check 核对展开后批准小陀螺、收起时拒绝；
-收起时右摇杆 x 转底盘（收纳转向），核对底盘转起来、大小 yaw 留在零位。
+收起时右摇杆 x 转大 yaw 的朝向、底盘跟随过来（收纳航向保持），核对底盘转起来、大 yaw 不出收纳窗口、小 yaw 留在零位。
 默认加上关节摩擦、力矩延迟、量化与陀螺噪声（realism.py），--ideal 关掉。窗口里点 Reset 相当于整车断电重启。
 """
 
@@ -115,9 +115,9 @@ class RemoteDemo(sim.Demo):
         self.deployed_spin = 0.0
         self.stowed_spin = 0.0
         self.deployed_seen = False
-        # 收纳转向：收起时右摇杆 x 转底盘，大小 yaw 锁在零位
-        self.stowed_lock = [0.0, 0.0]
-        self.stowed_steer = 0.0
+        # 收纳航向保持：收起时右摇杆 x 转大 yaw 的朝向，底盘跟随；|θ|、|小 yaw| 最多多少
+        self.stowed_extent = [0.0, 0.0]
+        self.stowed_turn = 0.0
 
     def start_sil(self) -> Process | BoardPair:
         if self.link is not None:
@@ -182,18 +182,18 @@ class RemoteDemo(sim.Demo):
                 self.deployed_spin = max(self.deployed_spin, abs(wz))
         elif reply.fold == STOWED and self.status.switches[1] == 3:
             self.stowed_spin = max(self.stowed_spin, float(reply.mode == sim.SPIN))
-        # 底盘真在转才算收纳转向（使能后大 yaw 回零位、还没批准时也是 FREE，但 wz 为 0）
-        if (
-            reply.fold == STOWED
-            and reply.stage == 0
-            and reply.mode == sim.FREE
-            and abs(wz) > 0.3
-        ):
-            self.stowed_lock[0] = max(
-                self.stowed_lock[0], abs(sim.wrap(self.q("big_yaw")))
+        # 收纳航向保持：收起、空闲、正在出力
+        if reply.fold == STOWED and reply.stage == 0 and reply.valid:
+            self.stowed_extent[0] = max(
+                self.stowed_extent[0], abs(sim.wrap(self.q("big_yaw")))
             )
-            self.stowed_lock[1] = max(self.stowed_lock[1], abs(self.q("small_yaw")))
-            self.stowed_steer = max(self.stowed_steer, abs(wz))
+            # 小 yaw 只看底盘在转的时候：使能后小 yaw 从掉电时漂到的位置回中，那段不算
+            if reply.mode == sim.FOLLOW and abs(wz) > 0.3:
+                self.stowed_extent[1] = max(
+                    self.stowed_extent[1], abs(self.q("small_yaw"))
+                )
+            if reply.mode == sim.FOLLOW:
+                self.stowed_turn = max(self.stowed_turn, abs(wz))
         return reply
 
     def describe(self) -> str:
@@ -223,17 +223,19 @@ def check(demo: RemoteDemo, seconds: float, fold: bool) -> int:
             problems.append(f"展开后小陀螺转得太慢：{demo.deployed_spin:.2f} rad/s")
         if demo.stowed_spin:
             problems.append("收起时批准了小陀螺")
-        if demo.stowed_steer < 0.5:
+        if demo.stowed_turn < 0.5:
             problems.append(
-                f"收起时推右摇杆 x，底盘没转起来：{demo.stowed_steer:.2f} rad/s"
+                f"收起时推右摇杆 x，底盘没跟着转起来：{demo.stowed_turn:.2f} rad/s"
             )
-        if max(demo.stowed_lock) > sim.STOWED_LOCK_LIMIT:
-            problems.append("收纳转向时大小 yaw 离开了零位")
+        if demo.stowed_extent[0] > sim.STOWED_WINDOW + 0.02:
+            problems.append("收纳航向保持时大 yaw 超出了收纳窗口")
+        if demo.stowed_extent[1] > sim.STOWED_SMALL_LIMIT:
+            problems.append("收纳航向保持时小 yaw 离开了零位")
         print(
             f"展开后小陀螺最快 {demo.deployed_spin:.2f} rad/s；收起时请求小陀螺"
-            f"{'被批准' if demo.stowed_spin else '被拒绝'}；收纳转向最快 {demo.stowed_steer:.2f} rad/s，"
-            f"大 yaw 离零位最多 {math.degrees(demo.stowed_lock[0]):.2f}°、"
-            f"小 yaw {math.degrees(demo.stowed_lock[1]):.2f}°"
+            f"{'被批准' if demo.stowed_spin else '被拒绝'}；收起时底盘跟着转最快 {demo.stowed_turn:.2f} rad/s，"
+            f"|θ| 最多 {math.degrees(demo.stowed_extent[0]):.2f}°、"
+            f"小 yaw 离零位最多 {math.degrees(demo.stowed_extent[1]):.2f}°"
         )
         for problem in problems:
             print("失败：" + problem)

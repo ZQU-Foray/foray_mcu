@@ -111,11 +111,13 @@ struct ManualAim
     float yaw_rate_full_scale;   // rad/s
     float pitch_rate_full_scale; // rad/s
     float maximum_rate;          // rad/s，正数
+    // rad/s：云台报 heading_hold（收纳航向保持）时 yaw 摇杆满量程对应的角速度，0 表示沿用 yaw_rate_full_scale
+    float stowed_yaw_rate_full_scale{0.0F};
 };
 
 /**
- * 底盘：哪根摇杆管前后、哪根管左右，满量程对应的速度（带符号，云台系），合速度上限，小陀螺的自转速度，
- * 以及收纳转向时 yaw 摇杆（`ManualAim::yaw_stick`）满量程对应的 wz。合速度超过上限时 vx、vy 等比例缩，方向不变。
+ * 底盘：哪根摇杆管前后、哪根管左右，满量程对应的速度（带符号，云台系），合速度上限，小陀螺的自转速度。
+ * 合速度超过上限时 vx、vy 等比例缩，方向不变。
  */
 struct ChassisDrive
 {
@@ -125,8 +127,6 @@ struct ChassisDrive
     float vy_full_scale; // m/s，向左为正
     float maximum_speed; // m/s，正数
     float spin_rate;     // rad/s，SPIN 时的 wz，逆时针为正
-    // rad/s，带符号：云台报 steer_permitted 时 yaw 摇杆满量程对应的 wz（FREE），逆时针为正。0 表示不用这个功能
-    float steer_rate_full_scale{0.0F};
 };
 
 /** 来自 profile 的参数（params.hpp）。 */
@@ -164,7 +164,7 @@ struct Report
     topics::command::GimbalMode mode;
     topics::command::ChassisMode chassis_mode;
     bool chassis_locked;            // CHASSIS_LOCK 成立
-    bool steering;                  // 收纳转向：yaw 摇杆给底盘的 wz（云台报 steer_permitted）
+    bool heading_hold;              // 云台报收纳航向保持：不接自瞄，yaw 摇杆用收纳灵敏度
     bool yaw_joint_valid;           // 收到过 gimbal.state 且关节角可信；为假时底盘指令是 DISABLED
     std::uint32_t release_count;    // 从"没运行"变成"运行"的次数
     std::uint32_t stop_count;       // 从"运行"变成"没运行"的次数
@@ -196,9 +196,8 @@ struct Report
  *   `gimbal.state.spin_permitted`：折叠云台收起时不许小陀螺；被拒绝或撤回过的请求要拨开再拨回来，
  *   云台报 `spin_pending`（正在展开）期间的请求不算被拒绝，等展开完就批准），
  *   速度来自 `ChassisDrive` 的两根摇杆，SPIN 的 wz 是 `spin_rate`，FOLLOW 与 FREE 的 wz 为 0。
- * - 收纳转向：云台报 `steer_permitted`（折叠云台收起、大小 yaw 稳在零位）且 `steer_rate_full_scale` 不为 0 时，
- *   底盘指令是 FREE，wz = yaw 摇杆 × `steer_rate_full_scale`（优先于 FREE、FOLLOW，SPIN 这时本来就不许可）；
- *   云台指令是 RATE 且 yaw 角速度为 0，不进入自瞄接管。云台撤销许可的下一轮就回到原来的规则（过渡中 wz = 0）。
+ * - 收纳航向保持：云台报 `heading_hold`（折叠云台完全收起）时不进入自瞄接管（已接管的下一轮退出），
+ *   yaw 摇杆满量程换成 `stowed_yaw_rate_full_scale`；底盘照常按 `follow_permitted` 跟随。
  *   θ、θ̇ 取 `gimbal.state` 的 yaw 关节（θ 回绕到 (−π, π]），DISABLED 时也照填。
  *
  * @note 在 gimbal 任务里、云台之前调用：急停当轮生效，自瞄目标不走长周期。
@@ -224,7 +223,7 @@ class Arbiter final
     [[nodiscard]] float engage_error() const noexcept;
     [[nodiscard]] float manual_rate(std::size_t stick, float full_scale) const noexcept;
     [[nodiscard]] bool sticks_centered() const noexcept;
-    [[nodiscard]] bool steering() const noexcept;
+    [[nodiscard]] bool heading_hold() const noexcept;
     void update_arm(hal::os::Microseconds now, bool pc_direct) noexcept;
     void publish_stop(hal::os::Microseconds now) noexcept;
     void publish_command(hal::os::Microseconds now) noexcept;

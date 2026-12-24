@@ -479,7 +479,8 @@ void DualYawGimbal::run(hal::os::Microseconds now, const Derived &derived) noexc
                                     math::wrap_pi(yaw_target_rad_ - derived.chassis_yaw_rad),
                                     yaw_rate_feedforward_ - derived.chassis_yaw_rate,
                                     derived.angle_rad[BIG_YAW],
-                                    derived.rate[BIG_YAW]};
+                                    derived.rate[BIG_YAW],
+                                    math::PI};
     YawSplit::Output yaw_output{};
     yaw_split_.step_big_yaw(yaw_input, dt_seconds_, yaw_output);
     const Range &small_range = config_.parameters.small_yaw_range;

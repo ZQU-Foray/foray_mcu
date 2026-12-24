@@ -5,8 +5,8 @@
 // - 云台：固件里的能力 gimbal::FoldGimbal（折叠两态、小陀螺联锁、跟随窗口、世界系瞄准、关节空间闭环与重力前馈）。
 //   四个关节经 device::JointLink 接到仿真的电机上；imu.attitude 由 MuJoCo 大 yaw 刚体的姿态与角速度给出
 //  （板载 IMU 与大 yaw 固连），command.gimbal、command.chassis 由本程序按仲裁的规则发布；
-// - 仲裁：只模拟小陀螺联锁（请求 SPIN 而 gimbal.state.spin_permitted 为假时按 FOLLOW）与收纳转向
-//  （gimbal.state.steer_permitted 为真时按 FREE，wz 取输入行里的 wz）；
+// - 仲裁：只模拟小陀螺联锁（请求 SPIN 而 gimbal.state.spin_permitted 为假时按 FOLLOW）与收纳航向保持
+//  （gimbal.state.heading_hold 为真时云台指令改发 RATE，yaw 角速度取输入行里的瞄准角速度，不接 ABSOLUTE）；
 // - 底盘：两路模拟 CAN → DjiMotor → SwerveChassis → 控制帧 → 关节力矩，指令 500 Hz，控制 1 kHz。
 //
 // 协议（空格分隔的文本，一问一答）：
@@ -97,7 +97,8 @@ FoldPosture::Parameters posture_parameters()
     p.fold_acceleration_rad_per_second2 = 12.0F;
     p.settle_tolerance_rad = 0.03F;
     p.settle_time_s = 0.15F;
-    p.follow_window_rad = 0.6F;                     // 约 34°，待定
+    p.follow_window_rad = 0.6F;                                                              // 约 34°，待定
+    p.stowed_yaw_window_rad = infantry_gimbal_profile::GIMBAL.posture.stowed_yaw_window_rad; // 同 profile
     p.big_yaw_rate_rad_per_second = 6.0F;           // 大 yaw 目标相对底盘
     p.big_yaw_acceleration_rad_per_second2 = 12.0F; // 带着整个上装，力矩够得着的角加速度
     p.big_yaw_resync_rad = 1.57F;                   // 差 90° 视为失步
@@ -159,6 +160,8 @@ FoldGimbal::Parameters gimbal_parameters()
     p.torque_limit_newton_meter = TORQUE_LIMIT;
     p.maximum_target_rate = 6.0F;
     p.maximum_yaw_lead_rad = 1.57F;
+    p.stowed_yaw_rate_rad_per_second = infantry_gimbal_profile::GIMBAL.stowed_yaw_rate_rad_per_second; // 同 profile
+    p.stowed_yaw_acceleration_rad_per_second2 = infantry_gimbal_profile::GIMBAL.stowed_yaw_acceleration_rad_per_second2;
     p.pitch_deceleration_rad_per_second2 = 10.0F;
     p.stall = infantry_gimbal_profile::GIMBAL.stall; // 卡滞判定同 profile
     p.attitude_timeout_us = 10000U;
@@ -936,12 +939,10 @@ class Sil
         {
             mode = ChassisMode::FOLLOW;
         }
-        // 收纳转向：云台锁在零位，剧本的 wz 就是 yaw 摇杆给的转向
-        const bool steering = mode != ChassisMode::SPIN && updated && state.steer_permitted;
-        const bool follow_blocked = !steering && mode == ChassisMode::FOLLOW && !(updated && state.follow_permitted);
-        if (steering || follow_blocked)
+        const bool follow_blocked = mode == ChassisMode::FOLLOW && !(updated && state.follow_permitted);
+        if (follow_blocked)
         {
-            mode = ChassisMode::FREE; // 收纳转向，或云台撤力、折叠在收展：只平移
+            mode = ChassisMode::FREE; // 云台撤力或折叠在收展：只平移
         }
         if (state.chassis_inhibited)
         {
@@ -954,6 +955,12 @@ class Sil
         command.pitch_rad = in.aim_pitch;
         command.yaw_rate = in.aim_yaw_rate;
         command.pitch_rate = in.aim_pitch_rate;
+        if (updated && state.heading_hold)
+        {
+            // 收纳航向保持：仲裁不接自瞄，只发手动角速度
+            command.mode = topics::command::GimbalMode::RATE;
+            command.pitch_rate = 0.0F;
+        }
         command.deploy = in.deploy > 0.5F;
         command.timestamp_us = now;
         command_.publish(command);
