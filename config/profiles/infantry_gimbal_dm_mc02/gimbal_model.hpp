@@ -18,12 +18,12 @@ inline constexpr gimbal::FoldGimbal::Chain::Config GIMBAL_CHAIN = []
     config.joints[0].position = {-1.83800201e-09F, 6.56441384e-09F, 0.0209000309F};
     config.joints[0].rotation = math::Matrix3{{1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F}};
     config.joints[0].axis = {0.0F, 0.0F, 1.0F};
-    config.links[0] = kinematics::ChainLink{4.31627164F, {-0.0244437533F, -0.00678398321F, 0.0505217864F}};
+    config.links[0] = kinematics::ChainLink{4.32287164F, {-0.0244463471F, -0.00687982588F, 0.0504742846F}};
     // small_yaw
     config.joints[1].position = {0.114998504F, 1.84450313e-06F, 0.0454629955F};
     config.joints[1].rotation = math::Matrix3{{1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F}};
     config.joints[1].axis = {0.0F, 0.0F, 1.0F};
-    config.links[1] = kinematics::ChainLink{0.804302027F, {-0.0264923957F, 0.00416500093F, 0.0328786013F}};
+    config.links[1] = kinematics::ChainLink{0.807602027F, {-0.0266003741F, 0.0041629262F, 0.0329201102F}};
     // fold
     config.joints[2].position = {1.10504377e-06F, 0.00279813596F, 0.039537454F};
     config.joints[2].rotation = math::Matrix3{{1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F}};
@@ -33,7 +33,7 @@ inline constexpr gimbal::FoldGimbal::Chain::Config GIMBAL_CHAIN = []
     config.joints[3].position = {-0.107512368F, -0.00225F, 0.0532997667F};
     config.joints[3].rotation = math::Matrix3{{1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F}};
     config.joints[3].axis = {0.0F, 1.0F, 0.0F};
-    config.links[3] = kinematics::ChainLink{1.24550386F, {0.0496486333F, 0.00466290442F, 0.00112203034F}};
+    config.links[3] = kinematics::ChainLink{1.24880386F, {0.0493815424F, 0.00464822838F, 0.00111026613F}};
     return config;
 }();
 
@@ -59,23 +59,23 @@ inline constexpr gimbal::FoldGimbal::InertiaTable GIMBAL_INERTIA = []
 {
     gimbal::FoldGimbal::InertiaTable table{};
     table.motor_rad[0] = 0.0F;
-    table.inertia[0] = {0.0890464449F, 0.0219804864F, 0.00317202838F, 0.022061865F};
+    table.inertia[0] = {0.0891632257F, 0.0220755304F, 0.00317735295F, 0.0220719688F};
     table.motor_rad[1] = 0.335F;
-    table.inertia[1] = {0.0900163837F, 0.0209395521F, 0.00369461448F, 0.022061865F};
+    table.inertia[1] = {0.0901315082F, 0.021028279F, 0.00370201913F, 0.0220719688F};
     table.motor_rad[2] = 0.67F;
-    table.inertia[2] = {0.091597097F, 0.0196141543F, 0.00448738057F, 0.022061865F};
+    table.inertia[2] = {0.0917102853F, 0.0196942805F, 0.00449762768F, 0.0220719688F};
     table.motor_rad[3] = 1.005F;
-    table.inertia[3] = {0.0941417466F, 0.0181254589F, 0.0054330108F, 0.022061865F};
+    table.inertia[3] = {0.0942530996F, 0.0181945586F, 0.00544602962F, 0.0220719688F};
     table.motor_rad[4] = 1.34F;
-    table.inertia[4] = {0.0980104837F, 0.0168129957F, 0.00624297445F, 0.022061865F};
+    table.inertia[4] = {0.0981208996F, 0.0168693972F, 0.00625745344F, 0.0220719688F};
     table.motor_rad[5] = 1.675F;
-    table.inertia[5] = {0.103351729F, 0.0161358008F, 0.00654409512F, 0.022061865F};
+    table.inertia[5] = {0.103463041F, 0.0161794729F, 0.00655783433F, 0.0220719688F};
     table.motor_rad[6] = 2.01F;
-    table.inertia[6] = {0.109791756F, 0.0163877215F, 0.00593979504F, 0.022061865F};
+    table.inertia[6] = {0.109906198F, 0.0164205447F, 0.00595032019F, 0.0220719688F};
     table.motor_rad[7] = 2.345F;
-    table.inertia[7] = {0.116067147F, 0.0173636688F, 0.00411577885F, 0.022061865F};
+    table.inertia[7] = {0.116186034F, 0.0173889983F, 0.00412084182F, 0.0220719688F};
     table.motor_rad[8] = 2.68F;
-    table.inertia[8] = {0.11943756F, 0.0180981398F, 0.00203349366F, 0.022061865F};
+    table.inertia[8] = {0.119559241F, 0.0181203753F, 0.00203351211F, 0.0220719688F};
     return table;
 }();
 
