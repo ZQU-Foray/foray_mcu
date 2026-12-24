@@ -27,11 +27,14 @@ inline constexpr std::array<device::JointMechanics, 4> WHEEL_MECHANICS = []
         wheel.command_timeout_us = 3000U;
         wheel.maximum_torque_newton_meter = WHEEL_MAXIMUM_TORQUE_NEWTON_METER;
     }
-    // 方向：轮子正转时，轮心要朝下面 CHASSIS 里写的 direction_rad 走。架空轮子逐个标定
-    p[0].direction = 1; // 左上（ID 1）
-    p[1].direction = 1; // 左下（ID 2）
-    p[2].direction = 1; // 右下（ID 3）
-    p[3].direction = 1; // 右上（ID 4）
+    // 方向：轮子正转时，轮心要朝下面 CHASSIS 里写的 direction_rad（绕车体逆时针的切向）走。
+    // 负责人 2026-12-23：电机 ID 与安装方向同步兵。步兵装车标定（左侧电机正转车向前、右侧向后）说明电机正转
+    // 是绕"指向车外的轴"右手转；全向轮的轴指向车外的对角线，这样转时轮心走顺时针切向，所以四个都取 −1。
+    // 推导值，架空逐个核对一次
+    p[0].direction = -1; // 左上（ID 1）
+    p[1].direction = -1; // 左下（ID 2）
+    p[2].direction = -1; // 右下（ID 3）
+    p[3].direction = -1; // 右上（ID 4）
     return p;
 }();
 
